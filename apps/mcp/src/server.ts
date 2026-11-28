@@ -69,8 +69,12 @@ if (SUPABASE) {
 }
 app.get("/health", (_req, res) => { res.json({ ok: true, service: "rendrr-mcp", api: API.replace(/\/\/.*@/, "//") }); });
 app.get("/", (req, res) => {
-  const url = `${req.protocol}://${req.get("host")}/mcp`;
-  res.type("text/html").send(`<!doctype html><meta charset=utf8><title>Rendrr</title>${ICON_LINKS}<meta property="og:image" content="${req.protocol}://${req.get("host")}/icon.png"><body style="font:15px system-ui;padding:40px;max-width:640px;line-height:1.6"><img src="/icon-192.png" width="56" height="56" alt="Rendrr" style="border-radius:12px"><h1>Rendrr for Claude and ChatGPT</h1><p>Add this URL as a custom connector:</p><pre style="background:#f4f4f5;padding:12px;border-radius:8px">${url}</pre><p>Claude Code: <code>claude mcp add --transport http rendrr ${url}</code></p>${WEB ? `<p><a href="${WEB}/connect">Open Rendrr</a></p>` : ""}`);
+  // Security: the Host header is the caller's to write, so only a plain host name goes into the page.
+  const host = req.get("host") || "";
+  if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) { res.status(400).type("text/plain").send("Bad host"); return; }
+  const proto = req.protocol === "http" ? "http" : "https";
+  const url = `${proto}://${host}/mcp`;
+  res.type("text/html").send(`<!doctype html><meta charset=utf8><title>Rendrr</title>${ICON_LINKS}<meta property="og:image" content="${proto}://${host}/icon.png"><body style="font:15px system-ui;padding:40px;max-width:640px;line-height:1.6"><img src="/icon-192.png" width="56" height="56" alt="Rendrr" style="border-radius:12px"><h1>Rendrr for Claude and ChatGPT</h1><p>Add this URL as a custom connector:</p><pre style="background:#f4f4f5;padding:12px;border-radius:8px">${url}</pre><p>Claude Code: <code>claude mcp add --transport http rendrr ${url}</code></p>${WEB ? `<p><a href="${WEB}/connect">Open Rendrr</a></p>` : ""}`);
 });
 
 // Per user: 120 tool calls a minute.
@@ -80,12 +84,14 @@ function rateLimit(req: Request, res: Response, next: NextFunction) {
   const key = String((auth?.extra as { userId?: string })?.userId || req.ip);
   const now = Date.now();
   const list = (hits.get(key) || []).filter((t) => now - t < 60_000);
-  const isCall = (req.body as { method?: string })?.method === "tools/call";
-  if (isCall && list.length >= MCP_RATE_LIMIT_PER_MIN) {
-    res.status(429).json({ jsonrpc: "2.0", error: { code: -32000, message: "Too many Rendrr tool calls. Wait a minute and try again." }, id: (req.body as { id?: unknown })?.id ?? null });
+  // Security: a JSON-RPC batch (an array) counts each call in it, so a batch cannot get round the limit.
+  const msgs = (Array.isArray(req.body) ? req.body : [req.body]) as ({ method?: string } | null)[];
+  const calls = msgs.filter((m) => m?.method === "tools/call").length;
+  if (calls && list.length + calls > MCP_RATE_LIMIT_PER_MIN) {
+    res.status(429).json({ jsonrpc: "2.0", error: { code: -32000, message: "Too many Rendrr tool calls. Wait a minute and try again." }, id: Array.isArray(req.body) ? null : (req.body as { id?: unknown })?.id ?? null });
     return;
   }
-  if (isCall) list.push(now);
+  for (let k = 0; k < calls; k++) list.push(now);
   hits.set(key, list);
   next();
 }

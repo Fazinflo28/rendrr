@@ -163,10 +163,19 @@ function chromiumPath() {
  * A headless Chromium with no network: every request but data: is blocked, WebRTC too, and memory is capped. Out of
  * threads, it says the server is busy. Each one needs a browser slot (takeBrowsers).
  */
+/** Security: Chromium runs user-written graphics, so it gets none of the worker's secrets (database, storage, Google,
+ *  encryption keys) in its environment: only what a browser needs to start and find fonts. */
+export function browserEnv(src: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const keep = /^(PATH|HOME|TMPDIR|TMP|TEMP|TZ|LANG|LANGUAGE|LC_[A-Z]+|FONTCONFIG_[A-Z_]+|XDG_[A-Z_]+|DISPLAY|CHROME_[A-Z_]+|PUPPETEER_[A-Z_]+|LD_LIBRARY_PATH|DBUS_SESSION_BUS_ADDRESS)$/;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(src)) if (v != null && keep.test(k) && !/KEY|SECRET|TOKEN|PASSWORD/i.test(k)) out[k] = v;
+  return out;
+}
+
 async function launchLocked() {
   // Waits longer than puppeteer's 30 s (a busy worker starts Chromium slowly) and lets one call take 5 min.
   return puppeteer.launch({
-    executablePath: chromiumPath(), headless: true, timeout: 90_000, protocolTimeout: 300_000,
+    executablePath: chromiumPath(), headless: true, timeout: 90_000, protocolTimeout: 300_000, env: browserEnv(),
     args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--no-first-run", "--disable-extensions", "--disable-background-networking",
       "--disable-crash-reporter", "--disable-breakpad", // no crash handler process (more threads, and its fork fails first when they run out)
       "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND",

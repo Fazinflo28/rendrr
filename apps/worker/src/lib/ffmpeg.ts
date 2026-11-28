@@ -139,8 +139,16 @@ export type Probe = { seconds: number; width: number; height: number; fps: numbe
   timecode: string };
 
 /** ffprobe with optional HTTP headers (Drive). Width and height are as displayed (rotation applied). */
+/**
+ * Security: a file read over the network with the user's login (a Google Drive file, -headers) is only ever read as
+ * a video or sound file. Without this, a playlist (HLS or DASH) dressed up as a video would make FFmpeg fetch its
+ * "segments" from any server with the same Authorization header, handing the user's Google login to that server.
+ */
+export const DRIVE_FORMATS = ["-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mxf,mpeg,mpegvideo,flv,asf,dv,wav,mp3,aac,flac,ogg,h264,hevc,m4v,yuv4mpegpipe,aiff,caf,w64"];
+export const authedInput = (headers?: string) => (headers ? [...DRIVE_FORMATS, "-headers", headers] : []);
+
 export async function probe(input: string, opts: { headers?: string; signal?: AbortSignal } = {}): Promise<Probe> {
-  const args = ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", ...(opts.headers ? ["-headers", opts.headers] : []), input];
+  const args = ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", ...authedInput(opts.headers), input];
   const { stdout } = await run("ffprobe", args, { signal: opts.signal });
   const j = JSON.parse(stdout) as { format?: { duration?: string; size?: string; tags?: Record<string, string> }; streams?: Record<string, any>[] };
   const v = (j.streams || []).find((s) => s.codec_type === "video" && s.disposition?.attached_pic !== 1);

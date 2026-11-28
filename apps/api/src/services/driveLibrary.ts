@@ -23,7 +23,12 @@ export async function driveConn(userId: string) {
 }
 
 /** One Drive file linked as a video (its preview made by the worker), in a library folder or none. */
+/** Security: a Drive file whose type says playlist, web page or text is never linked as footage (FFmpeg reads a playlist's
+ *  parts from wherever it points, with the user's Drive login). */
+export const notFootageType = (mime?: string | null) => /mpegurl|dash\+xml|^text\/|html|xml|javascript|json/i.test(mime || "");
+
 export async function linkDriveFile(userId: string, f: drive.DriveFile & { sampleKey?: string }, o: { stub: boolean; kind?: VideoKind | null; libraryFolderId?: string | null }) {
+  if (notFootageType(f.mimeType)) throw new AppError(`"${f.name}" is not a video file, so it was not added.`, 400, "not-video");
   await forgetRemoved(userId, [f.id]); // picked again: folder syncs may bring it back after a later delete as before
   const v = await prisma.video.create({ data: {
     userId, name: stripExt(f.name), seconds: f.seconds, sizeBytes: BigInt(f.sizeBytes || 0), originalSize: BigInt(f.sizeBytes || 0), originalName: f.name,

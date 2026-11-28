@@ -103,7 +103,9 @@ function AuthCallback() {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const next = q.get("next") || "/explore";
-    const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/explore";
+    // Security: only a page on this site (a "/\\evil.com" or "/%09/evil.com" trick resolves to another site and is refused).
+    let safe = "/explore";
+    try { const to = new URL(next, window.location.origin); if (to.origin === window.location.origin) safe = to.pathname + to.search + to.hash; } catch {}
     (async () => {
       try {
         if (q.get("error_description")) throw new Error(q.get("error_description"));
@@ -132,23 +134,34 @@ function ResetPassword() {
 }
 
 // The AI connector logging in (Supabase's OAuth server sends Claude or ChatGPT here): log in if needed, then allow it.
+// Security: the OAuth server's answer is only followed to a web address or an app's own link, never a javascript: or
+// data: one; and the consent card says where the connection goes, so a look-alike app named "Claude" stands out.
+const okRedirect = (u) => { try { return !/^(javascript|data|vbscript|file|blob):$/i.test(new URL(u).protocol); } catch { return false; } };
+const goRedirect = (u) => { if (!okRedirect(u)) throw new Error("That app's return address is not safe, so Rendrr did not open it."); window.location.replace(u); };
+const KNOWN_AI_HOSTS = /(^|\.)(claude\.ai|anthropic\.com|chatgpt\.com|openai\.com)$/i;
+const redirectHost = (u) => { try { const x = new URL(u); return x.protocol === "http:" || x.protocol === "https:" ? x.hostname : x.protocol.replace(/:$/, ""); } catch { return ""; } };
+
 function OAuthConsent() {
   const { user, auth, openLogin } = useApp();
   const id = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("authorization_id") || "" : "";
   const [d, setD] = useState(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!user || !id) return;
-    api.oauthDetails(id).then((x) => { if (x?.redirect_url && !x.authorization_id) window.location.replace(x.redirect_url); else setD(x); }).catch((e) => setErr(e.message));
+    api.oauthDetails(id).then((x) => { if (x?.redirect_url && !x.authorization_id) goRedirect(x.redirect_url); else setD(x); }).catch((e) => setErr(e.message));
   }, [user, id]);
-  const decide = async (allow) => { setBusy(true); try { const r = await api.oauthDecide(id, allow); window.location.replace(r.redirect_url); } catch (e) { setErr(e.message); setBusy(false); } };
+  const decide = async (allow) => { setBusy(true); try { const r = await api.oauthDecide(id, allow); goRedirect(r.redirect_url); } catch (e) { setErr(e.message); setBusy(false); } };
   const card = (body) => html`<div class="dl-wrap"><div class="dl-card" id="oauth-consent"><${AppIcon} size=${56} />${body}</div></div>`;
   if (!id) return card(html`<h1>This link is not right</h1><p>Start again from Claude or ChatGPT: add the Rendrr connector, then Connect.</p>`);
   if (!user) return card(auth === "checking" ? html`<h1>One moment…</h1>` : html`<h1>Log in to connect</h1><p>Log in to Rendrr, then allow the connection.</p><div class="dl-row"><${Btn} id="oauth-login" onClick=${() => openLogin()}>Log in<//></div>`);
   if (err) return card(html`<h1>That did not work</h1><p>${err}</p>`);
   if (!d) return card(html`<h1>One moment…</h1>`);
   const app = d.client?.client_name || d.client?.name || "This app";
+  const host = redirectHost(d.redirect_uri || d.redirect_url || "");
+  const known = !!host && (KNOWN_AI_HOSTS.test(host) || host === "localhost" || host === "127.0.0.1");
   return card(html`<h1>Connect ${app} to Rendrr?</h1>
     <p><b>${app}</b> will be able to see your footage and edits and make changes in your account (<b>${d.user?.email || user.email}</b>).</p>
+    ${host && html`<p class="dl-note" id="oauth-where">It sends you back to <b>${host}</b>.</p>`}
+    ${host && !known && html`<p role="alert" id="oauth-warn" style="color:#ff6b6b"><b>Careful:</b> this is not Claude or ChatGPT. Only click Allow if you set up this app yourself.</p>`}
     <div class="dl-row"><${Btn} id="oauth-allow" disabled=${busy} onClick=${() => decide(true)}>${busy ? "One moment…" : "Allow"}<//><${Btn} kind="secondary" id="oauth-deny" disabled=${busy} onClick=${() => decide(false)}>Deny<//></div>
     <p class="dl-note">You can turn it off any time in Rendrr › Connect AI.</p>`);
 }

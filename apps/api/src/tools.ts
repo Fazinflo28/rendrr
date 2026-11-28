@@ -1061,7 +1061,7 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
         lines.push(`${k + 1}. "${name}": not made: ${(e as Error).message}`);
       }
     }
-    const f = folderId ? await prisma.folder.findUnique({ where: { id: folderId }, select: { name: true } }) : null;
+    const f = folderId ? await prisma.folder.findFirst({ where: { id: folderId, userId: c.userId }, select: { name: true } }) : null;
     return {
       text: [`Made ${ids.length} of ${i.shorts.length} shorts, ${aspect}${i.reframe === false ? "" : ", reframed on the speaker"}${src ? `, with the look of "${src.name}"` : ""}${f ? `, in folder "${f.name}"${folder ? " (new)" : ""}` : ""}:`, ...lines,
         "Next: polish each with apply_edits (tight cuts inside: fillers, pauses, false starts), check_edit, then render_preview once each. open_projects shows them to the user."].join("\n"),

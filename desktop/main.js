@@ -7,7 +7,8 @@
 const { app, BrowserWindow, Menu, Notification, ipcMain, powerMonitor, powerSaveBlocker, screen, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { START_URL, linkKind, cleanUserAgent, uniquePath, fitBounds, authGrant, browserMayOpen, macName, shouldKeepAwake, awakeKeeper } = require("./links");
+const { START_URL, linkKind, cleanUserAgent, uniquePath, fitBounds, authGrant, browserMayOpen, macName, shouldKeepAwake, awakeKeeper, lockToRendrr } = require("./links");
+if (app.isPackaged && !process.env.RENDRR_URL) lockToRendrr();
 const os = require("node:os");
 const { execFileSync } = require("node:child_process");
 const render = require("./render");
@@ -356,7 +357,8 @@ function watchDownloads(ses) {
 }
 
 // Rendrr and sign-in pages may use the clipboard, notifications, full screen and files you pick; other sites may not.
-function allowFor(url) { const k = linkKind(url || ""); return k === "app" || k === "auth"; }
+// Security: only Rendrr's own pages get them; a sign-in page (any Clerk test site counts as one) gets none.
+function allowFor(url) { return linkKind(url || "") === "app"; }
 
 // ---- Menus (the Edit menu is what makes Cmd+C / Cmd+V work in text boxes on a Mac; on Windows the menu bar is hidden
 // and its shortcuts still work) ----

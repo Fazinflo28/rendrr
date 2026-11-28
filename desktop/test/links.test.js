@@ -116,3 +116,13 @@ test("a system with no keep-awake blocker does not break the app", () => {
   assert.equal(k.sync(true), false);
   assert.equal(k.sync(false), false);
 });
+
+test("the downloaded app counts only Rendrr's own addresses as Rendrr (security audit, 28 Nov)", () => {
+  const fresh = () => { delete require.cache[require.resolve("../links")]; return require("../links"); };
+  const l = fresh();
+  l.lockToRendrr();
+  for (const u of ["https://app.rendrr.live/projects", "https://api-production-2428.up.railway.app/drive/callback", "https://web-production-9ef14.up.railway.app/"]) assert.equal(l.linkKind(u), "app", u);
+  for (const u of ["https://evil.up.railway.app/", "http://localhost:3000/login", "http://127.0.0.1:8080/", "http://app.rendrr.live/"]) assert.notEqual(l.linkKind(u), "app", u);
+  fresh();
+});
+

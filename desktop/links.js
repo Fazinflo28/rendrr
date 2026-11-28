@@ -7,7 +7,14 @@
 const START_URL = process.env.RENDRR_URL || "https://app.rendrr.live";
 
 // Hosts are matched with their subdomains: "rendrr.live" covers app.rendrr.live, api.rendrr.live, clerk.rendrr.live.
-const APP_HOSTS = ["rendrr.live", "up.railway.app", "localhost", "127.0.0.1"];
+// Security: in the app people download (locked), only Rendrr's own addresses count as Rendrr: anyone can put a site on
+// *.up.railway.app or on a computer's own localhost, and a page counted as Rendrr may ask the app to render.
+const RENDRR_HOSTS = ["rendrr.live", "web-production-9ef14.up.railway.app", "api-production-2428.up.railway.app", "mcp-production-7fa0.up.railway.app"];
+const DEV_HOSTS = ["up.railway.app", "localhost", "127.0.0.1"];
+let APP_HOSTS = [...RENDRR_HOSTS, ...DEV_HOSTS];
+let locked = false;
+/** The packaged app calls this once: Rendrr's own hosts only, over https only (START_URL's own host still counts). */
+function lockToRendrr() { locked = true; APP_HOSTS = [...RENDRR_HOSTS]; }
 const AUTH_HOSTS = ["accounts.google.com", "accounts.youtube.com", "clerk.accounts.dev", "accounts.dev", "clerk.com", "clerk.dev", "clerkstage.dev"];
 const FILE_EXT = /\.(mp4|mov|m4v|webm|mkv|mp3|wav|m4a|aac|flac|zip|srt|vtt|xml|fcpxml|edl|aaf|pdf|cube)$/i;
 
@@ -36,7 +43,7 @@ function linkKind(url, start = START_URL) {
   if (!/^https?:$/.test(u.protocol)) return "none";
   if (isDownload(url)) return "file";
   const s = parse(start);
-  if ((s && u.host === s.host) || hostIn(u.hostname, APP_HOSTS)) return "app";
+  if ((s && u.host === s.host && u.protocol === s.protocol) || (hostIn(u.hostname, APP_HOSTS) && (!locked || u.protocol === "https:"))) return "app";
   if (hostIn(u.hostname, AUTH_HOSTS)) return "auth";
   return "web";
 }
@@ -106,4 +113,4 @@ function awakeKeeper(blocker) {
   };
 }
 
-module.exports = { START_URL, APP_HOSTS, AUTH_HOSTS, isDownload, linkKind, cleanUserAgent, uniquePath, fitBounds, authGrant, browserMayOpen, macName, shouldKeepAwake, awakeKeeper };
+module.exports = { START_URL, APP_HOSTS, AUTH_HOSTS, isDownload, linkKind, cleanUserAgent, uniquePath, fitBounds, authGrant, browserMayOpen, macName, shouldKeepAwake, awakeKeeper, lockToRendrr };
