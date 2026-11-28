@@ -35,6 +35,9 @@
       "esbuild",
       "sharp",
       "puppeteer"
-    ]
+    ],
+    "overrides": {
+      "body-parser@<2.4.0": "^2.4.0"
+    }
   }
 }

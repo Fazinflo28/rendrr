@@ -87,6 +87,19 @@ test("a task naming anything outside its own folder (a Mac's or a Windows PC's),
   assert.throws(() => checkTask(task({ inputs: [{ name: "../x", data: "" }] }), { allowHttp: true }), /input name/);
   assert.throws(() => checkTask(task({ inputs: [{ name: "fonts/x.ttf", data: "" }] }), { allowHttp: true }), /input name/);
   assert.throws(() => checkTask(task({ outputs: [{ name: "out.mp4", url: `${base}/up/x`, type: "video/mp4", save: "../../evil" }] }), { allowHttp: true }), /file name/);
+  // Security audit (28 Nov): tricks that got past the checks before. Reading any file (subfile with commas, escaped
+  // slashes, a path after a separator), writing any file (tee, segments), a playlist or a concat list naming files
+  // outside, an output on top of an input, and an original on this computer named anywhere but after -i.
+  for (const a of ["subfile,,start,0,end,0,,:/Users/x/.ssh/id_rsa", "[f=data]/Users/x/Library/LaunchAgents/x.plist", "drawtext=textfile=/etc/passwd", "movie=\\/etc\\/passwd", "x=C:/Windows/x"]) assert.throws(() => checkTask(withArg(a), { allowHttp: true }), /path|protocol/, a);
+  for (const f of ["tee", "hls", "segment", "data"]) assert.throws(() => checkTask(task({ commands: [{ args: ["-i", "source", "-f", f, "out.mp4"] }] }), { allowHttp: true }), /format/, f);
+  for (const g of ["drawtext=textfile=\\/etc\\/passwd", "movie=filename=x:subfile,,start,0,end,0,,:/etc/passwd"]) assert.throws(() => checkTask(task({ commands: [{ args: ["-i", "source", "out.mp4"], graph: g }] }), { allowHttp: true }), /graph/, g);
+  const listOf = (text) => task({ inputs: [{ name: "source", url: `${base}/files/clip.mp4`, size: 1 }, { name: "list.txt", data: Buffer.from(text).toString("base64") }] });
+  for (const l of ["file '/etc/passwd'\n", "file 'a/../../x'\n", "#EXTM3U\n#EXTINF:1,\n/etc/passwd\n", "ffconcat version 1.0\nfile 'file:/etc/hosts'\n"]) assert.throws(() => checkTask(listOf(l), { allowHttp: true }), /playlist|outside/, l);
+  assert.doesNotThrow(() => checkTask(listOf("file 'piece-0.mov'\nfile 'pieces/piece-1.mov'\n"), { allowHttp: true }));
+  assert.throws(() => checkTask(task({ outputs: [{ name: "source", url: `${base}/up/x`, type: "video/mp4" }] }), { allowHttp: true }), /overwrite/);
+  assert.throws(() => checkTask(task({ inputs: [{ name: "clip.mp4", local: { videoId: "v1", size: 10 } }], commands: [{ args: ["-i", "x", "-y", "clip.mp4"] }] }), { allowHttp: true }), /only be read/);
+  assert.doesNotThrow(() => checkTask(task({ inputs: [{ name: "clip.mp4", local: { videoId: "v1", size: 10 } }], commands: [{ args: ["-i", "clip.mp4", "out.mp4"] }] }), { allowHttp: true }));
+  assert.throws(() => checkTask(task({ fonts: [{ name: "..", url: `${base}/files/font.ttf`, size: 1 }] }), { allowHttp: true }), /font/);
   // Division and colons in a real graph are fine.
   assert.doesNotThrow(() => checkTask(task({ commands: [{ args: ["-i", "source", "out.mp4"], graph: "[0:v]scale=iw/2:-2,overlay=x='(W-w)/2':y=H/2[v]" }] }), { allowHttp: true }));
 });

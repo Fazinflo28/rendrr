@@ -1,6 +1,9 @@
 import { lookup } from "node:dns/promises";
+import { lookup as lookupCb, type LookupAddress } from "node:dns";
 import { createWriteStream } from "node:fs";
-import { isIP } from "node:net";
+import { request as httpsRequest } from "node:https";
+import { isIP, type LookupFunction } from "node:net";
+import { Readable } from "node:stream";
 import { AppError } from "@rendrr/core";
 
 /** An IPv6 address as its 8 groups (null when it is not one). "::ffff:127.0.0.1" and "::ffff:7f00:1" both work. */
@@ -45,6 +48,39 @@ export function privateAddress(ip: string): boolean {
   return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0 || (g[0] & 0xff00) === 0xff00;
 }
 
+/**
+ * Security (DNS rebinding): the address is checked again at the moment of connecting, by the connection's own lookup,
+ * so a name that answers a public address to the check above and a private one a moment later still never reaches
+ * Rendrr's own network. One GET, no redirects followed (openPublic follows them, checking each).
+ */
+const publicLookup: LookupFunction = (host, opts, cb) => {
+  lookupCb(host, { ...opts, all: true }, (e, list) => {
+    const addrs = (list as unknown as LookupAddress[]) || [];
+    if (e) return (cb as (e: Error) => void)(e);
+    if (!addrs.length || addrs.some((a) => privateAddress(a.address))) return (cb as (e: Error) => void)(new Error("that address is not on the public internet"));
+    if ((opts as { all?: boolean }).all) return (cb as unknown as (e: null, a: LookupAddress[]) => void)(null, addrs);
+    cb(null, addrs[0].address, addrs[0].family);
+  });
+};
+const NATIVE_FETCH = globalThis.fetch;
+export function pinnedGet(u: URL, headers: Record<string, string> | undefined, timeoutMs: number): Promise<Response> {
+  // Tests stand in for the internet by replacing fetch: then their fetch answers (never in production).
+  if (globalThis.fetch !== NATIVE_FETCH) return globalThis.fetch(u, { redirect: "manual", headers, signal: AbortSignal.timeout(timeoutMs) });
+  return new Promise((resolve, reject) => {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const req = httpsRequest(u, { method: "GET", headers: { "accept-encoding": "identity", "user-agent": "Rendrr", ...(headers || {}) }, lookup: publicLookup, signal }, (res) => {
+      const h = new Headers();
+      for (const [k, v] of Object.entries(res.headers)) if (v != null) for (const x of Array.isArray(v) ? v : [String(v)]) h.append(k, x);
+      const status = res.statusCode || 0;
+      if (status < 200 || status > 599) { res.resume(); return reject(new Error(`answered ${status}`)); }
+      const body = status === 204 || status === 304 ? null : (Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>);
+      resolve(new Response(body, { status, headers: h }));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 /** The answer of a public https url after its redirects: every hop's address checked. */
 async function openPublic(url: string, o: { what: string; code: string; headers?: Record<string, string>; timeoutMs?: number }): Promise<{ r: Response; u: URL }> {
   const err = (m: string) => new AppError(m, 400, o.code);
@@ -56,9 +92,9 @@ async function openPublic(url: string, o: { what: string; code: string; headers?
     const addrs = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
     if (!addrs.length) throw err(`Could not find ${host}.`);
     if (addrs.some(privateAddress)) throw err(`That ${o.what} url is not on the public internet.`);
-    const r = await fetch(u, { redirect: "manual", headers: hop === 0 ? o.headers : undefined, signal: AbortSignal.timeout(o.timeoutMs ?? 20_000) }).catch((e) => { throw err(`Could not download the ${o.what}: ${(e as Error).message}.`); });
+    const r = await pinnedGet(u, hop === 0 ? o.headers : undefined, o.timeoutMs ?? 20_000).catch((e) => { throw err(`Could not download the ${o.what}: ${(e as Error).message}.`); });
     const to = r.headers.get("location");
-    if (r.status >= 300 && r.status < 400 && to) { u = new URL(to, u); continue; }
+    if (r.status >= 300 && r.status < 400 && to) { await r.body?.cancel().catch(() => {}); u = new URL(to, u); continue; }
     if (!r.ok || !r.body) throw err(`The ${o.what} url answered ${r.status}.`);
     return { r, u };
   }

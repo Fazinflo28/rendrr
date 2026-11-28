@@ -34,7 +34,9 @@ describe("the preview copy made on the user's computer", () => {
     const info = { width: 3840, height: 2160, seconds: 60, hasAudio: true, hdr: null };
     const here = proxyArgs("https://drive/x", info, "/tmp/j/proxy.mp4", "/tmp/j/audio.m4a", "Authorization: Bearer y\r\n");
     const there = proxyArgs("src", info, "proxy.mp4", "audio.m4a");
-    assert.deepEqual(here.filter((a) => !/^(https:|\/tmp\/|Authorization|-headers$)/.test(a)), there.filter((a) => !["src", "proxy.mp4", "audio.m4a"].includes(a)));
+    // The cloud's Drive copy is read only as a video or sound file (-format_whitelist): its login goes nowhere else.
+    assert.deepEqual(here.filter((a) => !/^(https:|\/tmp\/|Authorization|-headers$|-format_whitelist$)/.test(a) && !a.startsWith("mov,mp4")), there.filter((a) => !["src", "proxy.mp4", "audio.m4a"].includes(a)));
+    assert.ok(here.includes("-format_whitelist") && !there.includes("-format_whitelist"));
     assert.ok(there.includes("scale=-2:720,fps=30,format=yuv420p"));
   });
 });

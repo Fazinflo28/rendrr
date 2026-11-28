@@ -3,7 +3,7 @@ import { prisma, type Prisma, type Video } from "@rendrr/db";
 import { DAY_MS, orientationOf, PREFIX, PREVIEW_RETENTION_DAYS, STILL_SECONDS } from "@rendrr/shared";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { frameArgs, frameAt, JobError, probe, run } from "../lib/ffmpeg";
+import { authedInput, frameArgs, frameAt, JobError, probe, run } from "../lib/ffmpeg";
 import { throttle, type Ctx } from "../lib/job";
 import { previewOnComputer, withMadeOn, type ComputerSource, type StepWhere } from "../lib/onComputer";
 
@@ -23,7 +23,7 @@ export function proxyArgs(input: string, info: { width: number; height: number; 
   const tone = info.hdr ? "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv," : "";
   return [
     "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-    ...(headers ? ["-headers", headers] : []), "-i", input,
+    ...authedInput(headers), "-i", input,
     ...(info.hasAudio ? [] : ["-f", "lavfi", "-t", info.seconds.toFixed(3), "-i", "anullsrc=r=48000:cl=stereo"]),
     "-map", "0:v:0", "-map", info.hasAudio ? "0:a:0" : "1:a:0",
     "-vf", `${tone}${scale},fps=30,format=yuv420p`, ...PROXY_VIDEO,
@@ -57,7 +57,7 @@ export async function stillToVideo(v: Video, dir: string, signal?: AbortSignal):
   const img = join(dir, "still-src"), first = join(dir, "still-first.png"), out = join(dir, "still.mp4");
   await downloadFile(v.sourceKey, img);
   const bad = () => new JobError("That picture could not be read. Send it as a JPEG or PNG.", "damaged", false);
-  await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", img, "-frames:v", "1", "-update", "1", first], { signal }).catch((e) => { if (signal?.aborted) throw e; throw bad(); });
+  await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-max_pixels", "200000000", "-i", img, "-frames:v", "1", "-update", "1", first], { signal }).catch((e) => { if (signal?.aborted) throw e; throw bad(); });
   await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-loop", "1", "-framerate", "30", "-t", String(STILL_SECONDS), "-i", first,
     "-vf", "scale='min(3840,iw)':'min(3840,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
     "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "14", "-r", "30", "-g", "30", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",

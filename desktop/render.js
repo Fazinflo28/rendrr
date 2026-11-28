@@ -77,6 +77,32 @@ async function probeFile(ffmpeg, file) {
 function bad(why) { const e = new Error(why); e.badTask = true; return e; }
 const linkOk = (u, allowHttp) => { try { const x = new URL(u); return x.protocol === "https:" || (allowHttp && x.protocol === "http:"); } catch { return false; } };
 
+// Security: FFmpeg reads "\\/" as "/", so paths are checked with FFmpeg's escapes taken out; a path may hide after
+// any separator FFmpeg uses (= ' " : , ; | [ ] or a space), not only at the start of an argument.
+const unesc = (s) => String(s).replace(/\\(.)/g, "$1");
+const ABS_IN = /(^|[='":,;|\[\]\s])(\/|~|[A-Za-z]:[\\/]|\\\\)/;
+// Formats that write or read files the task does not name (tee, segments, playlists) are never run.
+const BAD_FORMATS = new Set(["tee", "hls", "dash", "segment", "ssegment", "stream_segment", "data", "fifo", "rtp", "rtp_mpegts", "rtsp", "sap", "smoothstreaming", "webm_dash_manifest", "ffmetadata"]);
+function outsidePath(s) {
+  const x = unesc(s);
+  return x.includes("\0") || ABS_IN.test(x) || x.split(/[\\/'":,;|=\[\]\s]/).includes("..") || /(^|[^a-z])(subfile|textfile|sendcmd=f(ilename)?=\/)/i.test(x) && ABS_IN.test(x);
+}
+/**
+ * A small text file the runs read (a list of pieces for FFmpeg's concat reader): it may name only files in the
+ * render's folder. A playlist (HLS, DASH) is never read: it can point FFmpeg anywhere on this computer.
+ */
+function checkText(name, buf) {
+  if (!buf || buf.length > 4 << 20 || buf.subarray(0, 4096).includes(0)) return;
+  const text = buf.toString("utf8");
+  if (/#EXTM3U|<MPD[\s>]|#EXT-X-/i.test(text)) throw bad(`${name} is a playlist`);
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*file\s+(.+?)\s*$/i.exec(line);
+    if (!m) continue;
+    const f = unesc(m[1].replace(/^'(.*)'$/, "$1").replace(/'\\''/g, "'"));
+    if (ABS_IN.test(f) || /^[A-Za-z][A-Za-z0-9+.,-]*:/.test(f) || f.split(/[\\/]/).includes("..")) throw bad(`${name} names a file outside the render`);
+  }
+}
+
 /** Throws unless the task is one this app may run: names inside its folder, no path or protocol outside it, links over https. */
 function checkTask(t, { allowHttp = false } = {}) {
   if (!t || t.v !== PROTOCOL || typeof t.id !== "string" || typeof t.token !== "string" || !linkOk(t.api, allowHttp)) throw bad("not a Rendrr render task");
@@ -84,30 +110,35 @@ function checkTask(t, { allowHttp = false } = {}) {
   for (const i of t.inputs || []) {
     if (!NAME.test(i.name) || i.name === "fonts" || i.name.startsWith("fonts/") || names.has(i.name)) throw bad(`bad input name ${i.name}`);
     names.add(i.name);
-    if (i.data != null) { if (typeof i.data !== "string") throw bad("bad inline data"); continue; }
+    if (i.data != null) { if (typeof i.data !== "string") throw bad("bad inline data"); checkText(i.name, Buffer.from(i.data, "base64")); continue; }
     // An original kept on this Mac: named by its video, never by a path (the app knows where it is).
     if (i.local != null) { if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(i.local.videoId)) || !(Number(i.local.size) > 0)) throw bad("bad original"); continue; }
     if (!linkOk(i.url, allowHttp)) throw bad(`bad link for ${i.name}`);
     if (i.keep != null && (typeof i.keep !== "string" || i.keep.length > 300)) throw bad(`bad cache key for ${i.name}`);
     for (const h of Object.keys(i.headers || {})) if (h.toLowerCase() !== "authorization") throw bad("bad header");
   }
-  for (const f of t.fonts || []) if (!/^[A-Za-z0-9._-]+$/.test(f.name) || !linkOk(f.url, allowHttp)) throw bad(`bad font ${f.name}`);
+  const localNames = new Set((t.inputs || []).filter((i) => i.local != null).map((i) => i.name));
+  for (const f of t.fonts || []) if (!/^(?!\.{1,2}$)[A-Za-z0-9._-]+$/.test(f.name) || !linkOk(f.url, allowHttp)) throw bad(`bad font ${f.name}`);
   if (!Array.isArray(t.commands) || !t.commands.length || t.commands.length > 200) throw bad("no runs");
   for (const c of t.commands) {
     if (!Array.isArray(c.args) || c.args.some((a) => typeof a !== "string")) throw bad("bad arguments");
-    for (const a of c.args) {
-      if (a.startsWith("/") || a.startsWith("\\") || a.startsWith("~") || a.includes("\0") || a.split(/[\\/]/).includes("..")) throw bad(`an argument names a path outside the render: ${a.slice(0, 60)}`);
-      // A protocol (concat:, http:, file:...) could reach outside the render's folder; only FFmpeg's progress pipe.
-      if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(a) && a !== "pipe:1" && a !== "pipe:2") throw bad(`an argument names a protocol: ${a.slice(0, 40)}`);
+    for (const [k, a] of c.args.entries()) {
+      if (a.startsWith("/") || a.startsWith("\\") || a.startsWith("~") || a.includes("\0") || a.split(/[\\/]/).includes("..") || outsidePath(a)) throw bad(`an argument names a path outside the render: ${a.slice(0, 60)}`);
+      // A protocol (concat:, subfile,,..:, http:, file:...) could reach outside the render's folder; only FFmpeg's progress pipe.
+      if ((/^[A-Za-z][A-Za-z0-9+.,-]*:/.test(unesc(a)) || /(^|[^A-Za-z0-9])(subfile|concat|file|https?|tcp|udp|crypto|cache|async|pipe|fd|data|gopher|ftp|unix):/i.test(unesc(a))) && a !== "pipe:1" && a !== "pipe:2") throw bad(`an argument names a protocol: ${a.slice(0, 40)}`);
+      if (c.args[k - 1] === "-f" && BAD_FORMATS.has(a.toLowerCase())) throw bad(`format ${a} is not allowed`);
+      // An original kept on this computer is only ever read (never named where FFmpeg could write it).
+      if (localNames.has(a) && c.args[k - 1] !== "-i") throw bad(`${a} may only be read`);
     }
     if (c.graph != null) {
       if (typeof c.graph !== "string" || c.graph.length > 16 << 20) throw bad("bad graph");
       // Also a Windows drive ("C:/", "C\\:\\") or network path ("\\\\server").
-      if (/(^|[='":,\s])\/[A-Za-z]/.test(c.graph) || /(^|[='":,\s])[A-Za-z]\\*:[\\/]/.test(c.graph) || /(^|[='":,\s])\\{2,}[A-Za-z0-9]/.test(c.graph) || c.graph.includes("://") || c.graph.includes("..")) throw bad("the graph names a path outside the render");
+      if (outsidePath(c.graph) || /(^|[='":,\s])\/[A-Za-z]/.test(c.graph) || /(^|[='":,\s])[A-Za-z]\\*:[\\/]/.test(c.graph) || /(^|[='":,\s])\\{2,}[A-Za-z0-9]/.test(c.graph) || c.graph.includes("://") || c.graph.includes("..")) throw bad("the graph names a path outside the render");
     }
   }
   for (const o of t.outputs || []) {
     if (!NAME.test(o.name) || !linkOk(o.url, allowHttp) || typeof o.type !== "string") throw bad(`bad output ${o.name}`);
+    if (names.has(o.name) || o.name === "fonts" || o.name.startsWith("fonts/")) throw bad(`output ${o.name} would overwrite an input`);
     if (o.save != null && !FILE.test(o.save)) throw bad("bad file name");
   }
   if (!(t.outputs || []).length) throw bad("nothing to make");
@@ -418,6 +449,12 @@ async function runTask(t, o) {
       // A Mac links the fonts folder in; Windows gets its own copy of the (small) font files.
       if (!IS_WIN) await fsp.symlink(fonts, path.join(job, "fonts"));
       else { await fsp.mkdir(path.join(job, "fonts")); for (const f of t.fonts) await fsp.copyFile(path.join(fonts, f.name), path.join(job, "fonts", f.name)); }
+    }
+    // Security: a downloaded list the runs read may name only files in this folder (see checkText).
+    for (const i of list) {
+      if (i.data != null || i.local != null) continue;
+      const p = path.join(job, i.name), st = await fsp.stat(p).catch(() => null);
+      if (st && st.size <= 4 << 20) checkText(i.name, await fsp.readFile(p));
     }
     // ---- The runs ----
     const major = await ffmpegMajor(o.ffmpeg);
