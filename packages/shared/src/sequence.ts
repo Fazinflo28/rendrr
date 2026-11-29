@@ -381,6 +381,9 @@ function cutOut(keep: Range[], remove: Range[]): Range[] {
  * picture is never more than half a frame from its sound. Off normal speed the part is already whole frames from a
  * frame of the footage and only moves onto the grid. Null: shorter than a frame there.
  */
+/** How close to a frame's start (seconds) a stored time counts as that frame: times are stored to the millisecond,
+ * so a frame's start can read up to half a millisecond early. */
+const FRAME_EPS = 0.0006;
 function onFrames(part: PicturePart, len: number | undefined, fps: number): PicturePart | null {
   const a = Math.round(part.start * fps);
   const n = rateOf(part) === 1 ? Math.round(part.end * fps) - a : Math.round((part.end - part.start) * fps);
@@ -388,7 +391,9 @@ function onFrames(part: PicturePart, len: number | undefined, fps: number): Pict
   const start = a / fps, end = (a + n) / fps;
   if (rateOf(part) !== 1) return { ...part, start, end };
   const top = len != null ? Math.floor(len * fps) / fps : Infinity;
-  const srcIn = Math.max(0, Math.min(Math.floor((part.srcIn + (start - part.start)) * fps + 1e-6) / fps, top - n / fps));
+  // The frame playing at that moment. Times are stored to the millisecond, so a frame's own start can read up to half
+  // a millisecond early (4 frames at 30 fps is 0.133 s): within 0.6 ms of a frame counts as that frame.
+  const srcIn = Math.max(0, Math.min(Math.floor((part.srcIn + (start - part.start) + FRAME_EPS) * fps) / fps, top - n / fps));
   return { ...part, start, end, srcIn, srcOut: srcIn + n / fps };
 }
 
@@ -466,7 +471,14 @@ export function sequenceView(tl: Timeline, words: Word[], opts: ViewOpts = {}): 
     // The picture goes on the output's frames below (step 3).
     const f = (x: number) => Math.round(x * fps) / fps;
     const aligned: P[] = [];
+    // Off normal speed, a part's frames are counted from where the exact edit has got to, so a ramp's many short
+    // steps add up to the clip's real length (rounding each step alone made it frames longer and its sound repeat).
+    let exact = 0, done = 0;
+    let lastSped: { clip: string; rate: number; srcIn: number; srcOut: number } | null = null;
     for (const p of parts) {
+      const exactEnd = exact + editLen(p);
+      const startAt = done;
+      exact = exactEnd;
       const len = lenOf(p.videoId);
       const top = len != null ? Math.floor(len * fps) / fps : Infinity;
       let q: P | null = null;
@@ -478,22 +490,28 @@ export function sequenceView(tl: Timeline, words: Word[], opts: ViewOpts = {}): 
         if (b - p.srcIn >= 0.001) q = { ...p, srcOut: b };
       } else if (p.rate === 0) {
         const n = Math.round(p.hold * fps);
-        const a = Math.max(0, Math.min(f(p.srcIn), top - 1 / fps));
+        const a = Math.max(0, Math.min(Math.floor((p.srcIn + FRAME_EPS) * fps) / fps, top - 1 / fps));
         if (n >= 1) q = { ...p, srcIn: a, srcOut: a + 1 / fps, hold: n / fps };
       } else {
         const r = Math.abs(p.rate);
-        let n = Math.round(((p.srcOut - p.srcIn) / r) * fps);
+        let n = Math.max(0, Math.round((exactEnd - startAt) * fps));
+        // A ramp's next step goes on from where the last one stopped (no footage played twice, none skipped).
+        const clip = p.raws[0].clip, goesOn = lastSped && lastSped.clip === clip.id && Math.sign(lastSped.rate) === Math.sign(p.rate);
+        const own = p.raws[p.raws.length - 1].clip;
         if (p.rate > 0) {
-          const a = f(p.srcIn);
-          n = Math.min(n, Math.floor(((top - a) / r) * fps + 1e-6));
+          const a: number = goesOn && Math.abs(lastSped!.srcOut - p.srcIn) < 2 / fps ? lastSped!.srcOut : f(p.srcIn);
+          const cap = Math.min(top, own.sourceOut + 1e-9);
+          n = Math.min(n, Math.floor(((cap - a) / r) * fps + 1e-6));
           if (n >= 1) q = { ...p, srcIn: a, srcOut: a + (n * r) / fps };
         } else {
-          const b = Math.min(f(p.srcOut), top);
-          n = Math.min(n, Math.floor((b / r) * fps + 1e-6));
+          const b: number = Math.min(goesOn && Math.abs(lastSped!.srcIn - p.srcOut) < 2 / fps ? lastSped!.srcIn : f(p.srcOut), top);
+          n = Math.min(n, Math.floor(((b - Math.max(0, own.sourceIn)) / r) * fps + 1e-6));
           if (n >= 1) q = { ...p, srcIn: b - (n * r) / fps, srcOut: b };
         }
+        lastSped = q ? { clip: own.id, rate: p.rate, srcIn: q.srcIn, srcOut: q.srcOut } : lastSped;
       }
-      if (q) join(aligned, { ...q, raws: [...p.raws] });
+      if (p.rate === 1 || p.rate === 0) lastSped = null;
+      if (q) { join(aligned, { ...q, raws: [...p.raws] }); done += editLen(q); }
     }
     parts = aligned;
   }
@@ -558,6 +576,15 @@ export function sequenceView(tl: Timeline, words: Word[], opts: ViewOpts = {}): 
     d = Math.max(d, cur.start - cur.pieces[0].srcIn); // a J cut can only use footage that exists
     const prevLen = lenOf(prev.videoId) ?? (prev.videoId === main ? tl.duration : undefined);
     if (prevLen != null) d = Math.min(d, cur.start + Math.max(0, prevLen - prev.pieces[prev.pieces.length - 1].srcOut));
+    // ... and never plays a word the user cut: a J cut stops at the cut before its footage, an L cut at the next one.
+    if (cur.videoId === main && cuts.length) {
+      const s0 = cur.pieces[0].srcIn, before = cuts.filter((r) => r.end <= s0 + 1e-6).pop();
+      if (before) d = Math.max(d, cur.start - Math.max(0, s0 - before.end));
+    }
+    if (prev.videoId === main && cuts.length) {
+      const e0 = prev.pieces[prev.pieces.length - 1].srcOut, after = cuts.find((r) => r.start >= e0 - 1e-6);
+      if (after) d = Math.min(d, cur.start + Math.max(0, after.start - e0));
+    }
     D.push(Math.min(Math.max(d, prev.start, D[k - 1]), cur.end));
   }
   const sound: SoundPart[] = [];
@@ -814,18 +841,49 @@ function moveAnchors(tl: Timeline, fromId: string, toId: string, from: number, s
   }
   return { ...tl, tracks };
 }
+/** As moveAnchors, for a reversed clip: the clips hanging before footage moment `below` move (that footage plays later). */
+function moveAnchorsBelow(tl: Timeline, fromId: string, toId: string, below: number, snap?: number): Timeline {
+  const tracks = { ...tl.tracks } as Timeline["tracks"];
+  for (const k of ATTACHED_TRACKS) {
+    (tracks as Record<string, Clip[]>)[k] = (tl.tracks[k] as Attached[]).map((c) => {
+      if (c.anchorId !== fromId || Number(c.anchorAt ?? 0) >= below + 1e-9) return c;
+      return { ...c, anchorId: toId, ...(snap != null && Number(c.anchorAt ?? 0) > snap ? { anchorAt: r3(snap) } : {}) };
+    });
+  }
+  return { ...tl, tracks };
+}
 const label2 = (l: string) => (/\(2\)$/.test(l) ? l : l ? l + " (2)" : "");
 const noAudioStart = (c: SeqClip): SeqClip => { const x = { ...c }; delete x.audioStart; return x; };
-/** The second half of a split clip: no J/L offset and no transition (both belong to the cut before the first half). */
-const secondHalf = (c: SeqClip): SeqClip => { const x = noAudioStart(c); delete x.transition; return x; };
+/** The second half of a split clip: no J/L offset and no transition (both belong to the cut before the first half),
+ * and no dialogue fade-in (that is the clip's head, which stays on the first half). */
+const secondHalf = (c: SeqClip): SeqClip => { const x = noAudioStart(c); delete x.transition; delete x.audioFadeIn; return x; };
+type Keyed = { audioKeys?: { t: number; gainDb: number }[] };
+/** The halves of a clip cut at `len` edit seconds into it: the fade-out stays on the second half, and each half keeps
+ * the dialogue volume keys that fall in it (the second half's from its own start), so nothing plays twice. */
+function splitSound(first: SeqClip, second: SeqClip, len: number): [SeqClip, SeqClip] {
+  const a = { ...first } as SeqClip & Keyed, b = { ...second } as SeqClip & Keyed;
+  delete a.audioFadeOut;
+  const keys = (first as Keyed).audioKeys;
+  if (keys?.length) {
+    const ka = keys.filter((k) => k.t <= len + 1e-9), kb = keys.filter((k) => k.t >= len - 1e-9).map((k) => ({ ...k, t: r3(Math.max(0, k.t - len)) }));
+    if (ka.length) a.audioKeys = ka; else delete a.audioKeys;
+    if (kb.length) b.audioKeys = kb; else delete b.audioKeys;
+  }
+  return [a, b];
+}
+const rateAbs = (c: SeqClip) => Math.abs(c.speed || 1) || 1;
 
 /** Splits a V1 clip at a moment of its footage. The second half gets a new id; nothing moves. */
 export function splitSeqClip(tl: Timeline, clipId: string, at: number): { tl: Timeline; newId: string } {
   const c = findClip(tl, "v1", clipId) as SeqClip;
   if (!(at > c.sourceIn + 0.05 && at < c.sourceOut - 0.05)) throw new EditError(`Split time ${r2(at)}s must be inside the clip's footage (${c.sourceIn}s to ${c.sourceOut}s).`);
   const newId = freshIds(tl)(c.id);
-  const v1 = seqOf(tl).flatMap((x) => (x.id !== c.id ? [x] : [{ ...x, sourceOut: r3(at) }, secondHalf({ ...x, id: newId, sourceIn: r3(at), label: label2(x.label) })]));
-  return { tl: moveAnchors(withV1(tl, v1), c.id, newId, at), newId };
+  // A reversed clip plays its footage from the end: the half that plays first is the later footage.
+  const [h1, h2] = c.reverse
+    ? splitSound({ ...c, sourceIn: r3(at) }, secondHalf({ ...c, id: newId, sourceOut: r3(at), label: label2(c.label) }), (c.sourceOut - at) / rateAbs(c))
+    : splitSound({ ...c, sourceOut: r3(at) }, secondHalf({ ...c, id: newId, sourceIn: r3(at), label: label2(c.label) }), (at - c.sourceIn) / rateAbs(c));
+  const v1 = seqOf(tl).flatMap((x) => (x.id !== c.id ? [x] : [h1, h2]));
+  return { tl: c.reverse ? moveAnchorsBelow(withV1(tl, v1), c.id, newId, at) : moveAnchors(withV1(tl, v1), c.id, newId, at), newId };
 }
 
 /**
@@ -836,18 +894,32 @@ export function removeSourceRange(tl: Timeline, videoId: string, a: number, b: n
   const ids = freshIds(tl);
   const out: SeqClip[] = [];
   const moves: [string, string, number, number][] = [];
+  const reversedMoves: [string, string, number, number][] = [];
   for (const c of seqOf(tl)) {
     if (c.sourceVideoId !== videoId || (onlyId && c.id !== onlyId) || b <= c.sourceIn || a >= c.sourceOut) { out.push(c); continue; }
     const keepA = a - c.sourceIn >= 0.04, keepB = c.sourceOut - b >= 0.04;
-    if (keepA) out.push({ ...c, sourceOut: r3(a) });
-    if (keepB) {
-      const id = keepA ? ids(c.id) : c.id;
-      out.push(keepA ? secondHalf({ ...c, id, sourceIn: r3(b), label: label2(c.label) }) : { ...c, sourceIn: r3(b) });
-      moves.push([c.id, id, keepA ? a : -Infinity, b]);
+    if (c.reverse) {
+      // Played from the end: the later footage (after b) plays first and keeps the clip's id and head.
+      if (keepB && keepA) {
+        const id = ids(c.id);
+        const [h1, h2] = splitSound({ ...c, sourceIn: r3(b) }, secondHalf({ ...c, id, sourceOut: r3(a), label: label2(c.label) }), (c.sourceOut - b) / rateAbs(c));
+        out.push(h1, h2);
+        reversedMoves.push([c.id, id, b, a]);
+      } else if (keepB) { out.push({ ...c, sourceIn: r3(b) }); moves.push([c.id, c.id, -Infinity, b]); }
+      else if (keepA) { out.push({ ...c, sourceOut: r3(a) }); reversedMoves.push([c.id, c.id, Infinity, a]); }
+      continue;
     }
+    if (keepA && keepB) {
+      const id = ids(c.id);
+      const [h1, h2] = splitSound({ ...c, sourceOut: r3(a) }, secondHalf({ ...c, id, sourceIn: r3(b), label: label2(c.label) }), (a - c.sourceIn) / rateAbs(c));
+      out.push(h1, h2);
+      moves.push([c.id, id, a, b]);
+    } else if (keepA) out.push({ ...c, sourceOut: r3(a) });
+    else if (keepB) { out.push({ ...c, sourceIn: r3(b) }); moves.push([c.id, c.id, -Infinity, b]); }
   }
   let next = withV1(tl, out);
   for (const [from, to, at, snap] of moves) next = moveAnchors(next, from, to, at, snap);
+  for (const [from, to, below, snap] of reversedMoves) next = moveAnchorsBelow(next, from, to, below, snap);
   return next;
 }
 
@@ -911,9 +983,12 @@ export function removeEditRange(tl: Timeline, words: Word[], a: number, b: numbe
   for (const j of jobs) {
     const c = seqOf(next).find((x) => x.id === j.id)!;
     // A range that reaches the clip's edge takes the edge too (cut words there would otherwise stay).
-    const sa = view.clip(j.id)!.start >= a - 1e-6 ? Math.min(j.sa, c.sourceIn) : j.sa;
-    const sb = view.clip(j.id)!.end <= b + 1e-6 ? Math.max(j.sb, c.sourceOut) : j.sb;
-    next = removeSourceRange(next, j.video, sa, sb, j.id);
+    // A reversed clip plays its footage from the end: its edit start is its footage end.
+    let lo = Math.min(j.sa, j.sb), hi = Math.max(j.sa, j.sb);
+    const atStart = view.clip(j.id)!.start >= a - 1e-6, atEnd = view.clip(j.id)!.end <= b + 1e-6;
+    if (c.reverse ? atEnd : atStart) lo = Math.min(lo, c.sourceIn);
+    if (c.reverse ? atStart : atEnd) hi = Math.max(hi, c.sourceOut);
+    next = removeSourceRange(next, j.video, lo, hi, j.id);
   }
   return next;
 }
@@ -962,11 +1037,11 @@ export function reattach(before: Timeline, after: Timeline, words: Word[]): Time
       const len = Number(c.length ?? c.end - c.start);
       const p1 = old.pieceAt(s0), p2 = old.pieceAt(Math.max(s0, Math.min(old.total, s0 + len) - 1e-6));
       if (!p1) return [];
-      const s = now.videoToEdit(p1.videoId, p1.srcIn + (s0 - p1.start));
+      const s = now.videoToEdit(p1.videoId, srcAt(p1, s0));
       if (s == null) return [];
       let length = len;
       if (k !== "a3" && p2) {
-        const e = p2.videoId === p1.videoId ? now.videoToEdit(p2.videoId, p2.srcIn + (Math.min(old.total, s0 + len) - p2.start)) : null;
+        const e = p2.videoId === p1.videoId ? now.videoToEdit(p2.videoId, srcAt(p2, Math.min(old.total, s0 + len))) : null;
         length = e != null ? e - s : Math.min(len, now.total - s);
         if (length < 0.05) return [];
       } else if (s >= now.total) return [];

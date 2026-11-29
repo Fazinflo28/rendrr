@@ -62,7 +62,8 @@ export function sequenceClock(plan: Pick<RenderPlan, "parts" | "sound" | "output
     /** The picture part playing at edit time t (the last one at the very end). */
     partAt: (t: number) => find(parts, t),
     /** src: the moment to show, inside the frame the render shows (a reversed part shows the frame before its moment). */
-    picture(t: number): { i: number; videoId: string; src: number; rate: number } | null { const i = find(parts, t); return i < 0 ? null : { i, videoId: parts[i].videoId, src: showAt(parts[i], t), rate: rateOf(parts[i]) }; },
+    // At the very end the last frame of the edit shows (its end moment is the frame after it, which is not in the edit).
+    picture(t: number): { i: number; videoId: string; src: number; rate: number } | null { const i = find(parts, t); if (i < 0) return null; const tt = i === parts.length - 1 ? Math.min(t, parts[i].end - 0.5 / 30) : t; return { i, videoId: parts[i].videoId, src: showAt(parts[i], Math.max(parts[i].start, tt)), rate: rateOf(parts[i]) }; },
     soundAt(t: number): { i: number; videoId: string; src: number; muted: boolean; rate: number } | null { const i = find(sound, t); return i < 0 ? null : { i, videoId: sound[i].videoId, src: at(sound[i], t), muted: sound[i].muted || !!sound[i].silent, rate: rateOf(sound[i]) }; },
     /** Edit time of a footage moment in picture part i. */
     toEdit: (i: number, src: number) => (parts[i] ? editOf(parts[i], src) : 0),

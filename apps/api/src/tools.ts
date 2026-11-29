@@ -1091,7 +1091,13 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
 
   async undo(c, i) {
     const p = await getOwnedProject(c.userId, i.projectId);
-    const target = Math.max(1, p.currentVersion - (i.steps ?? 1));
+    // An undo saves a new version, so a second undo steps back from the version the first one went back to (not from
+    // the new copy, which would bring the undone change back).
+    const cur = await prisma.projectVersion.findUnique({ where: { projectId_v: { projectId: p.id, v: p.currentVersion } }, select: { note: true } });
+    const wentBack = /(?:^|: )went back to version (\d+)$/.exec(cur?.note ?? "");
+    const from = wentBack ? Math.min(p.currentVersion, Number(wentBack[1])) : p.currentVersion;
+    const target = Math.max(1, from - (i.steps ?? 1));
+    if (target === from && wentBack) return { text: "Already at the first version; nothing to undo." };
     if (target === p.currentVersion) return { text: "Already at the first version; nothing to undo." };
     const r = await restoreVersion(p.id, target, actorFor(c, "undo", i), `went back to version ${target}`);
     return { text: `Undone: the edit now matches v${target} (saved as v${r.version}).` };

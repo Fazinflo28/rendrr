@@ -26,6 +26,16 @@ import { ClipMention, encodeClips, withClipChips } from "./footagePicker";
 import { AudioTab, ClipTab, dB } from "./editor/clipTab";
 import { AddClipModal, TranscriptLine } from "./editor/panels";
 import { TextTab } from "./editor/textTab";
+// The edit's frame rate from its footage's, as the final renders it (the standard rates, 60 at most).
+const STD_RATES = [24000 / 1001, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60];
+const editFps = (f) => { const x = Number(f); if (!x || !isFinite(x) || x < 1) return 30; if (x > 60.5) return 60; return STD_RATES.find((r) => Math.abs(x - r) / r <= 0.005) ?? Math.round(x * 1000) / 1000; };
+const fpsText = (f) => (Math.abs(f - Math.round(f)) < 1e-6 ? String(Math.round(f)) : (Math.round(f * 1000) / 1000).toString());
+/** A frame timecode: minutes:seconds:frames (hours in front past an hour), as Premiere shows it (non-drop). */
+const fmtTC = (t, fps) => {
+  const base = Math.round(fps), n = Math.max(0, Math.round((t || 0) * fps)), ff = n % base, secs = Math.floor(n / base);
+  const p = (x) => String(x).padStart(2, "0");
+  return (secs >= 3600 ? p(Math.floor(secs / 3600)) + ":" : "") + p(Math.floor(secs / 60) % 60) + ":" + p(secs % 60) + ":" + p(ff);
+};
 
 function EditorPage({ id }) {
   const q = useAsync(() => api.getProject(id), [id]);
@@ -156,6 +166,11 @@ function EditorInner({ project, reload, ai, keep }) {
   const clock = useMemo(() => sequenceClock(plan || { parts: [], sound: [], outputSeconds: 0 }), [plan]);
   const mattes = useMattes(project.id, plan);
   const dur = plan ? plan.outputSeconds : 0;
+  // The edit's frames: the final's frame rate (the footage's, or the export's), as Premiere's sequence. Cuts, trims,
+  // splits and the playhead land on these frames (not on 0.01 s), so what is cut is the frame on screen.
+  const FPS = editFps(S.export?.fps || project.video?.fps);
+  const rf = (t) => Math.round(t * FPS) / FPS;
+  const r3 = (t) => Math.round(t * 1000) / 1000;
   // The rendered preview plays instead when it is of this version and nothing changed since: exactly the file.
   const fresh = !!project.previewUrl && project.previewVersion === project.version && S === initial;
   const pb = usePlayback(dur, { seq: !fresh });
@@ -229,7 +244,7 @@ function EditorInner({ project, reload, ai, keep }) {
     let target = sel && lay.tracks[sel.track]?.find((c) => c.id === sel.id && inside(c)) ? sel : null;
     if (!target) { const c = lay.tracks.v1.find(inside); if (c) target = { track: "v1", id: c.id }; }
     if (!target) { toast("Move the playhead inside a clip to split it"); return; }
-    doOp({ op: "split_clip", track: isV1(target.track) ? "v1" : target.track, clipId: target.id, at: r2(t), edit: true });
+    doOp({ op: "split_clip", track: isV1(target.track) ? "v1" : target.track, clipId: target.id, at: rf(t), edit: true });
   };
   const removeSel = () => {
     if (!sel) return;
@@ -334,7 +349,8 @@ function EditorInner({ project, reload, ai, keep }) {
   const keyRef = useRef(null);
   keyRef.current = (e) => {
       const tag = e.target.tagName; if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target.isContentEditable) return;
-      if (render || share || addOpen) return;
+      if (render || share || addOpen || exportOpen || samplesOpen || board || help && e.key !== "?" && e.key !== "Escape") return;
+      if (e.target.closest?.(".scrim, .modal, .sb")) return; // a window's own keys
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? H.redo() : H.undo(); return; }
       if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); split(); return; }
@@ -344,11 +360,13 @@ function EditorInner({ project, reload, ai, keep }) {
       if (t && !e.shiftKey) { setTool(t[0]); return; }
       switch (e.key) {
         case " ": e.preventDefault(); pb.toggle(); break;
-        case "j": case "J": pb.seek(pb.time - 5); break; // edit time
+        // As in Premiere: L plays, K stops, J goes back (a browser cannot play backwards: 5 s back, playing on).
+        case "j": case "J": pb.seek(rf(Math.max(0, pb.time - 5))); break; // edit time
         case "k": case "K": pb.setPlaying(false); break;
-        case "l": case "L": pb.seek(pb.time + 5); break;
-        case "ArrowLeft": e.preventDefault(); pb.seek(pb.time - (e.shiftKey ? 1 : 1 / 30)); break;
-        case "ArrowRight": e.preventDefault(); pb.seek(pb.time + (e.shiftKey ? 1 : 1 / 30)); break;
+        case "l": case "L": if (!pb.playing) pb.toggle(); break;
+        // One frame of the edit; with Shift five frames (Premiere).
+        case "ArrowLeft": e.preventDefault(); pb.setPlaying(false); pb.seek(Math.max(0, rf(pb.time) - (e.shiftKey ? 5 : 1) / FPS)); break;
+        case "ArrowRight": e.preventDefault(); pb.setPlaying(false); pb.seek(Math.min(dur, rf(pb.time) + (e.shiftKey ? 5 : 1) / FPS)); break;
         case "Home": e.preventDefault(); pb.seek(0); break;
         case "End": e.preventDefault(); pb.seek(dur); break;
         case "=": case "+": setZoom((z) => Math.min(ZMAX, Math.round(z * 1.4))); break;
@@ -431,7 +449,7 @@ function EditorInner({ project, reload, ai, keep }) {
   // timeline's px are CSS pixels. uiScale converts (without it a click landed at 0.8x the time under the pointer).
   const uiScale = () => { const el = canvasRef.current; const w = el?.offsetWidth; return w ? el.getBoundingClientRect().width / w || 1 : 1; };
   const tAt = (clientX) => { const r = canvasRef.current.getBoundingClientRect(); return Math.min(dur, Math.max(0, ((clientX - r.left) / uiScale() - PAD) / zoom)); };
-  const scrubTimeline = (e) => { pb.seek(tAt(e.clientX)); const mv = (ev) => pb.seek(tAt(ev.clientX)); const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); };
+  const scrubTimeline = (e) => { pb.seek(rf(tAt(e.clientX))); const mv = (ev) => pb.seek(rf(tAt(ev.clientX))); const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up); };
   // Snapping: an edge or a cut dragged within 8 px of the playhead or another clip's edge lands on it.
   const snapT = (t, skip = []) => {
     if (!snapOn) return t;
@@ -446,28 +464,31 @@ function EditorInner({ project, reload, ai, keep }) {
   const drag = (e, onMove, onUp) => {
     const x0 = e.clientX; const base = H.state; const k = uiScale() * zoom;
     const mv = (ev) => onMove((ev.clientX - x0) / k, base, ev);
-    const up = (ev) => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); if (onUp) onUp((ev.clientX - x0) / k, base); else H.commitFrom(base); };
-    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+    const off = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel); };
+    const up = (ev) => { off(); if (onUp) onUp((ev.clientX - x0) / k, base); else H.commitFrom(base); };
+    // A touch the browser takes over (a scroll, a second finger): the drag stops and nothing changes.
+    const cancel = () => { off(); if (onUp) setDrop(null); else H.replace(base); };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", cancel);
   };
   const [drop, setDrop] = useState(null); // reordering: the cut where the dragged clip would go
   const clipDown = (k, c) => (e) => {
     e.stopPropagation(); e.preventDefault();
     setSel({ track: k, id: c.id });
     const marker = isCaptionMarker(k, c);
-    if (tool === "razor") { if (!marker) doOp({ op: "split_clip", track: isV1(k) ? "v1" : k, clipId: c.id, at: r2(snapT(tAt(e.clientX))), edit: true }); return; }
-    if (isV1(k) && tool === "slip") return drag(e, (d, base) => liveOp(base, { op: "slip_clip", clipId: c.id, by: r2(-d) }));
-    if (isV1(k) && tool === "slide") return drag(e, (d, base) => { const s = snapT(c.start + d, [c.start]); liveOp(base, { op: "slide_clip", clipId: c.id, by: r2(s - c.start) }); });
+    if (tool === "razor") { if (!marker) doOp({ op: "split_clip", track: isV1(k) ? "v1" : k, clipId: c.id, at: rf(snapT(tAt(e.clientX))), edit: true }); return; }
+    if (isV1(k) && tool === "slip") return drag(e, (d, base) => liveOp(base, { op: "slip_clip", clipId: c.id, by: rf(-d) }));
+    if (isV1(k) && tool === "slide") return drag(e, (d, base) => { const s = snapT(c.start + d, [c.start]); liveOp(base, { op: "slide_clip", clipId: c.id, by: rf(s - c.start) }); });
     if (k === "v1" && tool === "select") {
       // Drag to reorder: the clip goes to the cut nearest the pointer.
       const t0 = tAt(e.clientX); const cuts = [...lay.tracks.v1.map((x) => x.start), dur];
       let moved = false;
       return drag(e, (d) => { if (!moved && Math.abs(d * zoom) < 5) return; moved = true; const t = t0 + d; setDrop(cuts.reduce((b, x) => (Math.abs(x - t) < Math.abs(b - t) ? x : b), cuts[0])); },
-        (d) => { setDrop(null); if (moved) doOp({ op: "move_clip", clipId: c.id, at: r2(clamp(t0 + d, 0, dur)) }); });
+        (d) => { setDrop(null); if (moved) doOp({ op: "move_clip", clipId: c.id, at: rf(clamp(t0 + d, 0, dur)) }); });
     }
     if (!isV1(k) && !marker && (tool === "select" || tool === "ripple")) {
       // Move a clip on another track: it hangs on the V1 clip under its new start.
       const len = c.end - c.start;
-      return drag(e, (d, base) => { const s = clamp(snapT(c.start + d, [c.start]), 0, Math.max(0, dur - 0.05)); liveOp(base, { op: "trim_clip", track: k, clipId: c.id, start: r2(s), end: r2(Math.min(dur, s + len)), edit: true }); });
+      return drag(e, (d, base) => { const s = clamp(snapT(c.start + d, [c.start]), 0, Math.max(0, dur - 0.05)); liveOp(base, { op: "trim_clip", track: k, clipId: c.id, start: rf(s), end: rf(Math.min(dur, s + len)), edit: true }); });
     }
   };
   const edgeDown = (k, c, edge) => (e) => {
@@ -477,25 +498,33 @@ function EditorInner({ project, reload, ai, keep }) {
     const at0 = edge === "l" ? c.start : c.end;
     if (k === "a1" && e.altKey && v) {
       // J/L cut: the dialogue's edge moves on its own (the neighbour's sound gives way).
-      return drag(e, (d, base) => { const t = snapT(at0 + d, [at0]); liveOp(base, edge === "l" ? { op: "set_audio_offset", clipId: c.id, start: r2(t - v.start) } : { op: "set_audio_offset", clipId: c.id, end: r2(t - v.end) }); });
+      return drag(e, (d, base) => { const t = snapT(at0 + d, [at0]); liveOp(base, edge === "l" ? { op: "set_audio_offset", clipId: c.id, start: r3(t - v.start) } : { op: "set_audio_offset", clipId: c.id, end: r3(t - v.end) }); });
     }
     if (v && tool === "roll") {
       // Rolling edit: the cut between this clip and its neighbour moves; the edit keeps its length.
       const i = lay.tracks.v1.findIndex((x) => x.id === c.id); const left = edge === "l" ? lay.tracks.v1[i - 1] : v;
       if (!left) return;
       const cut = edge === "l" ? v.start : v.end;
-      return drag(e, (d, base) => { const t = snapT(cut + d, [cut]); liveOp(base, { op: "roll_edit", clipId: left.id, by: r2(t - cut) }); });
+      return drag(e, (d, base) => { const t = snapT(cut + d, [cut]); liveOp(base, { op: "roll_edit", clipId: left.id, by: rf(t - cut) }); });
     }
     if (v) {
       // Ripple trim: the clip's footage edge moves; the edit grows or closes up after it.
       const vEdge = edge === "l" ? v.start : v.end;
-      return drag(e, (d, base) => { const dd = snapT(vEdge + d, [vEdge]) - vEdge; liveOp(base, { op: "trim_clip", track: "v1", clipId: c.id, start: r2(edge === "l" ? v.sourceIn + dd : v.sourceIn), end: r2(edge === "r" ? v.sourceOut + dd : v.sourceOut) }); });
+      // The edge moves by whole frames of the edit; its footage moves at the clip's speed, and a reversed clip's left
+      // edge is its footage end.
+      const sp = Math.abs(v.speed || 1) || 1, rev = !!v.reverse;
+      return drag(e, (d, base) => {
+        const dd = rf(snapT(vEdge + d, [vEdge]) - vEdge) * sp;
+        const headIn = edge === "l" ? (rev ? 0 : dd) : 0, headOut = edge === "l" ? (rev ? -dd : 0) : 0;
+        const tailOut = edge === "r" ? (rev ? 0 : dd) : 0, tailIn = edge === "r" ? (rev ? -dd : 0) : 0;
+        liveOp(base, { op: "trim_clip", track: "v1", clipId: c.id, start: r3(v.sourceIn + headIn + tailIn), end: r3(v.sourceOut + headOut + tailOut) });
+      });
     }
     // Another track: the edge moves in the edit.
     return drag(e, (d, base) => {
       const s = edge === "l" ? clamp(snapT(c.start + d, [c.start]), 0, c.end - 0.1) : c.start;
       const en = edge === "r" ? clamp(snapT(c.end + d, [c.end]), c.start + 0.1, dur) : c.end;
-      liveOp(base, { op: "trim_clip", track: k, clipId: c.id, start: r2(s), end: r2(en), edit: true });
+      liveOp(base, { op: "trim_clip", track: k, clipId: c.id, start: rf(s), end: rf(en), edit: true });
     });
   };
   const canvasW = Math.max(900, px(dur) + 40);
@@ -513,7 +542,7 @@ function EditorInner({ project, reload, ai, keep }) {
   const voiceDown = (e) => {
     e.stopPropagation(); setSel({ track: "vo", id: "voice" });
     const x0 = e.clientX, s0 = S.voice.start || 0; let to = s0;
-    const move = (ev) => { to = Math.max(0, r2(s0 + (ev.clientX - x0) / zoom)); setVoiceAt(to); };
+    const move = (ev) => { to = Math.max(0, rf(s0 + (ev.clientX - x0) / (zoom * uiScale()))); setVoiceAt(to); };
     const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); setVoiceAt(null); if (Math.abs(to - s0) > 0.01) doOp({ op: "set_voice", soundId: S.voice.soundId, start: to, ...(S.voice.gainDb != null ? { gainDb: S.voice.gainDb } : {}) }); };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   };
@@ -841,7 +870,7 @@ function EditorInner({ project, reload, ai, keep }) {
       <div class="tl">
       <div class="tl-bar">
         <div class="row" style="gap:6px"><${Btn} kind="quiet" size="xs" icon=${pb.playing ? "pause" : "play"} aria-label=${pb.playing ? "Pause" : "Play"} onClick=${pb.toggle} />
-          <span class="mono t-small tc-ro"><b>${fmtTime(pb.time, true)}</b><span class="muted"> / ${fmtTime(dur, true)}</span></span></div>
+          <span class="mono t-small tc-ro" title=${"Minutes:seconds:frames at " + fpsText(FPS) + " fps"}><b>${fmtTC(pb.time, FPS)}</b><span class="muted"> / ${fmtTC(dur, FPS)}</span></span></div>
         <div class="tl-acts">
           <span class="tool-set" role="radiogroup" aria-label="Tool">${TOOLS.map(([k, key, label, hint]) => html`<button key=${k} class=${"tool icon" + (tool === k ? " on" : "")} id=${"tool-" + k} role="radio" aria-checked=${tool === k} aria-label=${label} data-tip=${label + " (" + key + "): " + hint} onClick=${() => setTool(k)}><${Icon} name=${TOOL_ICON[k]} size="16" /></button>`)}</span>
           <i class="tbar-sep" />

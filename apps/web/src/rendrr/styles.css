@@ -371,7 +371,9 @@ button.chip.neutral:hover { color: var(--ink); background: var(--raised-strong);
 .tl-labels div:nth-child(3) { border-bottom: 1px solid var(--hair-strong); }
 .tl-scroll { overflow-x: auto; overflow-y: hidden; position: relative; }
 .tl-canvas { position: relative; height: 100%; min-width: 100%; }
-.ruler { position: relative; height: 24px; cursor: pointer; border-bottom: 1px solid var(--line); }
+.ruler { position: relative; height: 24px; cursor: pointer; border-bottom: 1px solid var(--line); touch-action: none; }
+/* Drags on the timeline and the seek bar: the page does not scroll under a finger. */
+.clip, .clip .h, .scrub { touch-action: none; }
 .ruler span { position: absolute; top: 3px; padding-left: 5px; font-size: 10px; line-height: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ruler span::before { content: ""; position: absolute; left: 0; top: 2px; width: 1px; height: 18px; background: var(--hair-strong); }
 .ruler .mt { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--line); }
@@ -1035,7 +1037,7 @@ a { color: var(--accent-ink); }
   .tl { grid-template-rows: auto 1fr; }
   .tl-bar { grid-template-columns: auto 1fr; row-gap: 4px; padding: 6px 10px; }
   .tl-bar .tc-ro .muted { display: none; }
-  .tl-tools { justify-self: start; grid-column: 1 / -1; grid-row: 2; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .tl-tools, .tl-acts { justify-self: start; grid-column: 1 / -1; grid-row: 2; overflow-x: auto; scrollbar-width: thin; max-width: 100%; justify-content: flex-start; }
   .tl-bar input[type=range] { width: 80px; }
   .scrim { grid-template-columns: minmax(0, 1fr); }
   .login form { width: auto; }
