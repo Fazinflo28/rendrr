@@ -304,6 +304,16 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 export function msText(s: number): string { const t = s.toFixed(3); return t.endsWith("0") ? t.slice(0, -1) : t; }
 /** Times an edit sets (cuts, trims, footage in and out, sound offsets, where clips hang): to the millisecond. */
 const rT = (n: number) => Math.round(n * 1000) / 1000;
+/** A V1 clip whose end in the edit moves `by` edit seconds (its footage moves at its speed; reversed: its footage start). */
+function moveTail<C extends { sourceIn: number; sourceOut: number; speed?: number; reverse?: boolean }>(c: C, by: number): C {
+  const d = by * (Math.abs(c.speed || 1) || 1);
+  return c.reverse ? { ...c, sourceIn: rT(c.sourceIn - d) } : { ...c, sourceOut: rT(c.sourceOut + d) };
+}
+/** A V1 clip whose start in the edit moves `by` edit seconds (reversed: its footage end). */
+function moveHead<C extends { sourceIn: number; sourceOut: number; speed?: number; reverse?: boolean }>(c: C, by: number): C {
+  const d = by * (Math.abs(c.speed || 1) || 1);
+  return c.reverse ? { ...c, sourceOut: rT(c.sourceOut - d) } : { ...c, sourceIn: rT(c.sourceIn + d) };
+}
 const rid = (prefix: string) => prefix + Math.random().toString(36).slice(2, 7);
 const firstWords = (l: Line, n = 3) => l.words.slice(0, n).map((w) => w.text).join(" ") + (l.words.length > n ? "…" : "");
 
@@ -624,11 +634,20 @@ function applyLeaf(snap: Snapshot, op: Exclude<Op, { op: "batch" }>, ctx: EditCo
       const lay = placeOf(view(), c);
       const at = toEdit(op.at, op.edit);
       if (!(at > lay.s + 0.05 && at < lay.e - 0.05)) throw new EditError(`Split time must be inside the clip (edit ${at2(lay.s)}s to ${at2(lay.e)}s).`);
-      const first = c.fill ? attachAt(view(), { ...c, fill: undefined } as Clip, lay.s, at) : { ...c, length: rT(at - lay.s) };
+      const first0 = c.fill ? attachAt(view(), { ...c, fill: undefined } as Clip, lay.s, at) : { ...c, length: rT(at - lay.s) };
       // Keyframes are seconds from the clip's start: the second half's start later by the first half's length.
       const ks = (c as { keys?: Key[] }).keys;
       const moved = ks?.length ? { keys: ks.map((k) => ({ ...k, t: rT(Math.max(0, k.t - (at - lay.s))) })) } : {};
-      const second = attachAt(view(), { ...c, ...moved, fill: undefined, id: rid(op.track + "_"), label: label2(c.label) } as Clip, at, lay.e);
+      // A fade-out stays at the end and a fade-in at the start (no dip in the middle); volume keys go to the half
+      // they fall in, the second half's from its own start.
+      const len1 = at - lay.s, gk = (c as { gainKeys?: { t: number; gainDb: number }[] }).gainKeys;
+      const first = { ...first0 } as Clip & { fadeOut?: number; gainKeys?: { t: number; gainDb: number }[] };
+      delete first.fadeOut;
+      if (gk?.length) { const a = gk.filter((k) => k.t <= len1 + 1e-9); if (a.length) first.gainKeys = a; else delete first.gainKeys; }
+      const half2 = { ...c, ...moved, fill: undefined, id: rid(op.track + "_"), label: label2(c.label) } as Clip & { fadeIn?: number; gainKeys?: { t: number; gainDb: number }[] };
+      delete half2.fadeIn;
+      if (gk?.length) { const b = gk.filter((k) => k.t >= len1 - 1e-9).map((k) => ({ ...k, t: rT(Math.max(0, k.t - len1)) })); if (b.length) half2.gainKeys = b; else delete half2.gainKeys; }
+      const second = attachAt(view(), half2 as Clip, at, lay.e);
       const clips = (tl.tracks[op.track] as Clip[]).flatMap((x) => (x.id === c.id ? [first as Clip, second] : [x]));
       return { snap: { ...snap, timeline: withTracks(tl, op.track, clips) }, summary: `split ${name(c)} at edit ${fmtClock(at)} (second half is clip ${second.id})` };
     }
@@ -641,11 +660,12 @@ function applyLeaf(snap: Snapshot, op: Exclude<Op, { op: "batch" }>, ctx: EditCo
         const i = seqClips(tl).findIndex((x) => x.id === c.id);
         const startOff = op.edit ? op.start - p.start : op.start - c.sourceIn;
         const endOff = op.edit ? op.end - p.end : op.end - c.sourceOut;
-        return applyLeaf(snap, { op: "set_audio_offset", clipId: c.id, ...(i > 0 ? { start: r2(startOff) } : {}), ...(i < seqClips(tl).length - 1 ? { end: r2(endOff) } : {}) }, ctx);
+        return applyLeaf(snap, { op: "set_audio_offset", clipId: c.id, ...(i > 0 ? { start: rT(startOff) } : {}), ...(i < seqClips(tl).length - 1 ? { end: rT(endOff) } : {}) }, ctx);
       }
       if (op.track === "v1" || op.track === "a1") {
         const c = findClip(tl, "v1", op.clipId) as SeqClip;
-        const a = op.edit ? view().editToSource(c.id, op.start) : op.start, b = op.edit ? view().editToSource(c.id, op.end) : op.end;
+        let a = op.edit ? view().editToSource(c.id, op.start) : op.start, b = op.edit ? view().editToSource(c.id, op.end) : op.end;
+        if (a > b) [a, b] = [b, a]; // a reversed clip: its edit start is its footage end
         if (a < -0.005) throw new EditError(`The footage starts at 0s; ${name(c)} cannot start ${(-a).toFixed(2)}s before it.`);
         inFootage(c.sourceVideoId, Math.max(0, a), b);
         const next = mapClip(tl, c.id, (x) => ({ ...x, sourceIn: rT(Math.max(0, a)), sourceOut: rT(b) }));
@@ -997,12 +1017,14 @@ function applyLeaf(snap: Snapshot, op: Exclude<Op, { op: "batch" }>, ctx: EditCo
       if (i < 0) findClip(tl, "v1", op.clipId);
       const a = v1[i], b = v1[i + 1];
       if (!b) throw new EditError(`${name(a)} is the last clip: there is no cut after it to roll.`);
-      const aOut = rT(a.sourceOut + op.by), bIn = rT(b.sourceIn + op.by);
-      if (aOut < a.sourceIn + 0.1 || bIn > b.sourceOut - 0.1) throw new EditError(`Rolling ${op.by}s would leave a clip shorter than 0.1 s.`);
-      if (bIn < 0) throw new EditError(`${name(b)}'s footage starts ${b.sourceIn.toFixed(2)}s in; the cut can move at most ${b.sourceIn.toFixed(2)}s earlier.`);
-      const sa = secondsOf(a.sourceVideoId);
-      if (sa != null && aOut > sa + 0.005) throw new EditError(`${name(a)}'s footage ends ${(sa - a.sourceOut).toFixed(2)}s after the clip; the cut can move at most that much later.`);
-      const next = setSeq(tl, v1.map((x, k) => (k === i ? { ...x, sourceOut: aOut } : k === i + 1 ? { ...x, sourceIn: bIn } : x)));
+      // `by` is edit seconds: each side's footage moves by `by` at its own speed (the edit keeps its length, as in
+      // Premiere). A reversed clip's tail is its footage start and its head its footage end.
+      const A = moveTail(a, op.by), B = moveHead(b, op.by);
+      if (A.sourceOut < A.sourceIn + 0.1 || B.sourceOut < B.sourceIn + 0.1) throw new EditError(`Rolling ${op.by}s would leave a clip shorter than 0.1 s.`);
+      if (A.sourceIn < 0 || B.sourceIn < 0) throw new EditError(`${name(A.sourceIn < 0 ? a : b)}'s footage starts at 0s; the cut cannot move that far.`);
+      const sa = secondsOf(a.sourceVideoId), sb = secondsOf(b.sourceVideoId);
+      if ((sa != null && A.sourceOut > sa + 0.005) || (sb != null && B.sourceOut > sb + 0.005)) throw new EditError(`${name(sa != null && A.sourceOut > sa + 0.005 ? a : b)}'s footage ends before that; the cut cannot move that far.`);
+      const next = setSeq(tl, v1.map((x, k) => (k === i ? A : k === i + 1 ? B : x)));
       return { snap: { ...snap, timeline: next }, summary: `moved the cut after ${name(a)} ${op.by > 0 ? "later" : "earlier"} by ${Math.abs(op.by).toFixed(2)}s` };
     }
     case "slip_clip": {
@@ -1024,12 +1046,12 @@ function applyLeaf(snap: Snapshot, op: Exclude<Op, { op: "batch" }>, ctx: EditCo
       if (i < 0) findClip(tl, "v1", op.clipId);
       const prev = v1[i - 1], next0 = v1[i + 1];
       if (!prev || !next0) throw new EditError(`${name(v1[i])} needs a clip before and after it to slide between them.`);
-      const pOut = rT(prev.sourceOut + op.by), nIn = rT(next0.sourceIn + op.by);
-      if (pOut < prev.sourceIn + 0.1 || nIn > next0.sourceOut - 0.1) throw new EditError(`Sliding ${op.by}s would leave a neighbouring clip shorter than 0.1 s.`);
-      if (nIn < 0) throw new EditError(`${name(next0)}'s footage starts ${next0.sourceIn.toFixed(2)}s in; the clip can slide at most that much earlier.`);
-      const sp = secondsOf(prev.sourceVideoId);
-      if (sp != null && pOut > sp + 0.005) throw new EditError(`${name(prev)}'s footage ends ${(sp - prev.sourceOut).toFixed(2)}s after it; the clip can slide at most that much later.`);
-      const next = setSeq(tl, v1.map((x, k) => (k === i - 1 ? { ...x, sourceOut: pOut } : k === i + 1 ? { ...x, sourceIn: nIn } : x)));
+      const P = moveTail(prev, op.by), N = moveHead(next0, op.by);
+      if (P.sourceOut < P.sourceIn + 0.1 || N.sourceOut < N.sourceIn + 0.1) throw new EditError(`Sliding ${op.by}s would leave a neighbouring clip shorter than 0.1 s.`);
+      if (P.sourceIn < 0 || N.sourceIn < 0) throw new EditError(`${name(P.sourceIn < 0 ? prev : next0)}'s footage starts at 0s; the clip cannot slide that far.`);
+      const sp = secondsOf(prev.sourceVideoId), sn = secondsOf(next0.sourceVideoId);
+      if ((sp != null && P.sourceOut > sp + 0.005) || (sn != null && N.sourceOut > sn + 0.005)) throw new EditError(`${name(sp != null && P.sourceOut > sp + 0.005 ? prev : next0)}'s footage ends before that; the clip cannot slide that far.`);
+      const next = setSeq(tl, v1.map((x, k) => (k === i - 1 ? P : k === i + 1 ? N : x)));
       return { snap: { ...snap, timeline: next }, summary: `slid ${name(v1[i])} ${Math.abs(op.by).toFixed(2)}s ${op.by > 0 ? "later" : "earlier"} in the edit` };
     }
 

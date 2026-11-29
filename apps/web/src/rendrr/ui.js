@@ -373,7 +373,7 @@ function Player({ pb, duration, caption, captionDrawn = false, captionLook = "cl
   const pct = duration ? Math.min(100, Math.max(0, (pb.time / duration) * 100)) : 0; // never past the bar's ends
   const scrubRef = useRef();
   const seekFromEvent = (e) => { const r = scrubRef.current.getBoundingClientRect(); pb.seek(((e.clientX - r.left) / r.width) * duration); };
-  const onScrubDown = (e) => { seekFromEvent(e); const mv = (ev) => seekFromEvent(ev); const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); };
+  const onScrubDown = (e) => { seekFromEvent(e); const mv = (ev) => seekFromEvent(ev); const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up); };
   const fit = style && style.height === "100%";
   return html`<div class=${"pwrap" + (fit ? " fit" : "")} onClick=${() => qMenu && setQMenu(false)}><div class=${"player q" + (quality === "Auto" ? "auto" : effective.replace("p", ""))} style=${{ aspectRatio: ar, "--ar": { "9 / 16": 9 / 16, "1 / 1": 1 }[ar] || 16 / 9, ...(fit ? {} : style) }}>
     <div class="screen" onClick=${(e) => onClickVideo?.(e)} data-testid="screen">

@@ -329,13 +329,15 @@ const motionCss = (m, anchor) => (m ? { transform: `translate(${m.x * 100}%, ${m
 const flipCss = (f) => (f === "h" ? " scale(-1, 1)" : f === "v" ? " scale(1, -1)" : f === "both" ? " scale(-1, -1)" : "");
 // Phase 11: a b-roll card's drop shadow, as CSS (blur and offsets are shares of the frame's short side).
 const shadowCss = (sh, W, H, k) => { if (!sh) return null; const s = Math.min(W, H) * k, a = Math.round(sh.opacity * 255).toString(16).padStart(2, "0"); return `drop-shadow(${(sh.x * s).toFixed(1)}px ${(sh.y * s).toFixed(1)}px ${(sh.blur * s).toFixed(1)}px ${sh.color}${a})`; };
-function follow(el, want, playing, rate = 1) {
+// `jumped`: the footage jumps here (a new part of the same video): the element seeks even when the jump is short,
+// so a cut word or silence under 0.15 s is skipped as in the render (it used to play through and the picture lagged).
+function follow(el, want, playing, rate = 1, jumped = false) {
   const drift = Math.abs(el.currentTime - want);
   if (playing && rate > 0) {
     if (Math.abs(el.playbackRate - rate) > 1e-3) el.playbackRate = rate;
-    if (drift > 0.15 * Math.max(1, rate)) { try { el.currentTime = want; } catch {} }
+    if (drift > (jumped ? 0.02 : 0.15 * Math.max(1, rate))) { try { el.currentTime = want; } catch {} }
     if (el.paused) el.play().catch(() => {});
-  } else { if (!el.paused) el.pause(); if (drift > (playing ? 0.02 : 0.004)) { try { el.currentTime = want; el.addEventListener("seeked", () => { repaint(el); setTimeout(() => repaint(el), 200); }, { once: true }); } catch {} } }
+  } else { if (!el.paused) el.pause(); if (drift > (playing ? 0.02 : 0.004)) { try { el.currentTime = want + 0.0006; el.addEventListener("seeked", () => { repaint(el); setTimeout(() => repaint(el), 200); }, { once: true }); } catch {} } }
 }
 // Chromium can keep showing the old frame of a paused video after a seek (seen when the layer that covered it during a
 // transition goes away in the same moment): seeks 0.1 ms on, inside the same frame, make it present the new one.
@@ -391,6 +393,7 @@ function SeqMedia({ plan, clock, time, playing, urls, sounds = {}, aspect, pb, b
   const fr = useMemo(() => liveFrame(plan, time, clock), [plan, time, clock]);
   const tr = fr.transition;
   const vref = useRef({}), aref = useRef({}), mref = useRef({}), tref = useRef({}), hold = useRef(0), box = useRef(null);
+  const lastPart = useRef({}), lastSound = useRef({}); // the part each element last played (a new one: it seeks)
   const [k, setK] = useState(1);
   useEffect(() => { const el = box.current; if (!el) return; const f = () => setK(el.clientWidth / plan.width); f(); const ro = new ResizeObserver(f); ro.observe(el); return () => ro.disconnect(); }, [plan.width]);
   const head = useMemo(() => Math.max(1, ...(plan.audioMix?.dialogue || []).map((d) => dbToLin(d.gainDb)), ...plan.audio.map((a) => dbToLin(a.gainDb))), [plan]);
@@ -420,12 +423,14 @@ function SeqMedia({ plan, clock, time, playing, urls, sounds = {}, aspect, pb, b
       el.muted = !(on && own && !snd.muted); el.volume = vol(lv.dialogue);
       applyLiveFx(el, on && own ? fx : null);
       // At normal speed it plays the sound's own moment (cut to the millisecond); its frame is the one the render shows.
-      if (on) follow(el, own && pic.rate === 1 ? snd.src : pic.src, playing, pic.rate); else if (!el.paused) el.pause();
+      if (on) { const jumped = lastPart.current[id] !== pic.i; lastPart.current[id] = pic.i; follow(el, own && pic.rate === 1 ? snd.src : pic.src, playing, pic.rate, jumped); }
+      else { lastPart.current[id] = -1; if (!el.paused) el.pause(); }
     }
     for (const [id, el] of Object.entries(aref.current)) {
       el.volume = vol(lv.dialogue);
       applyLiveFx(el, snd && !own && snd.videoId === id ? fx : null);
-      if (snd && !own && !snd.muted && snd.videoId === id) follow(el, snd.src, playing, snd.rate); else if (!el.paused) el.pause();
+      if (snd && !own && !snd.muted && snd.videoId === id) { const jumped = lastSound.current[id] !== snd.i; lastSound.current[id] = snd.i; follow(el, snd.src, playing, snd.rate, jumped); }
+      else { lastSound.current[id] = -1; if (!el.paused) el.pause(); }
     }
     // Transition sides: on while the window plays, else parked on the frame they start with.
     for (const x of near) for (const s of ["a", "b"]) {

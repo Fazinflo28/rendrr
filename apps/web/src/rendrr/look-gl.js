@@ -4,7 +4,7 @@
 // shake and mirror too), the masks into the alpha. The canvas is the
 // plan's size, so block sizes, blur sigmas and mask pictures are the render's pixels.
 
-import { SKIN_TONE } from "@rendrr/shared";
+import { SKIN_TONE, fitCrop } from "@rendrr/shared";
 
 const VS = `#version 300 es
 in vec2 p;
