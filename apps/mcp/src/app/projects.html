@@ -234,6 +234,13 @@ html.fs .shade { display: block; position: fixed; inset: 0; z-index: 5; backgrou
 .ibtn.accent:hover:not(:disabled) { background: var(--accent-ring); }
 .ibtn svg.st { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .pv .top .acts { display: flex; gap: 6px; flex: none; align-items: center; }
+/* Previous / next video of the same project, without going back to the list: one quiet pill, the place in between. */
+.vnav { display: inline-flex; align-items: center; height: 36px; border-radius: var(--r-btn); background: var(--raised); box-shadow: var(--shadow-quiet); flex: none; }
+.vnav .ibtn { background: transparent; box-shadow: none; }
+.vnav .ibtn:hover:not(:disabled) { background: var(--raised-strong); }
+.vnav .ibtn:disabled { opacity: .35; cursor: default; }
+.vnav .pos { min-width: 38px; padding: 0 2px; text-align: center; font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vnav.busy .pos { opacity: .5; }
 .ver { height: 36px; max-width: 190px; padding: 0 30px 0 10px; border-radius: var(--r-btn); background: var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23a1a1aa' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 8px center / 14px; color: var(--ink); border: 0; font: inherit; font-size: 13px; box-shadow: var(--shadow-quiet); appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis; }
 .ver:hover { background-color: var(--raised-strong); }
 .ver option { background: var(--surface); color: var(--ink); }
@@ -376,6 +383,7 @@ html.fs .shade { display: block; position: fixed; inset: 0; z-index: 5; backgrou
   .pv .top .grow { flex: 1 1 calc(100% - 52px); min-width: 0; }
   .pv .top .acts { width: 100%; gap: 6px; }
   .pv .top .acts .ibtn, .pv .top .acts .ver { height: 36px; }
+  .vnav, .vnav .ibtn { height: 36px; } .vnav .ibtn { width: 34px; }
   .pv .top .acts .ibtn, .pv .top > .ibtn { width: 36px; height: 36px; }
   /* The second header line is paid for here, so the box to write a comment stays clear of the chat box below. */
   .pv { gap: 8px; }
@@ -746,8 +754,8 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     if (state.view === "list") render();
   }
   // Open a project (its videos), or go back to the list of projects.
-  function openFolder(f) { stopPolling(); state.share = null; state.folder = { id: f.id, name: f.name }; state.query = ""; state.page = null; state.view = "list"; state.project = null; state.pendingProject = null; render(); loadList(); }
-  function goHome() { stopPolling(); state.share = null; state.folder = null; state.query = ""; state.page = null; state.view = "list"; state.project = null; state.pendingProject = null; render(); loadList(); }
+  function openFolder(f) { stopPolling(); sibs = null; state.share = null; state.folder = { id: f.id, name: f.name }; state.query = ""; state.page = null; state.view = "list"; state.project = null; state.pendingProject = null; render(); loadList(); }
+  function goHome() { stopPolling(); sibs = null; state.share = null; state.folder = null; state.query = ""; state.page = null; state.view = "list"; state.project = null; state.pendingProject = null; render(); loadList(); }
 
   function showProject(view, picked) {
     const prevRender = state.project && state.project.preview && state.project.preview.renderId;
@@ -795,6 +803,89 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     }, ms);
   }
   function stopPolling() { if (polling) clearTimeout(polling); polling = null; }
+
+  // ---------------- previous / next video ----------------
+  // The videos of the open edit's project, in the order the list shows them, kept while the user steps through them
+  // (a comment can move an edit to the top of "newest first"; the order here does not jump while stepping). Made from
+  // the list on screen when it holds this edit, otherwise loaded once; more are loaded near the end of a long project.
+  let sibs = null, navTo = null, leaveArmed = 0;
+  const folderKey = (v) => (v && v.project.folderId) || "";
+  function sibsFor(v) {
+    const id = v.project.id, key = folderKey(v);
+    if (sibs && sibs.key === key && sibs.items.some((x) => x.id === id)) return sibs;
+    const pg = state.page;
+    if (pg && pg.projects && pg.projects.some((x) => x.id === id)) {
+      // Read more the same way the list was read (its project, its search).
+      sibs = { key, src: { folderId: state.folder ? state.folder.id : "", query: state.query || "" }, items: pg.projects.map((x) => ({ id: x.id, name: x.name })), total: Math.max(pg.total || 0, pg.projects.length), loading: false, tried: true };
+      return sibs;
+    }
+    if (!sibs || sibs.key !== key) sibs = { key, src: { folderId: key, query: "" }, items: [], total: 0, loading: false, tried: false };
+    if (!sibs.loading && sibs.lastTry !== id) { sibs.lastTry = id; loadSibs(false); } // once per edit (a new edit missing from it is put first when read)
+    return sibs;
+  }
+  async function loadSibs(more) {
+    const s = sibs;
+    if (!s || s.loading) return;
+    s.loading = true; s.tried = true;
+    try {
+      const d = await callTool("app_list_projects", { offset: more ? s.items.length : 0, limit: 60, ...(s.src.query ? { query: s.src.query } : {}), ...(s.src.folderId ? { folderId: s.src.folderId } : {}) });
+      if (sibs !== s || !d) return;
+      const have = new Set(s.items.map((x) => x.id));
+      for (const x of d.projects || []) if (!have.has(x.id)) { s.items.push({ id: x.id, name: x.name }); have.add(x.id); }
+      s.total = Math.max(d.total || 0, s.items.length);
+      // The edit open came after this list was read (a new one): it goes first, as "newest first" would put it.
+      const v = state.project;
+      if (v && !more && folderKey(v) === s.key && !have.has(v.project.id)) { s.items.unshift({ id: v.project.id, name: v.project.name }); s.total++; }
+    } catch (e) { s.failed = true; cardLog("error", "videos of the project: " + ((e && e.message) || e)); }
+    finally { s.loading = false; }
+    if (sibs === s) drawNav();
+  }
+  function navState(v) {
+    const s = v ? sibsFor(v) : null;
+    const i = s ? s.items.findIndex((x) => x.id === v.project.id) : -1;
+    const n = s ? s.total || s.items.length : 0;
+    return { s, i, n, prev: i > 0 ? s.items[i - 1] : null, next: i >= 0 && i + 1 < s.items.length ? s.items[i + 1] : null, more: !!s && i >= 0 && i + 1 >= s.items.length && s.items.length < n };
+  }
+  function videoNav(v) {
+    const ns = navState(v);
+    // Only one video in the project (or none known yet and none loading): nothing to step to.
+    if (!ns.s || (ns.n <= 1 && !ns.s.loading)) return h("span", { class: "vnav-slot", hidden: true });
+    if (ns.i >= 0 && ns.i >= ns.s.items.length - 3 && ns.s.items.length < ns.n && !ns.s.loading && !ns.s.failed) loadSibs(true);
+    const busy = !!navTo;
+    const label = (x, dir) => x ? dir + " video: " + x.name + " (" + (dir === "Previous" ? "[" : "]") + ")" : dir === "Previous" ? "This is the first video" : "This is the last video";
+    return h("div", { class: "vnav" + (busy ? " busy" : ""), role: "group", "aria-label": "Previous and next video" },
+      h("button", { class: "ibtn", title: label(ns.prev, "Previous"), "aria-label": "Previous video", disabled: !ns.prev, onClick: () => goVideo(-1) }, icon("chevl")),
+      h("span", { class: "pos", "aria-live": "polite" }, ns.i >= 0 ? (ns.i + 1) + " / " + ns.n : "…"),
+      h("button", { class: "ibtn", title: ns.more ? "Next video (loading…)" : label(ns.next, "Next"), "aria-label": "Next video", disabled: !ns.next, onClick: () => goVideo(1) }, icon("chevr")));
+  }
+  // Just the arrows again (a list loaded, a step started), not the whole page: the player keeps playing.
+  function drawNav() {
+    if (state.view !== "project" || !state.project) return;
+    const old = document.querySelector("#root .pv .top .acts > .vnav, #root .pv .top .acts > .vnav-slot");
+    if (old) old.replaceWith(videoNav(state.project));
+  }
+  const unsent = () => !!(state.draft.trim() || (state.pinDraft && state.pinDraft.text && state.pinDraft.text.trim()));
+  async function goVideo(d) {
+    const v = state.project;
+    if (!v || state.view !== "project") return;
+    const ns = navState(v), to = d < 0 ? ns.prev : ns.next;
+    if (!to || navTo) return;
+    // A comment being written is not lost by a stray click: the first press says so, a second one goes.
+    if (unsent() && Date.now() - leaveArmed > 4000) { leaveArmed = Date.now(); toast("Your comment is not sent yet. Press again to leave it."); return; }
+    leaveArmed = 0;
+    navTo = to.id; drawNav();
+    try {
+      const nv = await callTool("app_get_project", { projectId: to.id });
+      if (!nv || navTo !== to.id || state.view !== "project") return;
+      if (player) { try { player.pause(); } catch {} }
+      stopPolling(); remember(to.id);
+      state.share = null; state.pick = null; state.renaming = false; state.pinDraft = null; state.pinOpen = null; state.lightbox = null; state.confirmDelete = null; state.drawMode = false;
+      player = null; navTo = null;
+      showProject(nv);
+    } catch (e) {
+      if (navTo === to.id) { navTo = null; drawNav(); toast(e.message || "That video did not open."); }
+    }
+  }
 
 
   // ---------------- samples (render_samples) ----------------
@@ -1117,7 +1208,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     // Back goes to the videos of this edit's project (the list it was opened from, or its project when the AI opened it).
     const pf = v ? { id: v.project.folderId, name: v.project.folder } : state.folder;
     const back = iconBtn("back", pf && pf.id ? "Back to " + pf.name : "All projects", () => {
-      stopPolling(); state.share = null; state.pick = null; state.renaming = false; player = null;
+      stopPolling(); state.share = null; state.pick = null; state.renaming = false; player = null; sibs = null; navTo = null;
       if (pf && pf.id && !(state.folder && state.folder.id === pf.id && state.page)) return openFolder(pf);
       state.view = "list"; state.project = null; state.pendingProject = null; render(); if (!state.page) loadList();
     }, "ghost");
@@ -1147,7 +1238,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     const mac = macOn ? h("span", { class: "chip mini ok", id: "mac-chip", title: macWords }, h("i", {}), v.mac.count > 1 ? v.mac.count + " computers connected" : M + " connected") : null;
     const top = h("div", { class: "row top" }, back,
       h("div", { class: "grow" }, name, h("div", { class: "meta row" }, h("span", { class: "what" }, [p.folder, "v" + p.version, p.status, p.aspect].filter(Boolean).join(" · ")), whereChip, mac)),
-      h("div", { class: "acts" }, pick,
+      h("div", { class: "acts" }, videoNav(v), pick,
         fsButton(),
         iconBtn("share", "Share: a link to watch and comment, no account needed", () => toggleShare(v)),
         shownV ? iconBtn("download", "Download: " + (shownV.kind === "final" ? "the final" : "this preview") + " (v" + shownV.version + ", " + shownV.quality + ")", () => download(shownV)) : null,
@@ -1307,6 +1398,8 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     back: '<svg class="st" viewBox="0 0 16 16"><path d="M13 8H3M7.5 3.5L3 8l4.5 4.5"/></svg>',
     folder: '<svg class="st" viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/></svg>',
     prev: '<svg viewBox="0 0 16 16"><path d="M10 3L5 8l5 5"/></svg>',
+    chevl: '<svg class="st" viewBox="0 0 16 16"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg>',
+    chevr: '<svg class="st" viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5"/></svg>',
     next: '<svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg>',
     expand: '<svg class="st" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/></svg>',
     shrink: '<svg class="st" viewBox="0 0 16 16"><path d="M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5l4-4M6.5 9.5l-4 4"/></svg>',
@@ -2383,6 +2476,8 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       if (e.key === "Escape" && state.trSel) { state.trSel = null; render(); return; }
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); applyPending(state.project); return; }
     }
+    // [ and ]: the previous and next video of the project (the arrow keys already step the picture).
+    if ((e.key === "[" || e.key === "]") && state.view === "project" && state.project && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); goVideo(e.key === "[" ? -1 : 1); return; }
     if (e.key === " " && e.target && e.target.tagName === "BUTTON") return; // the button's own click does it
     if (e.key === " " && player) { e.preventDefault(); togglePlay(); }
     else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && player) { e.preventDefault(); step((e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 0.1)); }
