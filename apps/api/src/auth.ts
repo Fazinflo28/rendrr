@@ -1,5 +1,6 @@
 import { createClerkClient, verifyToken } from "@clerk/backend";
-import { env, internalSecrets, isSupabaseLogin, isSupabaseToken, safeEqual, supabaseConfigured, supabaseLoginById, trialFields, unauthorized, verifySupabaseToken, AppError, type SupabaseLogin } from "@rendrr/core";
+import { billingEnforced, env, internalSecrets, lockedNow, isSupabaseLogin, isSupabaseToken, safeEqual, supabaseConfigured, supabaseLoginById, trialFields, unauthorized, verifySupabaseToken, AppError, type SupabaseLogin } from "@rendrr/core";
+import { TRIAL_ENDED } from "@rendrr/shared";
 import { prisma, type User } from "@rendrr/db";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
@@ -97,7 +98,30 @@ function touch(userId: string) {
 /** Web app: a Supabase (or, until the switch, Clerk) session token. MCP server: internal secret + the login it verified. */
 export async function authenticate(req: FastifyRequest, reply: FastifyReply) {
   await authenticateInner(req, reply);
-  if (req.user) touch(req.user.id);
+  if (req.user) { touch(req.user.id); await assertNotLocked(req); }
+}
+
+// The 7-day Free plan over and no plan started: the account is locked. Only while billing is enforced (off until
+// payments are switched on: nothing changes before that). What a locked account may still do: see its profile,
+// settings and logins, Usage & billing and the plans, start a plan, sign in and out, and the admin panel (admins are
+// never locked). Everything else (edits, renders, footage, the AI's tools, the Rendrr app's work) is refused with the
+// reason, which the web app, the Rendrr app and the AI show as it is.
+const LOCK_OPEN = [/^\/billing(\/|$)/, /^\/admin(\/|$)/, /^\/auth\//, /^\/account\/(profile|settings|usage|logins)(\/|$)/, /^\/connect$/, /^\/internal\/(whoami|app-config)$/];
+const lockSeen = new Map<string, { locked: boolean; until: number }>();
+export function forgetLock(userId: string) { lockSeen.delete(userId); }
+async function assertNotLocked(req: FastifyRequest) {
+  if (!billingEnforced() || !req.user) return;
+  const path = (req.url || "").split("?")[0];
+  const read = req.method === "GET" || req.method === "HEAD";
+  if (LOCK_OPEN.some((re) => re.test(path)) && (read || /^\/(billing|admin|auth)\//.test(path))) return;
+  const id = req.user.id, now = Date.now();
+  let seen = lockSeen.get(id);
+  if (!seen || seen.until <= now) {
+    const u = await prisma.user.findUnique({ where: { id }, select: { plan: true, billingStatus: true, trialEndsAt: true, createdAt: true, role: true, email: true } });
+    seen = { locked: !!u && lockedNow(u), until: now + 30_000 };
+    lockSeen.set(id, seen);
+  }
+  if (seen.locked) throw new AppError(TRIAL_ENDED, 402, "billing_trial_ended", { billing: true, locked: true });
 }
 async function authenticateInner(req: FastifyRequest, _reply: FastifyReply) {
   const internal = req.headers["x-internal-secret"];

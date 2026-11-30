@@ -1,7 +1,7 @@
 // The admin panel's numbers: users and their plans, revenue, what each user and each kind of job costs Rendrr
 // (measured, see apps/worker/src/lib/cost.ts), usage, storage, and the things going wrong (failed jobs grouped by
 // error, stuck work, AI tool errors, errors in people's browsers).
-import { AppError, currentStatement, isAdmin, queue, redis, storageBytes, type QueueName } from "@rendrr/core";
+import { AppError, currentStatement, isAdmin, queue, redis, storageBytes, trialEndsFor, type QueueName } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import { COST_RATES, PLAN_INFO, QUEUES, storageCost } from "@rendrr/shared";
 import { createHash } from "node:crypto";
@@ -38,7 +38,7 @@ export async function overview() {
   const now = new Date(), d30 = new Date(now.getTime() - 30 * DAY), d7 = new Date(now.getTime() - 7 * DAY), d1 = new Date(now.getTime() - DAY);
   const users = await prisma.user.findMany({ select: { id: true, plan: true, billingStatus: true, trialEndsAt: true, createdAt: true, lastActiveAt: true } });
   const count = (f: (u: (typeof users)[number]) => boolean) => users.filter(f).length;
-  const trialing = count((u) => u.plan === "trial" && u.trialEndsAt > now);
+  const trialing = count((u) => u.plan === "trial" && trialEndsFor(u) > now);
   const starter = count((u) => u.plan === "starter" && u.billingStatus === "active");
   const [paid30, costs30, costsToday, usage30, renders30, failedRenders1, failedJobs1, clientErrors1, mcpErrors1, stuck] = await Promise.all([
     prisma.billingInvoice.aggregate({ where: { status: "paid", paidAt: { gte: d30 } }, _sum: { totalCents: true } }),
@@ -63,7 +63,7 @@ export async function overview() {
   return {
     users: {
       total: users.length, new7d: count((u) => u.createdAt >= d7), active7d: count((u) => !!u.lastActiveAt && u.lastActiveAt >= d7),
-      trialing, trialEnded: count((u) => u.plan === "trial" && u.trialEndsAt <= now), starter,
+      trialing, trialEnded: count((u) => u.plan === "trial" && trialEndsFor(u) <= now), starter,
       pastDue: count((u) => u.plan === "starter" && u.billingStatus === "past_due"), canceled: count((u) => u.plan === "starter" && u.billingStatus === "canceled"), comp: count((u) => u.plan === "comp"),
     },
     money: {
@@ -164,8 +164,8 @@ export async function listUsers(o: { q?: string; sort?: string; plan?: string; o
     const revenue = (paid.find((x) => x.userId === u.id)?._sum.totalCents ?? 0) / 100;
     const costTotal = jobs + storage;
     return {
-      id: u.id, name: u.name, email: u.email, plan: u.plan, status: u.plan === "trial" && u.trialEndsAt <= new Date() ? "expired" : u.billingStatus, role: u.role,
-      trialEndsAt: u.trialEndsAt.toISOString(), createdAt: u.createdAt.toISOString(), lastActiveAt: u.lastActiveAt?.toISOString() ?? null,
+      id: u.id, name: u.name, email: u.email, plan: u.plan, status: u.plan === "trial" && trialEndsFor(u) <= new Date() ? "expired" : u.billingStatus, role: u.role,
+      trialEndsAt: (u.plan === "trial" ? trialEndsFor(u) : u.trialEndsAt).toISOString(), createdAt: u.createdAt.toISOString(), lastActiveAt: u.lastActiveAt?.toISOString() ?? null,
       usage30: { exportMinutes: use("export"), previewMinutes: use("preview"), footageMinutes: use("footage") },
       cost30: r4(costTotal), revenueAll: r2(revenue), marginAll: revenue > 0 ? r2(((revenue - costTotal) / revenue) * 100) : null,
       storageGB: r2(Number(latest.find((x) => x.userId === u.id)?.bytes ?? 0) / GB),
@@ -200,7 +200,7 @@ export async function userDetail(userId: string) {
   const renderCosts = await prisma.jobCost.groupBy({ by: ["refId"], where: { refId: { in: renders.map((r) => r.id) } }, _sum: { costTotal: true, cpuSeconds: true } });
   return {
     user: { id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt.toISOString(), lastActiveAt: user.lastActiveAt?.toISOString() ?? null, stripeCustomerId: user.stripeCustomerId, stripeSubscriptionId: user.stripeSubscriptionId },
-    billing: { plan: account.plan, status: account.status, trialEndsAt: user.trialEndsAt.toISOString(), period: { start: start.toISOString(), end: end.toISOString() }, spendLimitCents: user.spendLimitCents, bonus: { exportMinutes: user.bonusExportMinutes, footageMinutes: user.bonusFootageMinutes }, statement, usage },
+    billing: { plan: account.plan, status: account.status, trialEndsAt: new Date(account.trialEndsAt).toISOString(), period: { start: start.toISOString(), end: end.toISOString() }, spendLimitCents: user.spendLimitCents, bonus: { exportMinutes: user.bonusExportMinutes, footageMinutes: user.bonusFootageMinutes }, statement, usage },
     costsByKind: costsByKind.map((c) => ({ kind: c.kind, jobs: c._count, cost: r4(c._sum.costTotal ?? 0), cpuSeconds: r2(c._sum.cpuSeconds ?? 0), transcribeMinutes: r2((c._sum.transcribeSeconds ?? 0) / 60), egressGB: r4(Number(c._sum.egressBytes ?? 0) / GB) })).sort((a, b) => b.cost - a.cost),
     renders: renders.map((r) => { const c = renderCosts.find((x) => x.refId === r.id); return { id: r.id, project: r.project.name, kind: r.kind, status: r.status, quality: r.quality, seconds: r.seconds, sizeMB: r2(Number(r.sizeBytes) / 1024 ** 2), by: r.by, error: r.error, errorCode: r.errorCode, createdAt: r.createdAt.toISOString(), tookSeconds: r.finishedAt ? Math.round((r.finishedAt.getTime() - r.createdAt.getTime()) / 1000) : null, cost: c ? r4(c._sum.costTotal ?? 0) : null, cpuSeconds: c ? r2(c._sum.cpuSeconds ?? 0) : null }; }),
     usageRecords: records.map((r) => ({ id: r.id, metric: r.metric, quantity: r4(r.quantity), billable: r4(r.billable), refId: r.refId, meta: r.meta, createdAt: r.createdAt.toISOString() })),
@@ -221,11 +221,11 @@ export async function adminChange(adminId: string, userId: string, input: { plan
   if (change.plan === "comp") Object.assign(data, { plan: "comp", billingStatus: "active", periodStart: new Date(), periodEnd: new Date(Date.now() + 30 * DAY) });
   if (change.plan === "trial") {
     if (u.plan === "starter" && u.stripeSubscriptionId) throw new AppError("This account pays for Starter. Cancel it in Stripe first.", 400, "paying");
-    const end = new Date(Math.max(Date.now(), u.trialEndsAt.getTime()));
+    const end = new Date(Math.max(Date.now(), trialEndsFor(u).getTime()));
     Object.assign(data, { plan: "trial", billingStatus: "trialing", trialEndsAt: end, periodStart: u.plan === "trial" ? u.periodStart : new Date(), periodEnd: end });
   }
   if (change.trialDays) {
-    const base = Math.max(Date.now(), u.trialEndsAt.getTime());
+    const base = Math.max(Date.now(), (u.plan === "trial" ? trialEndsFor(u) : u.trialEndsAt).getTime());
     const end = new Date(base + change.trialDays * DAY);
     Object.assign(data, { trialEndsAt: end, ...(u.plan === "trial" || change.plan === "trial" ? { periodEnd: end, billingStatus: "trialing" } : {}) });
   }

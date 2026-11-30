@@ -1,6 +1,6 @@
 // Billing on the API: the checks before a render or new footage (a clear 402 the web app and the AI show as it is),
 // the Usage & billing page's data, and admins made "comp" when the server starts.
-import { AppError, adminEmails, billingEnforced, checkUsage, currentPeriod, currentStatement, features, planOf, storageBytes } from "@rendrr/core";
+import { AppError, adminEmails, billingEnforced, checkUsage, currentPeriod, currentStatement, features, lockedNow, planOf, storageBytes } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import { DEFAULT_SPEND_LIMIT_CENTS, PAYG, PLAN_INFO, TRIAL_DAYS, type Ask } from "@rendrr/shared";
 
@@ -10,13 +10,14 @@ export async function assertMay(userId: string, ask: Ask) {
   if (!c.ok && c.enforced) throw new AppError(c.message, 402, "billing_" + c.code, { billing: true });
 }
 
-/** New footage (an upload, a Drive file, a local preview): a video already counted is never checked again. */
-export async function assertMayAddFootage(userId: string, minutes: number, videoId?: string) {
+/** New footage (an upload, a Drive file, a local preview): a video already counted is never checked again. cloud: it
+ *  comes from Google Drive or other cloud storage (counts on the Free plan; from the user's computer it is free). */
+export async function assertMayAddFootage(userId: string, minutes: number, videoId?: string, cloud = false) {
   if (videoId) {
     const counted = await prisma.usageRecord.findUnique({ where: { metric_refId: { metric: "footage", refId: videoId } } });
     if (counted) return;
   }
-  await assertMay(userId, { metric: "footage", minutes: Math.max(0.05, minutes) });
+  await assertMay(userId, { metric: "footage", minutes: Math.max(0.05, minutes), cloud });
 }
 
 /** Admins (ADMIN_EMAILS) get role admin and, while they are on the trial, the comp plan. */
@@ -70,7 +71,9 @@ export async function billingOverview(userId: string) {
   return {
     plan, planName: info.name, status: account.status, blurb: info.blurb, priceCents: info.priceCents,
     period: { start: start.toISOString(), end: end.toISOString(), daysLeft },
-    trial: plan === "trial" ? { endsAt: user.trialEndsAt.toISOString(), daysLeft: Math.max(0, Math.ceil((user.trialEndsAt.getTime() - Date.now()) / DAY)), days: TRIAL_DAYS, ended: account.status === "expired" } : null,
+    trial: plan === "trial" ? { endsAt: new Date(account.trialEndsAt).toISOString(), daysLeft: Math.max(0, Math.ceil((new Date(account.trialEndsAt).getTime() - Date.now()) / DAY)), days: TRIAL_DAYS, ended: account.status === "expired" } : null,
+    // The 7 days are over: the account is locked while billing is enforced (until then nothing is stopped).
+    locked: lockedNow(user) && billingEnforced(),
     meters: statement.meters,
     lines: statement.lines,
     baseCents: statement.baseCents, usageCents: statement.usageCents, totalCents: statement.totalCents,

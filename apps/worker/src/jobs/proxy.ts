@@ -1,4 +1,4 @@
-import { checkUsage, deleteObject, downloadFile, drive, enqueue, signGet, uploadFile, type AnalyzeJob, type ProxyJob } from "@rendrr/core";
+import { checkUsage, footageFromComputer, deleteObject, downloadFile, drive, enqueue, signGet, uploadFile, type AnalyzeJob, type ProxyJob } from "@rendrr/core";
 import { prisma, type Prisma, type Video } from "@rendrr/db";
 import { DAY_MS, orientationOf, PREFIX, PREVIEW_RETENTION_DAYS, STILL_SECONDS } from "@rendrr/shared";
 import { stat } from "node:fs/promises";
@@ -93,7 +93,7 @@ export async function proxyJob(ctx: Ctx) {
   if (!v.sample && !v.still) {
     const counted = await prisma.usageRecord.findUnique({ where: { metric_refId: { metric: "footage", refId: v.id } } });
     if (!counted) {
-      const c = await checkUsage(v.userId, { metric: "footage", minutes: info.seconds / 60, storageGBAfter: undefined });
+      const c = await checkUsage(v.userId, { metric: "footage", minutes: info.seconds / 60, storageGBAfter: undefined, cloud: !footageFromComputer(v.source) });
       if (!c.ok && c.enforced) throw new JobError(c.message, "billing", false);
     }
   }

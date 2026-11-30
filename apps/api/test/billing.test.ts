@@ -10,6 +10,8 @@ import Stripe from "stripe";
 process.env.INTERNAL_API_SECRET ||= "test-internal-secret";
 process.env.LOG_LEVEL = process.env.TEST_LOG || "silent";
 process.env.BILLING_ENFORCE = "on";
+// The test accounts are new: no fresh start for older accounts (that rule has its own test in @rendrr/shared).
+process.env.TRIAL_FRESH_START = "off";
 process.env.STRIPE_WEBHOOK_SECRET = "whsec_test_rendrr";
 const ready = !!process.env.DATABASE_URL && !!process.env.REDIS_URL && !!process.env.S3_BUCKET;
 const run = Math.random().toString(36).slice(2, 8);
@@ -21,6 +23,7 @@ describe("billing: trial, Starter with Stripe, pay as you go, admin panel", { sk
   const { assertMay, billingOverview } = await import("../src/services/billing");
   const { setStripeClient } = await import("../src/services/stripe");
   const { buildServer } = await import("../src/server");
+  const { forgetLock } = await import("../src/auth");
   let app: Awaited<ReturnType<typeof buildServer>>;
   let userId = "", adminId = "";
   const clerk = `bill_${run}`, adminClerk = `billadm_${run}`;
@@ -71,38 +74,55 @@ describe("billing: trial, Starter with Stripe, pay as you go, admin panel", { sk
     await redis().quit().catch(() => {});
   });
 
-  it("trial: renders and footage are stopped with the reason and what to do (402), within the limit they go", async () => {
+  it("free plan: 25 cloud minutes (402 with the reason past them); the user's own computer and its footage unlimited", async () => {
     await assertMay(userId, { metric: "export", minutes: 3 });
-    await recordUsage({ userId, metric: "export", quantity: 9.5, refId: `r1_${run}` });
-    await recordUsage({ userId, metric: "export", quantity: 9.5, refId: `r1_${run}` }); // a retried job: counted once
-    await assert.rejects(assertMay(userId, { metric: "export", minutes: 3 }), (e: Error & { status?: number; code?: string }) => {
+    await recordUsage({ userId, metric: "export", quantity: 9.5, refId: `r1_${run}`, meta: { on: "cloud" } });
+    await recordUsage({ userId, metric: "export", quantity: 9.5, refId: `r1_${run}`, meta: { on: "cloud" } }); // a retried job: counted once
+    await recordUsage({ userId, metric: "preview", quantity: 40, refId: `rm_${run}`, meta: { on: "mac" } }); // on the user's Mac: free
+    await assertMay(userId, { metric: "export", minutes: 3 });
+    await assert.rejects(assertMay(userId, { metric: "export", minutes: 17 }), (e: Error & { status?: number; code?: string }) => {
       assert.equal(e.status, 402); assert.equal(e.code, "billing_trial_limit");
-      assert.match(e.message, /needs 3 export minutes and your free trial has 0\.5 left\. Start the \$5 Editor Pro plan for more: Open Usage & billing/);
+      assert.match(e.message, /needs 17 cloud minutes and your free plan has 15\.5 left\. Keep the Rendrr app open .* or start the \$5 Editor Pro plan: Open Usage & billing/);
       return true;
     });
-    await assert.rejects(assertMay(userId, { metric: "export", minutes: 1, fourK: true }), /4K exports come with the \$5 Editor Pro plan/);
-    await assertMay(userId, { metric: "footage", minutes: 20 });
-    await recordUsage({ userId, metric: "footage", quantity: 29, refId: `v1_${run}` });
-    await assert.rejects(assertMay(userId, { metric: "footage", minutes: 5 }), /free trial has 1 left/);
+    await assertMay(userId, { metric: "export", minutes: 60, on: "mac" });
+    await assertMay(userId, { metric: "export", minutes: 1, fourK: true });
+    await assertMay(userId, { metric: "footage", minutes: 120 }); // from the computer
+    await recordUsage({ userId, metric: "footage", quantity: 29, refId: `v1_${run}`, meta: { source: "drive" } }); // 14.5 cloud minutes
+    await recordUsage({ userId, metric: "footage", quantity: 60, refId: `v2_${run}`, meta: { source: "upload" } }); // free
+    await assert.rejects(assertMay(userId, { metric: "footage", minutes: 5, cloud: true }), /free plan has 1 left/);
   });
 
   it("the Usage & billing page: plan, trial days, meters, the day-by-day chart, by project", async () => {
     const b = await billingOverview(userId);
     assert.equal(b.plan, "trial");
     assert.equal(b.trial?.daysLeft, 7);
-    assert.deepEqual(b.meters.find((m) => m.metric === "export"), { metric: "export", label: "Export minutes", used: 9.5, included: 10, unit: "min", left: 0.5, over: 0 });
+    assert.deepEqual(b.meters.find((m) => m.metric === "cloud"), { metric: "cloud", label: "Cloud minutes", used: 24, included: 25, unit: "min", left: 1, over: 0 });
+    assert.equal(b.locked, false);
     assert.equal(b.totalCents, 0);
     assert.ok(b.days.length >= 1 && b.days.at(-1)!.export === 9.5);
     assert.equal(b.plans.find((p) => p.id === "starter")?.priceCents, 500);
     const r = await app.inject({ method: "GET", url: "/billing", headers: as(clerk) });
     assert.equal(r.statusCode, 200);
-    assert.equal(r.json().planName, "Free trial");
+    assert.equal(r.json().planName, "Free");
   });
 
-  it("a trial that ended stops exports until Starter starts", async () => {
+  it("after the 7 days the account is locked: only the profile, Usage & billing and starting a plan answer", async () => {
     await prisma.user.update({ where: { id: userId }, data: { trialEndsAt: new Date(Date.now() - 1000) } });
-    await assert.rejects(assertMay(userId, { metric: "preview", minutes: 1 }), /Your 7-day free trial has ended/);
+    forgetLock(userId);
+    await assert.rejects(assertMay(userId, { metric: "preview", minutes: 1, on: "mac" }), /Your 7-day free plan has ended, so your Rendrr account is locked/);
+    const projects = await app.inject({ method: "GET", url: "/projects", headers: as(clerk) });
+    assert.equal(projects.statusCode, 402, projects.body);
+    assert.equal(projects.json().error.code, "billing_trial_ended");
+    assert.equal((await app.inject({ method: "GET", url: "/billing", headers: as(clerk) })).statusCode, 200);
+    const me = await app.inject({ method: "GET", url: "/account/profile", headers: as(clerk) });
+    assert.equal(me.statusCode, 200); assert.equal(me.json().access.locked, true);
+    assert.equal((await app.inject({ method: "PATCH", url: "/account/profile", headers: as(clerk), payload: { name: "B" } })).statusCode, 402);
+    // Admins are never locked.
+    assert.equal((await app.inject({ method: "GET", url: "/projects", headers: as(adminClerk) })).statusCode, 200);
     await prisma.user.update({ where: { id: userId }, data: { trialEndsAt: new Date(Date.now() + 7 * DAY) } });
+    forgetLock(userId);
+    assert.equal((await app.inject({ method: "GET", url: "/projects", headers: as(clerk) })).statusCode, 200);
   });
 
   it("Start Starter: a Stripe checkout for the $5 price (made once by its lookup key), then the webhook moves the account", async () => {

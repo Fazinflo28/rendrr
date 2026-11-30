@@ -15,8 +15,8 @@ const PER_VIDEO = 5;
 
 export const PLANS = [
   {
-    id: "free", name: "Free", tag: "Try Rendrr on real videos", price: 0, minutes: 25, storageGB: 5, extra: null,
-    watermark: true, priority: false, tone: "free",
+    id: "free", name: "Free", tag: "7 days of everything, no card", price: 0, minutes: 25, storageGB: 5, extra: null,
+    watermark: true, priority: false, tone: "free", trialDays: 7,
   },
   {
     id: "editor", name: "Editor Pro", tag: "For editors and creators posting every week", price: 5, minutes: 100, storageGB: 10, extra: 0.05,
@@ -31,8 +31,10 @@ export const PLANS = [
 const money = (n) => (n < 1 ? "$" + n.toFixed(2) : "$" + (Number.isInteger(n) ? n : n.toFixed(2)));
 const num = (n) => n.toLocaleString("en-US");
 
-/** What a month of `minutes` cloud minutes costs on a plan (extra minutes added; null when the plan cannot cover it). */
+/** What a month of `minutes` cloud minutes costs on a plan (extra minutes added; null when the plan cannot cover it).
+ *  Free lasts 7 days, so it never covers a month. */
 function costOf(p, minutes) {
+  if (p.trialDays) return null;
   if (minutes <= p.minutes) return p.price;
   return p.extra == null ? null : p.price + (minutes - p.minutes) * p.extra;
 }
@@ -46,11 +48,11 @@ function PlanCard({ p, cta, picked }) {
     <div class="pr-top">
       <div class="row" style="gap:10px"><h2 class="pr-name">${p.name}</h2>${p.badge && html`<span class="pr-badge"><${Icon} name="spark" size="12" />${p.badge}</span>`}</div>
       <p class="pr-tag">${p.tag}</p>
-      <div class="pr-price"><b>${p.price === 0 ? "$0" : "$" + p.price}</b><span>${p.price === 0 ? "forever" : "/month"}</span></div>
+      <div class="pr-price"><b>${p.price === 0 ? "$0" : "$" + p.price}</b><span>${p.trialDays ? `for ${p.trialDays} days` : "/month"}</span></div>
       ${cta}
     </div>
     <div class="pr-mins">
-      <p class="pr-big"><${Icon} name="zap" size="16" /><b>${num(p.minutes)} cloud minutes</b><span class="muted"> / month</span></p>
+      <p class="pr-big"><${Icon} name="zap" size="16" /><b>${num(p.minutes)} cloud minutes</b><span class="muted">${p.trialDays ? ` in your ${p.trialDays} days` : " / month"}</span></p>
       <p class="pr-tree"><span>About <b>${num(Math.floor(p.minutes / PER_VIDEO))} short videos</b></span><span>or <b>${num(p.minutes * 2)} min</b> of Google Drive footage</span></p>
     </div>
     <div class="pr-group">
@@ -64,6 +66,7 @@ function PlanCard({ p, cta, picked }) {
     <div class="pr-group">
       <p class="pr-glabel">In this plan</p>
       <ul class="pr-list">
+        ${p.trialDays && html`<${Line}>Everything open for ${p.trialDays} days, then your account locks until you pick a plan<//>`}
         <${Line}>${p.storageGB} GB storage<//>
         <${Line} ok=${!p.watermark}>${p.watermark ? "Rendrr watermark on exports" : "No watermark"}<//>
         <${Line} ok=${p.priority}>Faster cloud renders, front of the line<//>
@@ -102,8 +105,9 @@ const USES = [
 const yes = html`<${Icon} name="check" size="16" />`;
 const no = html`<span class="muted">-</span>`;
 const ROWS = [
-  ["Price", (p) => (p.price ? `$${p.price} / month` : "$0")],
-  ["Cloud render minutes", (p) => `${num(p.minutes)} / month`],
+  ["Price", (p) => (p.price ? `$${p.price} / month` : `$0 for ${p.trialDays} days`)],
+  ["How long", (p) => (p.trialDays ? `${p.trialDays} days, then locked` : "Every month")],
+  ["Cloud render minutes", (p) => (p.trialDays ? `${num(p.minutes)} in ${p.trialDays} days` : `${num(p.minutes)} / month`)],
   ["Storage", (p) => `${p.storageGB} GB`],
   ["Extra minutes", (p) => (p.extra != null ? `${money(p.extra)} each` : no)],
   ["No watermark", (p) => (p.watermark ? no : yes)],
@@ -116,9 +120,10 @@ const ROWS = [
 ];
 
 const FAQ = [
+  ["How does Free work?", "You get 7 days of everything, no card needed. Edit and render as much as you like on your own Mac or PC, connect Claude, ChatGPT and Google Drive, and use up to 25 minutes on our cloud. After 7 days your account locks until you pick a plan. Your edits and videos are kept."],
   ["What is a render minute?", "One minute of video that our cloud makes for you. A preview counts, and so does an export."],
   ["Why is my own computer free?", "Your Mac or PC does the work, not ours. Keep the Rendrr app open and renders run there for free."],
-  ["What if I use up my minutes?", "On Editor Pro and Agency Pro, each extra minute is added to the same monthly bill. On Free, keep rendering on your own computer or pick a plan."],
+  ["What if I use up my minutes?", "On Editor Pro and Agency Pro, each extra minute is added to the same monthly bill. On Free, keep rendering on your own computer for the rest of your 7 days, or pick a plan."],
   ["Does the AI cost extra?", "No. Your own Claude or ChatGPT does the thinking, so Rendrr charges nothing for AI edits."],
   ["What counts more?", "4K and heavy effects (slow motion, stabilizing, cutting out a person) count 4 times. Footage from Google Drive or other cloud storage counts half: 2 minutes of footage is 1 render minute."],
   ["Is there a watermark?", "Free exports carry a small Rendrr mark. Editor Pro and Agency Pro have none."],

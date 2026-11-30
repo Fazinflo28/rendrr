@@ -68,7 +68,12 @@ export async function startRender(userId: string, projectId: string, kind: "prev
   const already = await prisma.render.findFirst({ where: sameKind as never, orderBy: { createdAt: "desc" } });
   if (already) return already;
   // Billing: the plan must have room for this export (or preview). Gallery renders are Rendrr's own.
-  if (opts.by !== "gallery") await assertMay(userId, { metric: kind === "final" ? "export" : "preview", minutes: (p.outputSeconds || video.seconds || 60) / 60, fourK: kind === "final" && isFourKQuality(quality) });
+  // Free plan: made on the user's own computer (the Rendrr app open and able) it is free; the worker checks again if it
+  // falls back to the cloud.
+  if (opts.by !== "gallery") {
+    const mac = await macForRender(userId, [], opts.target ?? null).catch(() => null);
+    await assertMay(userId, { metric: kind === "final" ? "export" : "preview", minutes: (p.outputSeconds || video.seconds || 60) / 60, fourK: kind === "final" && isFourKQuality(quality), on: mac?.info && !mac.why ? "mac" : "cloud" });
+  }
   // Asking again while the same version is already waiting or rendering joins that render, however long it has been
   // going (the stuck-work sweep ends one that died). One request at a time per edit and kind: two quick clicks, or a
   // click and the AI's render at once, make one render, not two.

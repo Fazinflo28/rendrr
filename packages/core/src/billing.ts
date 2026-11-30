@@ -1,7 +1,7 @@
 // The billing state of an account from the database: its period, what it used in it, its storage, and whether
 // something may happen now. The rules and numbers are in @rendrr/shared (billing.ts); this file only reads and writes.
 import { prisma, type User } from "@rendrr/db";
-import { mayUse, PLAN_INFO, statement, TRIAL_DAYS, type Account, type Ask, type BillingStatus, type PeriodUsage, type PlanId, type Verdict } from "@rendrr/shared";
+import { mayUse, PLAN_INFO, statement, TRIAL_DAYS, trialEndOf, trialOver, type Account, type Ask, type BillingStatus, type PeriodUsage, type PlanId, type Verdict } from "@rendrr/shared";
 import { env } from "./env";
 
 const DAY = 86_400_000;
@@ -24,12 +24,38 @@ export function adminEmails(): string[] {
 export const isAdmin = (u: Pick<User, "role" | "email">) => u.role === "admin" || adminEmails().includes((u.email || "").toLowerCase());
 
 /**
+ * The day the 7-day Free plan went live (TRIAL_FRESH_START, an ISO date; "off" for none). Accounts made before it get
+ * their 7 days from it, so nobody already using Rendrr is locked at once. Default: Dec 1 2026, India time (launch).
+ */
+export function trialFreshStart(): Date | null {
+  const v = (process.env.TRIAL_FRESH_START ?? "2026-12-01T00:00:00+05:30").trim();
+  if (!v || v === "off" || v === "0") return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** When this account's Free plan ends (with the fresh start for older accounts). */
+export const trialEndsFor = (u: Pick<User, "trialEndsAt" | "createdAt">) => trialEndOf(u, trialFreshStart());
+
+/** The Free plan's 7 days are over and no plan was started: the account is locked (while billing is enforced).
+ *  Admins never are. */
+export function lockedNow(u: Pick<User, "plan" | "billingStatus" | "trialEndsAt" | "createdAt" | "role" | "email">, now = new Date()): boolean {
+  if (isAdmin(u) || planOf(u) !== "trial") return false;
+  return trialOver({ plan: "trial", status: u.billingStatus as BillingStatus, trialEndsAt: trialEndsFor(u) }, now);
+}
+
+/**
  * The period the account is in now: the trial's 7 days, the Stripe subscription's period, or 30-day periods for a
  * granted (comp) plan, rolled forward and saved when one has ended.
  */
 export async function currentPeriod(u: User, now = new Date()): Promise<{ start: Date; end: Date; user: User }> {
   const plan = planOf(u);
-  if (plan === "trial") return { start: u.periodStart, end: u.trialEndsAt, user: u };
+  if (plan === "trial") {
+    const end = trialEndsFor(u);
+    // An older account on its fresh 7 days: counted from the day the Free plan went live.
+    const start = end.getTime() > u.trialEndsAt.getTime() ? new Date(end.getTime() - TRIAL_DAYS * DAY) : u.periodStart;
+    return { start, end, user: u };
+  }
   if (u.periodEnd.getTime() > now.getTime()) return { start: u.periodStart, end: u.periodEnd, user: u };
   if (plan === "starter" && u.stripeSubscriptionId) {
     // Stripe moves the period (webhook); until it does, the next 30 days.
@@ -70,14 +96,34 @@ export async function periodUsage(userId: string, start: Date, end: Date, storag
   const sum = (m: string) => rows.find((r) => r.metric === m)?._sum.billable ?? 0;
   const days = await prisma.usageRecord.findMany({ where: { userId, metric: "storage", createdAt: { gte: start, lt: end } }, select: { billable: true }, orderBy: { createdAt: "asc" } });
   const now = storageGBNow ?? (await storageBytes(userId)).total / GB;
-  return { exportMinutes: sum("export"), previewMinutes: sum("preview"), footageMinutes: sum("footage"), storageGbByDay: days.map((d) => d.billable), storageGBNow: now };
+  const cloud = await cloudUsage(userId, start, end);
+  return { exportMinutes: sum("export"), previewMinutes: sum("preview"), footageMinutes: sum("footage"), storageGbByDay: days.map((d) => d.billable), storageGBNow: now, ...cloud };
+}
+
+/** Footage from the user's own computer (an upload, the Rendrr app's own copy) or made in Rendrr: free on Free. */
+export const footageFromComputer = (source?: string | null) => source === "upload" || source === "local" || source === "canvas" || source === "placeholder";
+
+/**
+ * What was made on Rendrr's cloud between two dates (the Free plan's pool): renders that did not run on the user's
+ * computer (their counted minutes), and footage from Google Drive or other cloud storage (its length).
+ */
+export async function cloudUsage(userId: string, start: Date, end: Date): Promise<{ cloudRenderMinutes: number; cloudFootageMinutes: number }> {
+  const rows = await prisma.usageRecord.findMany({ where: { userId, createdAt: { gte: start, lt: end }, metric: { in: ["export", "preview", "footage"] } }, select: { metric: true, quantity: true, billable: true, meta: true } });
+  let renders = 0, footage = 0;
+  for (const r of rows) {
+    const m = (r.meta || {}) as { on?: string; source?: string };
+    if (r.metric === "footage") { if (!footageFromComputer(m.source)) footage += r.quantity; }
+    else if (m.on !== "mac") renders += r.billable;
+  }
+  return { cloudRenderMinutes: Math.round(renders * 1000) / 1000, cloudFootageMinutes: Math.round(footage * 1000) / 1000 };
 }
 
 export function accountOf(u: User): Account {
   const plan = planOf(u);
-  const status = (plan === "trial" && u.trialEndsAt.getTime() <= Date.now() ? "expired" : u.billingStatus) as BillingStatus;
+  const trialEndsAt = plan === "trial" ? trialEndsFor(u) : u.trialEndsAt;
+  const status = (plan === "trial" && trialEndsAt.getTime() <= Date.now() ? "expired" : u.billingStatus) as BillingStatus;
   return {
-    plan, status, trialEndsAt: u.trialEndsAt, spendLimitCents: u.spendLimitCents,
+    plan, status, trialEndsAt, spendLimitCents: u.spendLimitCents,
     canPay: plan === "starter" && status === "active" && !!u.stripeSubscriptionId,
     bonusExportMinutes: u.bonusExportMinutes, bonusFootageMinutes: u.bonusFootageMinutes,
   };
@@ -104,6 +150,14 @@ export async function checkUsage(userId: string, ask: Ask): Promise<Check> {
   const enforced = billingEnforced();
   if (!v.ok && !enforced) console.log(`[billing] would stop ${userId}: ${v.code} (${ask.metric} ${ask.minutes} min)`);
   return { ...v, enforced };
+}
+
+/** Before a render runs on Rendrr's cloud (the user's computer did not take it): the Free plan's cloud minutes. Other
+ *  plans were checked when the render was asked for, so they are not checked again here. */
+export async function cloudRenderCheck(userId: string, ask: Omit<Ask, "on">): Promise<Check> {
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true } });
+  if (!u || planOf(u) !== "trial") return { ok: true, enforced: billingEnforced() };
+  return checkUsage(userId, { ...ask, on: "cloud" });
 }
 
 /** One usage row; a second one for the same (metric, refId) is ignored, so retried jobs never bill twice. */
