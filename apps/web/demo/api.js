@@ -412,6 +412,7 @@ Object.assign(api, {
   uploadLut: async (name, text) => { const l = { id: "lut_" + Math.random().toString(36).slice(2, 8), name: name.replace(/\.cube$/i, ""), kind: /LUT_1D_SIZE/.test(text) ? "1d" : "3d", size: 0, text }; demoLuts.unshift(l); return l; },
   lutText: async (id) => demoLuts.find((l) => l.id === id)?.text || "",
   deleteLut: async (id) => { const i = demoLuts.findIndex((l) => l.id === id); if (i >= 0) demoLuts.splice(i, 1); return { ok: true }; },
+  matchLook: async () => { await wait(200); throw Object.assign(new Error("Matching a look measures the clips on the server; the preview has no server."), { friendly: true }); },
   colorSamples: async () => { await wait(200); throw Object.assign(new Error("Matching measures frames on the server; the preview has no server."), { friendly: true }); },
   // Auto reframe: the demo's speaker sits a little left of centre in every clip.
   // The demo has no matte (no worker): the editor says it is being made.

@@ -73,7 +73,7 @@ When a mistake is flagged once, search the WHOLE video for the same kind of mist
 9. Spoken edit notes in the raw ("cut this part", "show the screen recording here") are followed, never kept in the cut, and listed in the reply.
 
 **Look and sound**
-10. Never color grade unless told to. Keep the original look. HDR stays HDR. When asked to grade "like before", copy the exact grade of the video the user points to.
+10. Never color grade unless told to. Keep the original look. HDR stays HDR. When asked to grade "like before", copy the exact grade of the video the user points to. When the user gives a picture whose look they want (a still, a screenshot of someone else's video), use \`match_look\` with that picture (\`add_footage\` brings it in: \`upload: true\` for one attached in the chat, or its link), then look at a frame with \`get_preview_frames\` or \`render_samples\`: if the look is too strong or a face looks wrong, lower \`strength\` (0.5 to 0.8). Shots that differ from each other: \`match_color\` them to one first, then \`match_look\`.
 11. Keep the original audio unless asked. Report what you hear (\`get_audio\`), change nothing; when the user wants it exactly as it is, \`set_audio\` loudness null. When cleanup is asked: \`set_audio\` cleanup; for a voice that should sound like a studio microphone, cleanup studio (the AI takes noise, room and echo out); about -14 LUFS, true peak at or under -1 dB, voice stays crisp, never robotic.
 12. Music sits about 15 dB under the voice, short fade in, longer fade out.
 

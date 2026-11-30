@@ -246,7 +246,7 @@ export async function resolveFootageRefs<T extends { op: string }>(userId: strin
   const out: T[] = [];
   for (const e of edits) {
     const x = { ...e } as T & { videoId?: string | null; angles?: { videoId: string }[]; inside?: { videoId: string } | null };
-    if ((e.op === "add_broll" || e.op === "add_clip" || e.op === "set_background") && typeof x.videoId === "string") x.videoId = (await resolve(x.videoId)) as string;
+    if ((e.op === "add_broll" || e.op === "add_clip" || e.op === "set_background" || e.op === "match_look") && typeof x.videoId === "string") x.videoId = (await resolve(x.videoId)) as string;
     if (e.op === "multicam" && Array.isArray(x.angles)) x.angles = await Promise.all(x.angles.map(async (a) => ({ ...a, videoId: (await resolve(a.videoId)) as string })));
     if ((e.op === "add_text" || e.op === "set_text") && x.inside && typeof x.inside.videoId === "string") x.inside = { ...x.inside, videoId: (await resolve(x.inside.videoId)) as string };
     out.push(x);

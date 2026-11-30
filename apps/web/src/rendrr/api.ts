@@ -519,6 +519,8 @@ export const api: any = {
   listFonts: async () => (await get("/fonts"))?.fonts || [],
   uploadFont: (f: { family: string; weight: number; style: string; data: string }) => post("/fonts", f),
   deleteFont: (id: string) => del(`/fonts/${enc(id)}`),
+  /** A picture's look made into a LUT for these clips (clipIds, or every V1 clip): { lut, clipIds, text }. */
+  matchLook: (projectId: string, body: { clipIds?: string[]; image: { w: number; h: number; rgb: string; name?: string } }) => post(`/projects/${enc(projectId)}/match-look`, body),
   colorSamples: async (projectId: string, clipIds: string[]) => (await post(`/projects/${enc(projectId)}/color-samples`, { clipIds }))?.measured || {},
   getStyleFilters: () => get("/styles/filters"),
   // ---- motion templates (open to everyone; Recreate needs a login) ----

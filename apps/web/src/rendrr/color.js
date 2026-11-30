@@ -9,6 +9,41 @@ import { createLookRenderer } from "./look-gl";
 import { areaAt, areaPicture, buildLut, hueCurveFn, valueCurveFn, sampleLut, WHEELS, moving, CURVE_CHANNELS, curveFn, fitCrop, gradeText, hashOf, hexRgb, lutSizeFor, maskPicture, mergeGrade, parseCube, SKIN_DEFAULTS, spillType, SUBJECT_DEFAULTS } from "@rendrr/shared";
 
 // ---------------------------------------------------------------------------------------------
+// Match a look: a picture file drawn small in the browser (its own shape, 96 px on the long side) and sent as RGB bytes;
+// the server measures the clips and makes the look into a LUT (match_look), which the edit then uses like any LUT.
+async function picturePixels(file) {
+  const bmp = await createImageBitmap(file);
+  const k = 96 / Math.max(bmp.width, bmp.height), w = Math.max(8, Math.round(bmp.width * k)), h = Math.max(8, Math.round(bmp.height * k));
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const cx = cv.getContext("2d"); cx.drawImage(bmp, 0, 0, w, h); bmp.close?.();
+  const d = cx.getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3);
+  for (let i = 0, o = 0; i < d.length; i += 4) { rgb[o++] = d[i]; rgb[o++] = d[i + 1]; rgb[o++] = d[i + 2]; }
+  let bin = ""; for (let i = 0; i < rgb.length; i += 0x8000) bin += String.fromCharCode.apply(null, rgb.subarray(i, i + 0x8000));
+  return { w, h, rgb: btoa(bin), name: file.name };
+}
+/** "Match a picture's look": pick a picture; its look goes on these clips (clipIds, or every V1 clip) as a LUT. */
+function MatchLook({ projectId, clipIds, reloadLuts, doOp, toast, idp }) {
+  const ref = useRef(null); const [busy, setBusy] = useState(false); const [said, setSaid] = useState("");
+  const go = async (file) => {
+    if (!file) return;
+    setBusy(true); setSaid("");
+    try {
+      const r = await api.matchLook(projectId, { ...(clipIds ? { clipIds } : {}), image: await picturePixels(file) });
+      delete lutData[r.lut.id]; delete lutLoading[r.lut.id];
+      await reloadLuts();
+      doOp(clipIds ? { op: "set_grade", clipIds: r.clipIds, lut: { id: r.lut.id, amount: 1 } } : { op: "set_grade", all: true, lut: { id: r.lut.id, amount: 1 } });
+      setSaid(r.text);
+    } catch (e) { toast(e.message || "Could not match that picture's look."); } finally { setBusy(false); if (ref.current) ref.current.value = ""; }
+  };
+  return html`<div class="col" style="gap:4px" id=${idp + "-match-look"}>
+    <div class="row" style="gap:8px;align-items:center">
+      <${Btn} kind="ghost" size="xs" id=${idp + "-match-look-pick"} disabled=${busy} onClick=${() => ref.current?.click()}>${busy ? "Matching…" : "Match a picture's look"}<//>
+      <input ref=${ref} type="file" accept="image/*" id=${idp + "-match-look-file"} style="display:none" onChange=${(e) => go(e.target.files?.[0])} />
+    </div>
+    <span class="t-small muted">${said ? "Matched: " + said + ". Turn it down with the LUT amount." : "Copies a picture's colour grade (a still from a video you like) onto " + (clipIds ? "this clip" : "every clip") + ", as a LUT."}</span>
+  </div>`;
+}
+
 // Imported LUTs: their numbers, loaded once per page.
 // ---------------------------------------------------------------------------------------------
 const lutData = {}; const lutLoading = {};
@@ -476,6 +511,7 @@ export function ColorTab({ clip, track, projectId, mainVideo, aspect, clips, lut
         ${g.lut && html`<${OpSlider} id="lut-amount" label="LUT amount" value=${g.lut.amount ?? 1} min=${0} max=${1} step=${0.01} show=${pct} opFor=${(v) => gop({ lut: { ...g.lut, amount: v } })} ...${sl} />
           <label class="t-small row" style="gap:6px"><input type="checkbox" id="lut-input" checked=${!!g.lut.input} onChange=${(e) => doOp(gop({ lut: { ...g.lut, input: e.target.checked } }), false)} />Apply first (an input LUT for log footage)</label>`}
       </div>
+      <${MatchLook} projectId=${projectId} clipIds=${[clip.id]} reloadLuts=${reloadLuts} doOp=${doOp} toast=${toast} idp="clip" />
       <div class="row wrap" style="gap:6px" id="grade-copy">
         <${Btn} kind="ghost" size="xs" id="copy-all" disabled=${!clip.grade} onClick=${() => doOp({ op: "copy_grade", from: clip.id, all: true })}>Copy grade to every clip<//>
         ${clip.sourceVideoId && html`<${Btn} kind="ghost" size="xs" id="copy-video" disabled=${!clip.grade} onClick=${() => doOp({ op: "copy_grade", from: clip.id, video: clip.sourceVideoId })}>…to this video's clips<//>`}
@@ -756,6 +792,7 @@ function WholeEditColor({ clips, projectId, mainVideo, aspect, lutList, reloadLu
       </div>
       ${g.lut && same("lut") && html`<${OpSlider} id="whole-lut-amount" label="Amount" value=${g.lut.amount ?? 1} min=${0} max=${1} step=${0.01} show=${pct} opFor=${(v) => gop({ lut: { ...g.lut, amount: v } })} ...${sl} />`}
       <span class="t-small muted">Your AI can apply a LUT too: give it the .cube file.</span>
+      <${MatchLook} projectId=${projectId} clipIds=${null} reloadLuts=${reloadLuts} doOp=${doOp} toast=${toast} idp="whole" />
     </div>
     <${Scopes} idp="whole" grade=${g} luts=${lutData} />
     <div class="col" style="gap:8px" id="whole-grade">
