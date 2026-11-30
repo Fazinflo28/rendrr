@@ -1781,6 +1781,10 @@ is built from it, then checked against it, row by row and frame by frame, until 
   not inside a scene with no speaker: none found rather than the wrong row); a screen's 15 words as 15 texts (now one
   shot row); the logo on each talking shot as separate texts (now one row with its times); a cut inside the footage
   failed for not being a whip (now judged on time, with a note); the reference's own footage counted as missing.
+  A second pass fixed three more: the frames listed other cuts than the spec (whips read late; now the measured cuts
+  are timed on both sides alike); two white flashes between bright shots measured as whips (a flash must now be
+  brighter than both shots, or a near-white frame with no detail; a cut from a dark shot to a bright one is no longer
+  a flash); and wording ("1 words", "graphics draw its", animation lengths that did not match their times).
 - Code: `packages/shared/src/recreate.ts`, `styleFile.ts`; `apps/api/src/services/recreate.ts`;
   `apps/worker/src/jobs/recreate.ts`; `apps/web/src/rendrr/media.js` (Breakdown). Tests:
   `packages/shared/test/recreate.test.ts`, `apps/api/test/recreate.test.ts`, `apps/worker/test/recreate-compare.test.ts`,

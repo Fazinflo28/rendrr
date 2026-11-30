@@ -196,15 +196,23 @@ def classify_cut(lum, sharp, k):
     L, S = lum[a:b], sharp[a:b]
     if len(L) < 6:
         return "cut", 0
-    side = np.concatenate([lum[max(0, k - 14):max(0, k - 8)], lum[min(len(lum), k + 9):min(len(lum), k + 15)]])
+    before, after = lum[max(0, k - 14):max(0, k - 8)], lum[min(len(lum), k + 9):min(len(lum), k + 15)]
+    side = np.concatenate([before, after])
     base = float(np.median(side)) if len(side) else float(np.median(L))
+    # Brighter than both shots (a flash), darker than both (a dip): a cut from a dark shot to a bright one is neither.
+    top = max(float(np.median(before)) if len(before) else base, float(np.median(after)) if len(after) else base)
+    low = min(float(np.median(before)) if len(before) else base, float(np.median(after)) if len(after) else base)
     hi, lo = float(L.max()), float(L.min())
-    if hi > 0.82 and hi - base > 0.22:
-        return "flash", int(np.count_nonzero(L > base + (hi - base) / 2)) * 33
-    if lo < 0.07 and base > 0.15:
-        return "dip-black", int(np.count_nonzero(L < base / 2)) * 33
-    d = np.abs(np.diff(L))
+    if hi > 0.82 and hi - top > 0.1:
+        return "flash", int(np.count_nonzero(L > top + (hi - top) / 2)) * 33
+    if lo < 0.07 and low > 0.15:
+        return "dip-black", int(np.count_nonzero(L < low / 2)) * 33
     sb = float(np.median(np.concatenate([sharp[max(0, k - 14):max(0, k - 8)], sharp[min(len(sharp), k + 9):min(len(sharp), k + 15)]]))) if len(side) else float(np.median(S))
+    # A flash between bright shots, or one that lasts (its white frames in the shots either side, so it stands out from
+    # neither): at the frame with the least detail the picture is near white. A whip blurs the shot and keeps its light.
+    j = int(np.argmin(S))
+    if sb > 0 and float(S[j]) < 0.35 * sb and float(L[j]) >= 0.88:
+        return "flash", int(np.count_nonzero((L >= 0.85) & (S < 0.6 * sb))) * 33
     if sb > 0 and float(S.min()) < 0.35 * sb:
         return "whip", int(np.count_nonzero(S < 0.6 * sb)) * 33
     return "cut", 0
