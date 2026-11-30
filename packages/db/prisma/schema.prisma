@@ -136,6 +136,10 @@ model Video {
   thumbKey         String?
   previewSizeBytes BigInt    @default(0)
   previewExpiresAt DateTime?
+  // A reference from a YouTube, TikTok or Instagram link (downloaded by the worker): the link, and when it and its files
+  // are deleted for good (LINK_KEEP_DAYS after it came in). Kept as a reference only, never footage.
+  linkUrl          String?
+  linkExpiresAt    DateTime?
   // A folder in the library (videos of one kind kept together); null: loose in the library.
   libraryFolderId  String?
   libraryFolder    LibraryFolder? @relation(fields: [libraryFolderId], references: [id], onDelete: SetNull)
@@ -151,6 +155,7 @@ model Video {
 
   @@index([userId, createdAt])
   @@index([userId, deletedAt])
+  @@index([linkExpiresAt])
 }
 
 // A folder in the video library: videos of one kind kept together, sent to an edit all at once. Deleting it leaves its

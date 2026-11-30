@@ -1,4 +1,4 @@
-import { AppError, deleteObjects, deletePrefix, drive, enqueue, env, features, headObject, notFound, redis, signGet, signPut, type ProxyJob, type AnalyzeJob, encrypt } from "@rendrr/core";
+import { AppError, deleteObjects, deletePrefix, drive, enqueue, env, features, headObject, notFound, redis, signGet, signPut, type ProxyJob, type AnalyzeJob, type LinkJob, encrypt } from "@rendrr/core";
 import { prisma, type Video } from "@rendrr/db";
 import { breakdownAsText, BUSY_STATUSES, deviceName, macOriginalOf, DAY_MS, DriveAddInput, DriveFolderImportInput, LIBRARY_FOLDER_MAX_DEPTH, FolderProjectInput, LibraryFolderInput, LibraryFolderPatchInput, MoveVideosInput, LocalCompleteInput, LocalFilesInput, LocalProgressInput, PREFIX, PREVIEW_RETENTION_DAYS, ReconnectInput, SampleAddInput, VideoPatchInput, fmtSize, orientationOf, type Breakdown, type Transcript, type VideoKind } from "@rendrr/shared";
 import { createHmac } from "node:crypto";
@@ -12,6 +12,7 @@ import { DRIVE_SYNC_FRESH_MS, driveConn, importDriveFolder, linkDriveFile, newFo
 import { createLibraryFolder, deleteLibraryFolder, folderTree, libraryFolderFull, libraryFolderOut, listLibraryFolders, moveVideos, ownLibraryFolder, projectFromLibraryFolder, updateLibraryFolder } from "../services/libraryFolders";
 import { assertMayAddFootage } from "../services/billing";
 import { deleteVideoForGood } from "../services/deleting";
+import { LINK_REFERENCE_ONLY, referenceFromLink } from "../services/footage";
 
 /** The folder new videos go in: the user's own, or none. */
 async function intoFolder(userId: string, id?: string | null): Promise<string | null> {
@@ -118,6 +119,8 @@ export default async function library(app: FastifyInstance) {
     a.patch("/videos/:id", async (req) => {
       const v = await ownedVideo(req.user!.id, (req.params as { id: string }).id);
       const b = VideoPatchInput.parse(req.body);
+      // A reference from a YouTube, TikTok or Instagram link stays a reference.
+      if (v.linkUrl && b.kind && b.kind !== "reference") throw new AppError(LINK_REFERENCE_ONLY, 400, "link-reference-only");
       const folder = b.libraryFolderId !== undefined ? { libraryFolderId: await intoFolder(v.userId, b.libraryFolderId) } : {};
       return videoOut(await prisma.video.update({ where: { id: v.id }, data: { ...(b.kind ? { kind: b.kind } : {}), ...(b.name ? { name: b.name } : {}), ...folder } }));
     });
@@ -167,7 +170,11 @@ export default async function library(app: FastifyInstance) {
       // Only from a state no job is working on: a double click, or Retry while it is already being made, would run the
       // job twice (two previews on the same files, two paid transcriptions). The status change is the claim.
       const idle = { id: v.id, status: { notIn: BUSY_STATUSES } };
-      if (v.source === "drive" || v.sample || (v.source === "upload" && v.sourceKey)) {
+      if (v.linkUrl && !v.sourceKey && v.linkExpiresAt) {
+        // A reference from a link that never downloaded (the site refused, a time limit): the download is tried again.
+        const won = await prisma.video.updateMany({ where: idle, data: { status: "linking", progress: 0, step: 1, error: null } });
+        if (won.count) await enqueue<LinkJob>("test", { kind: "link", videoId: v.id, named: true }, { attempts: 1, removeOnComplete: true, removeOnFail: 100 });
+      } else if (v.source === "drive" || v.sample || (v.source === "upload" && v.sourceKey)) {
         const won = await prisma.video.updateMany({ where: idle, data: { status: v.sample ? "previewing" : "linking", progress: 0, step: null, error: null } });
         if (won.count) await enqueue<ProxyJob>("proxy", { videoId: v.id });
       } else if (v.proxyKey && v.audioKey) {
@@ -204,6 +211,16 @@ export default async function library(app: FastifyInstance) {
       }
       if (!out.length) throw new AppError("Pick at least one video.", 400);
       return Promise.all(out.map(videoOut));
+    });
+
+    // A reference from a YouTube, TikTok or Instagram link (the Library's Link tab): downloaded by Rendrr's server and
+    // kept as a private reference only, deleted for good after LINK_KEEP_DAYS (services/footage.ts referenceFromLink).
+    a.post("/videos/link", async (req) => {
+      const b = (req.body ?? {}) as { url?: unknown; libraryFolderId?: unknown; name?: unknown };
+      if (typeof b.url !== "string" || b.url.length > 2000) throw new AppError("Paste a YouTube, TikTok or Instagram video link.", 400, "bad-footage");
+      const folder = typeof b.libraryFolderId === "string" && b.libraryFolderId ? b.libraryFolderId : null;
+      const v = await referenceFromLink(req.user!.id, b.url, { libraryFolder: folder, name: typeof b.name === "string" ? b.name.slice(0, 200) : null, kind: "reference" });
+      return videoOut(v);
     });
 
     // A whole Drive folder: a library folder of its own named after it (never mixed into another of the same name),

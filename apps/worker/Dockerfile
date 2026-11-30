@@ -44,7 +44,10 @@ RUN mkdir -p /opt/models/dfn3 && cd /opt/models/dfn3 \
     && echo "ab669a1d10afe20911728b33053a452071042317a90581092b325da7b2f9d895  erb_dec.onnx" | sha256sum -c - \
     && echo "23114ce3b0f6464b763ee62f7bb8aab6b2a129a21eabd5bcfe59413db05f278a  df_dec.onnx" | sha256sum -c - \
     && echo "studio voice model ready"
-ENV PYTHON_BIN=/opt/venv/bin/python CHROMIUM_PATH=/usr/bin/chromium ALIGN_MODEL=/opt/models/wav2vec2/model_quantized.onnx ALIGN_VOCAB=/opt/models/wav2vec2/vocab.json MATTE_MODEL=/opt/models/selfie/selfie_multiclass_256x256.tflite MATTE_LOCATE=/opt/models/selfie/selfie_segmenter.tflite VOICE_MODELS=/opt/models/dfn3
+# References from a YouTube, TikTok or Instagram link (jobs/link.ts): yt-dlp (Unlicense) and its YouTube helper
+# scripts, run with this image's Node as the JavaScript runtime. Pinned; the build stops if it cannot run.
+RUN /opt/venv/bin/pip install --no-cache-dir yt-dlp==2026.11.23 yt-dlp-ejs==0.8.0 && /opt/venv/bin/yt-dlp --version
+ENV PYTHON_BIN=/opt/venv/bin/python YTDLP_BIN=/opt/venv/bin/yt-dlp CHROMIUM_PATH=/usr/bin/chromium ALIGN_MODEL=/opt/models/wav2vec2/model_quantized.onnx ALIGN_VOCAB=/opt/models/wav2vec2/vocab.json MATTE_MODEL=/opt/models/selfie/selfie_multiclass_256x256.tflite MATTE_LOCATE=/opt/models/selfie/selfie_segmenter.tflite VOICE_MODELS=/opt/models/dfn3
 RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./

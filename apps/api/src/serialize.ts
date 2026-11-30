@@ -29,6 +29,8 @@ export async function videoOut(v: Video) {
     thumb: v.thumbKey ? await signGet(v.thumbKey, 3600) : null,
     // Where its preview copy and transcript were made (the user's computer or Rendrr's cloud), for the usage page.
     madeOn: (v.madeOn as Record<string, unknown> | null) ?? null,
+    // A reference from a YouTube, TikTok or Instagram link: the link, and when it is deleted for good.
+    linkUrl: v.linkUrl ?? undefined, linkExpires: ms(v.linkExpiresAt) ?? undefined,
     ...stepInfo(v),
   };
 }

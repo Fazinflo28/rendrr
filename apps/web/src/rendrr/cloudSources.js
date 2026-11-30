@@ -132,3 +132,35 @@ export function GooglePhotosPanel({ pickId: given = null, projectId = null, kind
     <${Progress} view=${view} prefix="gph" />
   </div>`;
 }
+
+/**
+ * A reference from a YouTube, TikTok or Instagram link: pasted here, downloaded by Rendrr's server, kept as a private
+ * reference only (never footage for the edit) and deleted after 30 days. Shows the download until it is ready, or why
+ * it could not be downloaded (sites often stop downloads from servers: then the user adds the file themselves).
+ */
+const LINK_RE = /^https?:\/\/((www|m|music)\.)?(youtube\.com|youtu\.be|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|instagram\.com)\//i;
+export function LinkPanel({ libraryFolderId = null, onArrived }) {
+  const toast = useToast();
+  const [link, setLink] = useState(""); const [busy, setBusy] = useState(false); const [got, setGot] = useState(null);
+  const ok = LINK_RE.test(link.trim());
+  useEffect(() => {
+    if (!got || ["ready", "failed", "missing"].includes(got.status)) return;
+    const t = setTimeout(() => api.getVideo(got.id).then(setGot).catch(() => {}), 3000);
+    return () => clearTimeout(t);
+  }, [got]);
+  const send = async () => {
+    setBusy(true);
+    try { const v = await api.addFromLink(link.trim(), libraryFolderId || undefined); setGot(v); setLink(""); onArrived?.([v]); }
+    catch (e) { toast(e.message); }
+    setBusy(false);
+  };
+  return html`<div class="col" id="link-panel" style="gap:12px">
+    <form class="row" style="gap:8px" onSubmit=${(e) => { e.preventDefault(); if (ok) send(); }}>
+      <input class="input" id="ref-link" type="url" inputmode="url" placeholder="Paste a YouTube, TikTok or Instagram video link" value=${link} onInput=${(e) => setLink(e.target.value)} aria-label="Video link" />
+      <${Btn} id="ref-link-add" type="submit" disabled=${busy || !ok}>${busy ? "Adding..." : "Add"}<//>
+    </form>
+    <p class="t-small muted" id="ref-link-note">Rendrr downloads it as a reference to copy the style of: only you see it, it is not used as footage, and it is deleted after 30 days. Up to 15 minutes.</p>
+    ${got && html`<div class="row between card flat" id="ref-link-status" style="gap:12px;padding:10px 14px"><b class="t-small ell">${got.name}</b><${StatusChip} status=${got.status} /></div>`}
+    ${got?.status === "failed" && html`<p class="t-small" id="ref-link-error">${got.error}</p>`}
+  </div>`;
+}

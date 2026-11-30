@@ -1,6 +1,6 @@
-import { abortMultipart, abortStaleMultipart, deleteObject, deleteObjects, deletePrefix, listPrefix, planWithoutFiles, purgeTrash, renderFileKeys, renderIsAlive, snapshotStorage } from "@rendrr/core";
+import { abortMultipart, abortStaleMultipart, deleteObject, deleteObjects, deletePrefix, listPrefix, planWithoutFiles, purgeTrash, purgeVideo, renderFileKeys, renderIsAlive, snapshotStorage } from "@rendrr/core";
 import { prisma, type Prisma } from "@rendrr/db";
-import { DAY_MS, PREFIX, PREVIEW_RETENTION_DAYS, processTimeoutMs, renderLimitMs, TEMP_ORIGINAL_HOURS, type Breakdown } from "@rendrr/shared";
+import { DAY_MS, LINK_KEEP_DAYS, PREFIX, PREVIEW_RETENTION_DAYS, processTimeoutMs, renderLimitMs, TEMP_ORIGINAL_HOURS, type Breakdown } from "@rendrr/shared";
 import { ensureAssets } from "../lib/assets";
 import { EXTEND_MAX_MS, type Ctx } from "../lib/job";
 import { framesPrefix, queueMissingBreakdowns } from "./breakdown";
@@ -16,7 +16,7 @@ import { framesPrefix, queueMissingBreakdowns } from "./breakdown";
  */
 export async function cleanup() {
   const now = new Date();
-  const out = { expiredVideos: 0, tempOriginals: 0, previewRenders: 0, stuckRenders: 0, stuckVideos: 0, breakdownsQueued: 0, trashVideos: 0, trashElements: 0, trashSounds: 0, trashKept: 0 };
+  const out = { expiredVideos: 0, tempOriginals: 0, previewRenders: 0, stuckRenders: 0, stuckVideos: 0, breakdownsQueued: 0, trashVideos: 0, trashElements: 0, trashSounds: 0, trashKept: 0, linkReferences: 0 };
 
   const expired = await prisma.video.findMany({ where: { previewExpiresAt: { lt: now }, status: { in: ["ready", "missing", "failed"] } }, include: { analysis: true } });
   for (const v of expired) {
@@ -82,6 +82,8 @@ export async function cleanup() {
     out.previewRenders++;
   }
 
+  out.linkReferences = await purgeLinkReferences(now).catch((e) => { console.warn("[cleanup] link references:", (e as Error).message); return 0; });
+
   Object.assign(out, await sweepStuck(now));
   out.breakdownsQueued = await queueMissingBreakdowns().catch(() => 0); // ready videos whose breakdown failed
   // The Assets page's Trash: what was deleted TRASH_DAYS ago goes for good (kept while an edit still uses it).
@@ -90,6 +92,25 @@ export async function cleanup() {
   return out;
 }
 
+
+/**
+ * References from a YouTube, TikTok or Instagram link are kept LINK_KEEP_DAYS, then deleted for good: the row and every
+ * file (the download, its preview, sound, frames). One an edit was made from keeps its row, without any file, marked
+ * failed with why, so that edit opens and says what happened.
+ */
+export async function purgeLinkReferences(now = new Date()): Promise<number> {
+  const due = await prisma.video.findMany({ where: { linkExpiresAt: { not: null, lt: now } }, take: 500 });
+  let n = 0;
+  for (const v of due) {
+    if (await purgeVideo(v)) { n++; continue; }
+    const an = await prisma.footageAnalysis.findUnique({ where: { videoId: v.id }, select: { keyFrames: true } });
+    await deleteObjects([v.proxyKey, v.audioKey, v.thumbKey, v.sourceKey, ...(((an?.keyFrames as { key: string }[] | null) || []).map((k) => k.key))]);
+    await deletePrefix(`${PREFIX.frames}${v.userId}/${v.id}/`);
+    await prisma.video.update({ where: { id: v.id }, data: { status: "failed", error: `This reference came from a link and was deleted after ${LINK_KEEP_DAYS} days, as promised. Bring the link in again to use it.`, sourceKey: null, proxyKey: null, audioKey: null, thumbKey: null, previewSizeBytes: 0, linkExpiresAt: null } });
+    n++;
+  }
+  return n;
+}
 
 /**
  * Stuck work, every ten minutes (and in the daily cleanup). A running render is judged against its own limit (the

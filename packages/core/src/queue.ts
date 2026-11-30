@@ -94,6 +94,9 @@ export type SoundJob = { kind: "sound"; soundId: string; srcKey: string };
 /** An element (a logo or overlay picture, Assets page): the picture as sent (srcKey, kept) made into a 1 s transparent
  *  WebM that plays as a graphic, and a small PNG thumbnail (the test queue). */
 export type ElementJob = { kind: "element"; graphicId: string; srcKey: string };
+/** A reference from a YouTube, TikTok or Instagram link (Video.linkUrl): downloaded with yt-dlp, kept as an upload, then
+ *  its preview made (the test queue). named: the user gave it a name (else it takes the video's title). */
+export type LinkJob = { kind: "link"; videoId: string; named?: boolean };
 /** Phase 22: read the start timecode of videos whose timecode was never read (made before it was read on probe). */
 export type TimecodeJob = { kind: "timecode"; videoIds: string[] };
 export type SnapshotJob = { kind: "snapshot"; userId: string; key: string; html: string; width: number; height: number; at: number };
