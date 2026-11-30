@@ -43,3 +43,4 @@ export * from "./pins";
 export * from "./clipRefs";
 export * from "./motionTemplate";
 export * from "./lookMatch";
+export * from "./recreate";

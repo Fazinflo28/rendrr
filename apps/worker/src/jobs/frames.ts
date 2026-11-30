@@ -8,13 +8,16 @@ import { trackObject, type TrackRow } from "../lib/track";
 import type { Ctx } from "../lib/job";
 import { framesPrefix } from "./breakdown";
 import { HOVER_SECONDS, hoverKeyOf, hoverMarkKey } from "@rendrr/shared";
+import { compareJob, filmstripJob } from "./recreate";
 
 // Frames for the AI to look at: from a preview render (get_preview_frames, output times) or from footage and
 // references (get_frames, original times). Render frames are kept next to the render and expire with it; footage
 // frames sit with the video's other frames and go when its preview copy goes.
-export async function framesJob(ctx: Ctx): Promise<string[] | ColorSamples | FaceSamples | TrackRow[]> {
-  const { renderId, videoId, times, overlays, pins, colorSamples: cs, faces, track, stills, hover } = ctx.job.data as FramesJob;
+export async function framesJob(ctx: Ctx): Promise<string[] | ColorSamples | FaceSamples | TrackRow[] | { key: string }> {
+  const { renderId, videoId, times, overlays, pins, colorSamples: cs, faces, track, stills, hover, filmstrip, compare } = ctx.job.data as FramesJob;
   if (hover) return hoverClip(ctx, hover);
+  if (filmstrip) return filmstripJob(ctx, filmstrip, { videoId, renderId });
+  if (compare && renderId) return compareJob(ctx, compare, renderId);
   if (stills?.length) return stillsDrawn(ctx, stills, renderId);
   if (cs) return colorSamples(ctx, cs);
   if (faces) return faceSamples(ctx, faces);

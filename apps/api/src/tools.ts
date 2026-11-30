@@ -37,6 +37,7 @@ import { motionTemplateText } from "@rendrr/shared";
 import { addLibraryItem, getLibraryItem, listLibrary, searchIcons, withIcons } from "./services/library";
 import { analyzeReference, styleFileLines, styleFileOut } from "./services/styleFiles";
 import { openProjects } from "./services/claudeApp";
+import { compareToReference, filmstrip, referenceCheckLine, specOut } from "./services/recreate";
 import { allowSavingText, askDriveSave, driveLine, driveTarget, fileNameFor, latestFinal } from "./services/driveSave";
 import { resolveMulticam, resolveMulticamAuto } from "./services/multicam";
 import { clipRefsText } from "./services/footagePicker";
@@ -590,6 +591,14 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     return { text: clip(lines.join("\n")), images: code.images };
   },
 
+  async get_filmstrip(c, i) {
+    return filmstrip(c.userId, i);
+  },
+  async compare_to_reference(c, i) {
+    const r = await compareToReference(c.userId, i);
+    return { text: clip(r.text), images: r.images };
+  },
+
   async get_frames(c, i) {
     const v = await ownedVideo(c.userId, i.videoId);
     if (!v.proxyKey || !["ready"].includes(v.status)) return { text: `"${v.name}" has no preview copy to take frames from (${v.status}).${v.status === "expired" ? " Ask the user to rebuild the preview in the Library." : ""}` };
@@ -613,6 +622,7 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
   },
 
   async get_style(c, i) {
+    if (i.spec) { const spec = await specOut(c.userId, i.styleId, { from: i.from, to: i.to }); if (spec) return { text: spec }; }
     const file = await styleFileOut(c.userId, i.styleId);
     if (file) return { text: file };
     const s = await prisma.style.findFirst({ where: { id: i.styleId, OR: [{ ownerId: null }, { ownerId: c.userId }] } });
@@ -894,7 +904,8 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
   async check_edit(c, i) {
     const p = await getOwnedProject(c.userId, i.projectId);
     const done = await prisma.render.findFirst({ where: { projectId: p.id, kind: "preview", version: p.currentVersion, status: "done" }, select: { id: true } });
-    return { text: clip(`Check of v${p.currentVersion} from the edit itself (nothing rendered${done ? "; this version already has a preview: get_render " + done.id : ""}). The file's own sound (gaps, clicks), loudness and graphics on screen come with render_preview, once.\n${await checkOf(p.id, p.currentVersion, null, null)}`) };
+    const refLine = await referenceCheckLine(c.userId, p);
+    return { text: clip(`Check of v${p.currentVersion} from the edit itself (nothing rendered${done ? "; this version already has a preview: get_render " + done.id : ""}). The file's own sound (gaps, clicks), loudness and graphics on screen come with render_preview, once.\n${await checkOf(p.id, p.currentVersion, null, null)}${refLine ? `\n${refLine}` : ""}`) };
   },
 
   async get_preview_frames(c, i) {

@@ -11,6 +11,7 @@ import { listen, openSse } from "../live";
 import { activityOut, commentOut, folderOut, noteOut, projectOut, styleOut } from "../serialize";
 import { projectChat } from "../services/aiChat";
 import { editorMarks } from "../services/marks";
+import { breakdownOf, compareToReference, startBreakdown } from "../services/recreate";
 import { createFolder, createProject, createWaitingEdit, getOwnedProject, listProjects, moveToFolder, projectFull, purgeProjectFiles, resolveReference, stylesById, useFootage } from "../services/projects";
 import { addNote, deleteComment, editNote } from "../services/commentMedia";
 import { sendComments } from "../services/handoff";
@@ -120,6 +121,15 @@ export default async function projects(app: FastifyInstance) {
 
   // Engine Part 6: the marks on the edit's videos where they play in the edit, for the timeline (thin lines with a note).
   app.get("/projects/:id/marks", async (req) => editorMarks(req.user!.id, (req.params as { id: string }).id));
+  // Recreate (reanimate's port): the attached reference broken down into its spec, and the edit checked against it.
+  app.get("/projects/:id/breakdown", async (req) => breakdownOf(req.user!.id, (req.params as { id: string }).id));
+  app.post("/projects/:id/breakdown", async (req) => startBreakdown(req.user!.id, (req.params as { id: string }).id, !!(req.body as { again?: boolean } | undefined)?.again));
+  app.post("/projects/:id/compare", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req) => {
+    const b = (req.body ?? {}) as { fidelity?: string; frames?: boolean; from?: number; to?: number };
+    const fidelity = b.fidelity === "pixel" || b.fidelity === "style" ? b.fidelity : "timing";
+    const r = await compareToReference(req.user!.id, { projectId: (req.params as { id: string }).id, fidelity, frames: b.frames !== false, from: typeof b.from === "number" ? b.from : undefined, to: typeof b.to === "number" ? b.to : undefined });
+    return { text: r.text, sheets: r.images ?? [], ...(r.data ?? {}) };
+  });
 
   app.post("/projects", async (req) => {
     const input = CreateProjectInput.parse(req.body);

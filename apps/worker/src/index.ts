@@ -31,6 +31,8 @@ import { makeWatchdog, stopStrays, threadReport, threadUse } from "./lib/threads
 // Object tracking runs in the frames queue but takes longer than frames (up to a minute of footage, the tracker's own
 // 120 s limit inside it); the API waits 150 s for it.
 const TRACK_TIMEOUT_MS = 140_000;
+// A render compared with a reference frame by frame, or a long filmstrip (python/recreate.py): up to a few minutes.
+const RECREATE_TIMEOUT_MS = 240_000;
 
 env(); // fail fast on missing settings
 // Python's maths libraries (OpenBLAS) start a thread per CPU of the host (48 on Railway), not of the container (6),
@@ -82,7 +84,7 @@ const workers = [
   // behind a long export. The thread budget (lib/threads.ts) shares the container between the two.
   new Worker(QUEUES.preview.name, guarded("preview", renderLimit, "The render", renderJob, (job, msg, code) => renderFailed((job.data as { renderId: string }).renderId, msg, code), renderUser), { connection: newRedis(), concurrency: conc("preview", 1), lockDuration: 60_000 }),
   new Worker(QUEUES.graphic.name, guarded("graphic", graphicLimit, "The graphic", graphicJob, (job, msg) => graphicFailed(job.data as GraphicJob, msg)), { connection: newRedis(), concurrency: conc("graphic", 1), lockDuration: 60_000 }),
-  new Worker(QUEUES.frames.name, guarded("frames", async (job) => ((job.data as { track?: unknown }).track ? TRACK_TIMEOUT_MS : QUEUES.frames.timeoutMs), "Taking frames", framesJob, async () => {}), { connection: newRedis(), concurrency: conc("frames", 2), lockDuration: 60_000 }),
+  new Worker(QUEUES.frames.name, guarded("frames", async (job) => ((job.data as { track?: unknown }).track ? TRACK_TIMEOUT_MS : (job.data as { compare?: unknown; filmstrip?: unknown }).compare || (job.data as { filmstrip?: unknown }).filmstrip ? RECREATE_TIMEOUT_MS : QUEUES.frames.timeoutMs), "Taking frames", framesJob, async () => {}), { connection: newRedis(), concurrency: conc("frames", 2), lockDuration: 60_000 }),
   new Worker(QUEUES.breakdown.name, guarded("breakdown", videoLimit, "Reading the frames", breakdownJob, async () => {}), { connection: newRedis(), concurrency: conc("breakdown", 1), lockDuration: 60_000 }),
   new Worker(QUEUES.deep.name, guarded("deep", deepLimit, "Measuring the footage", deepJob, (job, msg) => deepFailed((job.data as { videoId: string }).videoId, msg), videoUser), { connection: newRedis(), concurrency: conc("deep", 1), lockDuration: 60_000 }),
   new Worker(QUEUES.heard.name, guarded("heard", QUEUES.heard.timeoutMs, "Transcribing the preview", heardJob, (job, msg) => heardFailed((job.data as { renderId: string }).renderId, msg), renderUser), { connection: newRedis(), concurrency: conc("heard", 2), lockDuration: 60_000 }),

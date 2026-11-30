@@ -57,7 +57,14 @@ export type FramesJob = { renderId?: string; videoId?: string; times: number[]; 
   /** A storyboard's panel pictures (storage keys) with a comment's drawing (a clear PNG's key) laid on each. */
   stills?: { key: string; overlay: string }[];
   /** The footage picker: make the tiny hover preview of this video (hoverKeyOf), once. */
-  hover?: string };
+  hover?: string;
+  /** Recreate (reanimate's port): labelled contact sheets of a video (original seconds) or a render (edit seconds),
+   *  saved at key (key.json, key-N.jpg). */
+  filmstrip?: FilmstripJob;
+  /** Recreate: a render's frames against a reference video's, frame by frame, saved at key (key.json, key-N.jpg). */
+  compare?: CompareJob };
+export type FilmstripJob = { key: string; from: number; to: number; fps: number; cols: number; rows: number; tile: number };
+export type CompareJob = { key: string; refVideoId: string; refFrom: number; refTo: number; fps: number; offset?: number | null };
 /** Object tracking: a box drawn at footage second `at` on a clip's fitted frame (shares), followed over [srcIn, srcOut]. */
 export type TrackJob = { videoId: string; srcIn: number; srcOut: number; rotate: number; fitY: number; focus?: { x: number; y: number }; w: number; h: number; at: number; box: { x: number; y: number; w: number; h: number } };
 /** Phase 6: small frames of clips as the editor shows them (turned, fitted), for shot matching. fitY: 0.4 for V1

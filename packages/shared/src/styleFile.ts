@@ -9,7 +9,8 @@ import type { DeepAudio, VisionDetails } from "./deep";
 import { EASING_WORDS, buildMapPart, mapText, topCounts, type MapPart, type ReferenceMap, type StyleNotes } from "./referenceMap";
 
 /** 2: the map (scenes, camera, animations, b-roll, music, sound effects, timeline, needs) and the AI's notes. */
-export const STYLE_FILE_VERSION = 2;
+/** 3: every cut and every caption chunk are kept too (the recreate spec, recreate.ts, reads them). */
+export const STYLE_FILE_VERSION = 3;
 
 /** What reference.py writes. */
 export type TextMotion = { kind: "cut" | "pop" | "slide" | "wipe"; ms: number; dir?: string; px?: number; from?: number; easing?: string | null };
@@ -46,6 +47,9 @@ export type StyleFile = {
   map?: MapPart | null;
   /** What the AI saw in the frames (analyze_reference {videoId, notes}). */
   notes?: StyleNotes | null;
+  /** v3: every cut (seconds of the reference) and every caption chunk [start, end, words at once]. */
+  cuts?: number[];
+  captionChunks?: [number, number, number][];
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -189,6 +193,8 @@ export function buildStyleFile(i: StyleInput): StyleFile {
 
   return {
     v: STYLE_FILE_VERSION, video: { id: i.video.id, name: i.video.name, seconds: r2(S), size: [W, H], shape }, pacing, captions, textGraphics: textGraphics.slice(0, 120), textHabits, transitions, zooms, grade, sound, moments,
+    cuts: i.cuts.filter((c) => c > 0.05 && c < S - 0.05).map(r3).slice(0, 2000),
+    captionChunks: capRow.flatMap((t) => { const b = [t.start, ...t.changes, t.end]; return b.slice(1).map((e, k): [number, number, number] => [r3(b[k]), r3(e), t.words]).filter((c) => c[1] - c[0] > 0.04); }).sort((a, b) => a[0] - b[0]).slice(0, 3000),
     notMeasured: mapPart
       ? ["font family and what each scene shows: Rendrr does not read letters or name things; read them from the frames (LOOK AT) and save them as notes", "text drawn over a busy picture with no outline can be missed", "the music's genre and the sound effects' kinds are estimated from the sound, never named for sure"]
       : ["font family: Rendrr does not read letters; the weight is measured from the strokes", "text drawn over a busy picture with no outline can be missed", "music and sound effects are not named; only levels, ducking and hits at cuts are measured"],
