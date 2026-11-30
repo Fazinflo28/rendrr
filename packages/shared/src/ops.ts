@@ -181,6 +181,10 @@ const EDIT_OPS = [
   z.object({ op: z.literal("copy_grade"), from: clipId, to: z.array(clipId).max(2000).optional(), all: z.boolean().optional(), video: z.string().max(80).optional(), with: z.array(z.enum(["grade", "key", "masks", "effects", "skin", "subject"])).max(6).optional() }),
   // Clips' colour matched to a reference clip from measured frames (the server measures them; the result is a grade).
   z.object({ op: z.literal("match_color"), clipIds: z.array(clipId).min(1).max(200), to: clipId, measured: z.record(z.object({ w: z.number().int().min(1).max(512), h: z.number().int().min(1).max(512), rgb: z.string().max(2_000_000) })).optional() }),
+  // A reference picture's look (its colour grade) copied onto clips: the server measures the picture and the clips and
+  // makes a LUT of the look (kept with the user's LUTs), then sets it on the clips as set_grade lut {id, amount:
+  // strength}. videoId: a library picture or video (or a link or Drive file, brought in first); at: a moment of a video.
+  z.object({ op: z.literal("match_look"), ...lookTargets, videoId: z.string().min(1).max(2000), at: z.number().min(0).max(24 * 3600).optional(), strength: z.number().min(0).max(1).optional(), name: z.string().max(100).optional() }),
   // Chroma key: color (pick it from the frame), similarity, blend, spill; off removes the key.
   z.object({ op: z.literal("set_key"), ...lookTargets, color: ChromaKeySchema.shape.color.optional(), similarity: ChromaKeySchema.shape.similarity.optional(), blend: ChromaKeySchema.shape.blend.optional(), spill: ChromaKeySchema.shape.spill.optional(), off: z.boolean().optional() }),
   // A clip's masks (replaces them; [] removes them) and its blur/pixelate/sharpen/darken effects (same). Phase 3: a rect
@@ -1271,6 +1275,8 @@ function applyLeaf(snap: Snapshot, op: Exclude<Op, { op: "batch" }>, ctx: EditCo
       const next = mapLook(tl, Array.from(done.keys()), (c) => { const g = done.get(c.id)!; const { grade: _g, ...rest } = c; return (Object.keys(g).length ? { ...rest, grade: g } : rest) as typeof c; });
       return { snap: { ...snap, timeline: next }, summary: `matched to ${name(ref)} (measured): ${said.slice(0, 4).join("; ")}${said.length > 4 ? `; +${said.length - 4} more` : ""}` };
     }
+    case "match_look":
+      throw new EditError("match_look is made on the server (it measures the picture and the clips): send it in apply_edits.");
     case "set_key": {
       const ids = lookIds(tl, op);
       const next = mapLook(tl, ids, (c) => {
@@ -1726,7 +1732,7 @@ function lookClip(tl: Timeline, id: string): { track: "v1" | "v2"; clip: Clip & 
   throw new EditError(`There is no clip "${id}" on V1 or V2. Read the project again to get the current clip ids.`);
 }
 /** The clips a Phase 6 op names: clipId / clipIds, all V1 clips, or the V1 clips of one video. */
-function lookIds(tl: Timeline, op: { clipId?: string; clipIds?: string[]; all?: boolean; video?: string }): string[] {
+export function lookIds(tl: Timeline, op: { clipId?: string; clipIds?: string[]; all?: boolean; video?: string }): string[] {
   const v1 = tl.tracks.v1 as SeqClip[];
   const ids = op.all ? v1.map((c) => c.id) : op.video ? v1.filter((c) => c.sourceVideoId === (op.video === "main" ? mainVideoOf(tl) : op.video)).map((c) => c.id) : op.clipIds ?? (op.clipId ? [op.clipId] : []);
   if (!ids.length) throw new EditError(op.video ? `No V1 clip plays video "${op.video}".` : "Send clipId, clipIds, all: true or video.");

@@ -26,6 +26,7 @@ import { createReviewLink } from "./routes/reviews";
 import { framesFor, videoFramesFor } from "./services/frames";
 import { clipRefs, clipRefsPlain, layersAt, layoutTimeline, pinLayersText, pinWhere, type PinPoint } from "@rendrr/shared";
 import { lutsFor, speakerCentres, withMeasurements } from "./services/color";
+import { resolveLookMatch } from "./services/lookMatch";
 import { allMarks, inRange, markScope, retakesOf } from "./services/marks";
 import { audioFramesOf, deepOf, visionDetailsOf } from "./services/deep";
 import { waveformPng } from "./services/waveform";
@@ -213,7 +214,9 @@ async function applyEdits(c: Ctx, projectId: string, edits: EditOp[], note: stri
   const mainVid = (p0.timeline as unknown as Timeline).mainVideoId || p0.videoId;
   // Footage named by a Google Drive file or a link (not yet in the library) is brought in first.
   const withFootage = await resolveFootageRefs(c.userId, edits, { projectId, ai: c.ai === "chatgpt" ? "chatgpt" : "claude" });
-  const synced = await resolveMulticam(c.userId, mainVid, await resolveSoundRefs(c.userId, await resolveLutRefs(c.userId, await rerecordFirst(c.userId, withFootage)), c.ai ?? undefined));
+  // match_look: the reference picture's look made into a LUT for those clips (set_grade lut).
+  const looked = await resolveLookMatch(c.userId, projectId, withFootage);
+  const synced = await resolveMulticam(c.userId, mainVid, await resolveSoundRefs(c.userId, await resolveLutRefs(c.userId, await rerecordFirst(c.userId, looked.edits)), c.ai ?? undefined));
   const ready = await withMeasurements(projectId, withIcons(await resolveMulticamAuto(c.userId, mainVid, p0.timeline as unknown as Timeline, synced)));
   const luts = ready.some((e) => e.op === "match_color") ? await lutsFor(c.userId, p0.timeline as unknown as Timeline) : undefined;
   const r = await applyTimelineChange(projectId, ready.length === 1 ? ready[0] : { op: "batch", ops: ready }, actorFor(c, "apply_edits", logged), { luts });
@@ -226,6 +229,7 @@ async function applyEdits(c: Ctx, projectId: string, edits: EditOp[], note: stri
   const flags = (await checkOf(projectId, r.version, null, null).catch(() => "")).split("\n").find((l) => l.startsWith("Flags:"));
   // Graphics placed: each placement's recording (ready, waiting its turn, recording N%, failed).
   const places = edits.some((e) => e.op === "add_graphic" || e.op === "set_clips") ? (await placementStatus(c.userId, r.snapshot.timeline).catch(() => ({ line: "" }))).line : "";
+  if (looked.notes.length) refText = [refText, ...looked.notes].filter(Boolean).join("\n");
   return { text: `${refText ? refText + "\n" : ""}Done (v${r.version}, ${out.toFixed(1)}s of ${r.snapshot.timeline.duration.toFixed(1)}s): ${r.summary}.${flags ? `\nEdit check (nothing rendered): ${flags}${flags === "Flags: none" ? "" : " (check_edit lists where)"}.` : ""}${places ? `\n${places}` : ""}`, data: { version: r.version } };
 }
 

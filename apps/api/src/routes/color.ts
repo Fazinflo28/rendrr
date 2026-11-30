@@ -7,6 +7,7 @@ import { authenticate } from "../auth";
 import { getOwnedProject } from "../services/projects";
 import { colorSamples, trackRows } from "../services/color";
 import { saveLut } from "../services/luts";
+import { makeLook } from "../services/lookMatch";
 
 // Phase 6: imported LUTs (.cube files) and the measured frames the editor's Match button needs.
 export default async function color(app: FastifyInstance) {
@@ -50,6 +51,20 @@ export default async function color(app: FastifyInstance) {
     const body = z.object({ clipIds: z.array(z.string().max(80)).min(1).max(40) }).safeParse(req.body);
     if (!body.success) throw new AppError("Send the clip ids to measure (1 to 40).", 400);
     return { measured: await colorSamples(p.timeline as unknown as Timeline, p.aspect, body.data.clipIds) };
+  });
+
+  // Match a look: the editor's "Match a picture's look" button. The picture comes as a small copy the editor drew
+  // (RGB bytes) or as a library video; the answer is the LUT made of its look, for the editor's set_grade lut op
+  // (so the change is the editor's own, with its undo).
+  app.post("/projects/:id/match-look", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
+    const p = await getOwnedProject(req.user!.id, (req.params as { id: string }).id);
+    const body = z.object({ clipIds: z.array(z.string().max(80)).min(1).max(2000).optional(), all: z.boolean().optional(),
+      image: z.object({ w: z.number().int().min(4).max(512), h: z.number().int().min(4).max(512), rgb: z.string().max(1_100_000), name: z.string().max(200).optional() }).optional(),
+      videoId: z.string().max(80).optional(), at: z.number().min(0).optional() }).safeParse(req.body);
+    if (!body.success || (!body.data.image && !body.data.videoId)) throw new AppError("Send the picture (image {w, h, rgb}) or a library videoId, and the clips (clipIds, or all).", 400);
+    const d = body.data;
+    const r = await makeLook(req.user!.id, p, d.clipIds ? { clipIds: d.clipIds } : { all: true }, d.image ? { pixels: d.image, name: d.image.name || "picture" } : { videoId: d.videoId!, at: d.at });
+    return { lut: { id: r.lut.id, name: r.lut.name, kind: r.lut.kind, size: r.lut.size }, clipIds: r.ids, text: r.text };
   });
 
   // Object tracking: the editor's Track button, on the editor's own clip (saved or not): the box drawn on it at its
