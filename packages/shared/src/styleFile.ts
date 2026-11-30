@@ -106,13 +106,27 @@ export function buildStyleFile(i: StyleInput): StyleFile {
     const cap = ts.filter((t) => t.changes.length >= 3 && t.end - t.start >= 2 && speaking((t.start + t.end) / 2));
     if (cap.length && changes > capRow.reduce((a, t) => a + t.changes.length, 0) && on >= 2) capRow = cap;
   }
+  // Word-by-word captions (a word or two, each its own short text, one after another while someone speaks, as the
+  // Skydo ad's): a row of short texts that follow the speech, one at a time, whose widths vary with the words (a logo
+  // that flickers in and out has the same box every time).
+  if (!capRow.length) {
+    for (const ts of rows.values()) {
+      const short = ts.filter((t) => t.end - t.start <= 2.5 && speaking((t.start + t.end) / 2)).sort((a, b) => a.start - b.start);
+      if (short.length < 5 || short.length < ts.length * 0.6) continue;
+      const overlaps = short.slice(1).filter((t, k) => t.start < short[k].end - 0.1).length;
+      const ws = short.map((t) => t.box[2]), mw = ws.reduce((a, b) => a + b, 0) / ws.length;
+      const spread = Math.sqrt(ws.reduce((a, b) => a + (b - mw) ** 2, 0) / ws.length) / Math.max(1e-6, mw);
+      if (overlaps <= short.length * 0.2 && spread >= 0.15 && short.length > capRow.length) capRow = short;
+    }
+  }
   let captions: StyleFile["captions"] = null;
   if (capRow.length) {
     const on = capRow.reduce((a, t) => a + (t.end - t.start), 0), changes = capRow.reduce((a, t) => a + t.changes.length, 0);
     const h = median(capRow.map((t) => t.height)), wr = median(capRow.map((t) => t.weight));
     const y = median(capRow.map((t) => t.box[1] + t.box[3] / 2)), x = median(capRow.map((t) => t.box[0] + t.box[2] / 2));
     const chunk = capRow.flatMap((t) => [t.start, ...t.changes, t.end].slice(1).map((c, k, arr) => c - (k ? arr[k - 1] : t.start)));
-    const anim = mode(capRow.flatMap((t) => t.chunkIn ?? [])) ?? "cut";
+    // How each chunk comes in: measured per chunk inside a caption that changes, or each word-text's own entrance.
+    const anim = mode(capRow.flatMap((t) => t.chunkIn ?? [])) ?? mode(capRow.map((t) => t.in.kind)) ?? "cut";
     captions = {
       y: r3(y), x: r3(x), heightShare: r3(h), sizePct: Math.round((h / 0.8) * 1000) / 10, color: mode(capRow.map((t) => t.color))!, highlight: mode(capRow.map((t) => t.highlight).filter((c): c is string => !!c)) ?? null,
       stroke: capRow.find((t) => t.stroke)?.stroke ?? null, box: mode(capRow.map((t) => t.boxColor).filter((c): c is string => !!c)) ?? null,

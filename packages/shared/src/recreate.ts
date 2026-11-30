@@ -68,11 +68,13 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
     rows.push({ id: `C${++n}`, kind: "cut", start: r3(c), end: null, type, ...(tr ? { ms: tr[2] } : {}), what: type === "cut" ? "cut" : `cut with a ${type} (${tr![2]} ms)` });
   }
   n = 0;
-  for (const t of f.textGraphics) {
-    if (!inside(t.start, t.end)) continue;
-    rows.push({ id: `T${++n}`, kind: "text", start: r3(t.start), end: r3(t.end), place: t.place, color: t.color, heightShare: t.heightShare,
-      inKind: t.in.kind, inMs: t.in.ms, outKind: t.out.kind, outMs: t.out.ms, easing: t.in.easing ?? null,
-      what: `text at the ${t.place}, ${Math.round(t.heightShare * 1000) / 10}% tall, ${t.color}${t.boxColor ? ` on a ${t.boxColor} box` : ""}${t.stroke ? `, ${t.stroke} outline` : ""}, ${t.weight}; in ${motionText(t.in)}, out ${motionText(t.out)}` });
+  for (const g of textGroups(f.textGraphics.filter((t) => inside(t.start, t.end)))) {
+    const t = g.first;
+    const what = g.texts > 1
+      ? `${g.texts} texts come on together (${g.places.join(", ")}), the first ${Math.round(t.heightShare * 1000) / 10}% tall, ${t.color}${t.boxColor ? ` on a ${t.boxColor} box` : ""}; in ${motionText(t.in)}`
+      : `${g.flicker ? "a text that stays on (the same box, read again and again: a logo or a title)" : "text"} at the ${t.place}, ${Math.round(t.heightShare * 1000) / 10}% tall, ${t.color}${t.boxColor ? ` on a ${t.boxColor} box` : ""}${t.stroke ? `, ${t.stroke} outline` : ""}, ${t.weight}; in ${motionText(t.in)}, out ${motionText(g.last.out)}`;
+    rows.push({ id: `T${++n}`, kind: "text", start: r3(g.start), end: r3(g.end), place: t.place, color: t.color, heightShare: t.heightShare,
+      inKind: t.in.kind, inMs: t.in.ms, outKind: g.last.out.kind, outMs: g.last.out.ms, easing: t.in.easing ?? null, what });
   }
   n = 0;
   // Camera moves: the map's (every zoom and pan with its length and easing, from the picture itself) when the style file
@@ -111,6 +113,30 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
   };
 }
 const order = (k: SpecKind) => ["cut", "zoom", "hit", "text", "caption"].indexOf(k);
+type TextG = StyleFile["textGraphics"][number];
+/** Texts as the eye sees them: one that the measuring lost and found again in the same place (the same box, a logo over
+ *  a busy picture) is one text that stays on; several that come on at the same moment (an end card's lines) are one. */
+function textGroups(ts: TextG[]): { start: number; end: number; first: TextG; last: TextG; texts: number; places: string[]; flicker: boolean }[] {
+  const same = (a: TextG, b: TextG) => a.place === b.place && Math.abs(a.box[0] - b.box[0]) < 0.03 && Math.abs(a.box[1] - b.box[1]) < 0.03 && Math.abs(a.box[2] - b.box[2]) < 0.04 && Math.abs(a.heightShare - b.heightShare) <= Math.max(a.heightShare, b.heightShare) * 0.2;
+  // 1. The same box again within a second: one text that stays on.
+  const runs: { first: TextG; last: TextG; start: number; end: number; n: number }[] = [];
+  for (const t of [...ts].sort((a, b) => a.start - b.start)) {
+    const r = runs.find((x) => same(x.last, t) && t.start - x.end <= 1);
+    if (r) { r.last = t; r.end = Math.max(r.end, t.end); r.n++; } else runs.push({ first: t, last: t, start: t.start, end: t.end, n: 1 });
+  }
+  // 2. Coming on within 0.15 s of each other (three or more): one row.
+  const out: ReturnType<typeof textGroups> = [];
+  const sorted = runs.sort((a, b) => a.start - b.start);
+  for (let k = 0; k < sorted.length;) {
+    let j = k + 1;
+    while (j < sorted.length && sorted[j].start - sorted[k].start <= 0.15) j++;
+    const grp = sorted.slice(k, j);
+    if (grp.length >= 3) out.push({ start: grp[0].start, end: Math.max(...grp.map((x) => x.end)), first: grp[0].first, last: grp[0].last, texts: grp.length, places: [...new Set(grp.map((x) => x.first.place))], flicker: false });
+    else for (const x of grp) out.push({ start: x.start, end: x.end, first: x.first, last: x.last, texts: 1, places: [x.first.place], flicker: x.n > 1 });
+    k = j;
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
 function motionText(m: TextMotion) { return motionWords(m.kind, m.ms, m.easing); }
 
 /** The spec as text for the AI: each row is a check compare_to_reference makes. */

@@ -151,3 +151,27 @@ describe("the edit checked against the spec (nothing rendered)", () => {
     expect(c.habits.find((h) => h.what === "cuts a minute")).toMatchObject({ ref: "4.0", edit: "4.0", pass: true });
   });
 });
+
+describe("a reference like the Skydo ad: word-by-word captions, a logo over a busy picture, an end card", () => {
+  // Captions a word or two at a time at 65% down (each its own short text, widths with the words), the logo top right
+  // found and lost again over the picture (the same box each time), and an end card whose four lines come on at once.
+  const words2 = ["You've", "seen Skydo,", "you know", "it's", "an easier", "way", "to receive", "international"];
+  const caps = words2.map((w, k) => text({ start: 0.4 + k * 0.5, end: 0.85 + k * 0.5, box: [0.5 - w.length * 0.012, 0.63, w.length * 0.024, 0.04], words: w.split(" ").length, in: { kind: "pop", ms: 150 } }));
+  const logo = [0, 1.2, 2.5, 3.6].map((t0) => text({ start: t0, end: t0 + 0.9, box: [0.72, 0.04, 0.2, 0.05], color: "#FCFBF6" }));
+  const card = [0.2, 0.35, 0.5, 0.65].map((y) => text({ start: 29, end: 33.5, box: [0.2, y, 0.6, 0.05], color: "#EAF0FA" }));
+  const m2: ReferenceMeasure = { ...measure, texts: [...caps, ...logo, ...card], transitions: [], sound: null };
+  const f2 = buildStyleFile({ video: { id: "sky", name: "Skydo", seconds: 34, width: 720, height: 1280 }, measure: m2, words: Array.from({ length: 60 }, (_, k) => ({ t: k * 0.45, end: k * 0.45 + 0.35 })), cuts: [], audio: { speech: [[0, 28]], lufs: -14, truePeakDb: -2 } });
+  it("the word-by-word texts are the captions (not graphics); the flickering logo is not", () => {
+    expect(f2.captions).toMatchObject({ animation: "pop", wordsAtOnce: 2 });
+    expect(f2.captionChunks).toHaveLength(8);
+    expect(f2.textGraphics.filter((t) => t.start < 28 && t.box[1] > 0.6 && t.box[1] < 0.7)).toEqual([]);
+  });
+  it("in the spec the logo is one text that stays on, and the end card's lines one row", () => {
+    const s = referenceSpec(f2);
+    const texts = s.rows.filter((r) => r.kind === "text");
+    expect(texts.map((r) => [r.start, r.end])).toEqual([[0, 4.5], [29, 33.5]]);
+    expect(texts[0].what).toMatch(/^a text that stays on \(the same box, read again and again: a logo or a title\) at the top-right/);
+    expect(texts[1].what).toMatch(/^4 texts come on together/);
+    expect(s.rows.filter((r) => r.kind === "caption")).toHaveLength(8);
+  });
+});
