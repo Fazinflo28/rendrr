@@ -5,7 +5,7 @@
 import { AppError, enqueue, getText, headObject, newRedis, notFound, signGet, type FramesJob } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import {
-  PREFIX, QUEUES, STYLE_FILE_VERSION, checkAgainstReference, checkText, compareKey, compareText, filmstripKey, referenceSpec, specText,
+  PREFIX, QUEUES, STYLE_FILE_VERSION, checkAgainstReference, checkText, compareKey, compareText, filmstripKey, referenceSpec, specText, withFrames,
   type CompareReport, type FilmstripManifest, type Fidelity, type ReferenceCheck, type Snapshot, type StyleFile, type Transcript,
 } from "@rendrr/shared";
 import { planRender, type RenderPlan, type SourceInfo } from "@rendrr/shared/renderPlan";
@@ -130,10 +130,10 @@ export async function compareToReference(userId: string, i: { projectId: string;
   try {
     const { plan, sceneCuts } = await planOf(userId, p);
     check = checkAgainstReference(plan, spec, fidelity, { sceneCuts });
-    L.push(checkText(ref.name, check) + ref.note);
   } catch (e) {
     L.push(`The edit could not be read as a plan: ${(e as Error).message}. Fix that first (check_edit says more).`);
   }
+  const planAt = L.length;
   // 2. The latest preview's frames against the reference's, frame by frame.
   let report: CompareReport | null = null, images: string[] = [], renderId: string | null = null;
   if (i.frames !== false) {
@@ -151,10 +151,13 @@ export async function compareToReference(userId: string, i: { projectId: string;
       else {
         report = await readJson<CompareReport>(have.key);
         images = await Promise.all(report.sheets.slice(0, 4).map((s) => signGet(s.key!, 900)));
+        // The preview is of this version: what the plan could not see is judged on its frames.
+        if (check && r.version === p.currentVersion) check = withFrames(check, report, r.version);
         L.push("", compareText(report, { fidelity, renderVersion: r.version, editVersion: p.currentVersion, refName: ref.name }));
       }
     }
   }
+  if (check) L.splice(planAt, 0, checkText(ref.name, check) + ref.note);
   return { text: L.join("\n"), images, data: { check, report, styleFileId: ref.file.id, renderId } };
 }
 

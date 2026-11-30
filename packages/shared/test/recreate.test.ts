@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { applyOp, buildInitialTimeline, type EditContext, type Op, type Snapshot } from "../src/index";
 import { buildStyleFile, type MeasuredText, type ReferenceMeasure, type StyleFile } from "../src/styleFile";
-import { checkAgainstReference, checkText, planRows, referenceSpec, specText } from "../src/recreate";
+import { checkAgainstReference, checkText, planRows, referenceSpec, specText, withFrames, type CompareReport } from "../src/recreate";
 import { planRender, type SourceInfo } from "../src/renderPlan";
 
 const text = (o: Partial<MeasuredText>): MeasuredText => ({ start: 0, end: 1, box: [0.2, 0.7, 0.6, 0.05], height: 0.08, color: "#FFFFFF", highlight: null, stroke: null, boxColor: null, weight: 0.2, words: 2, changes: [], in: { kind: "cut", ms: 0 }, out: { kind: "cut", ms: 0 }, ...o });
@@ -246,6 +246,23 @@ describe("backtested on the Skydo ad: screens, a logo on every talking shot, the
     expect(c.rows.find((r) => r.ref?.id === "P1")).toMatchObject({ verdict: "pass", shown: "a graphic over 100%" });
     expect(c.rows.find((r) => r.ref?.id === "H1")).toMatchObject({ verdict: "missing" });
     expect(c.pass).toBe(false);
+  });
+  it("with the preview's frames (of this version): what the plan could not see is judged on them", () => {
+    const p = skyEdit([{ start: 0, end: 34 }]);
+    const pixel = checkAgainstReference(p, s3, "pixel", { sceneCuts: { v: [4, 8, 20, 24, 30] } });
+    expect(pixel.counts.fail).toBe(0);
+    // The preview: no cut at 4 s, the 20 s cut on time, and the newspaper shot (20-24) all different.
+    const per = Array.from({ length: 850 }, (_, i) => (i >= 500 && i < 600 ? 0.95 : 0.01));
+    const report = { fps: 25, refFrom: 0, perFrame: per, cuts: { pairs: [{ ref: 4, render: null, errorS: null }, { ref: 20, render: 20.04, errorS: 0.04 }], extra: [] } } as unknown as CompareReport;
+    const c = withFrames(pixel, report, 2);
+    expect(c.rows.find((r) => r.ref?.id === "C1")).toMatchObject({ verdict: "fail", why: ["the preview's frames show no cut here"] });
+    expect(c.rows.find((r) => r.ref?.id === "C3")!.verdict).toBe("pass");
+    expect(c.rows.find((r) => r.ref?.id === "P2")).toMatchObject({ verdict: "fail", why: ["95% of the pixels differ in the preview's frames here: what the reference shows is not there"] });
+    expect(c.counts).toMatchObject({ fail: 2 });
+    expect(c.pass).toBe(false);
+    expect(checkText("IMG_7692", c)).toMatch(/^Rows the plan cannot see \(a cut inside the footage, a shot under a graphic, the reference's own footage\) are judged on preview v2's frames: 2 of them differ there\.$/m);
+    // Timing fidelity: other footage differs in its pixels anyway, so only the cuts are judged on the frames.
+    expect(withFrames(checkAgainstReference(p, s3, "timing", { sceneCuts: { v: [4, 8, 20, 24, 30] } }), report, 2).counts.fail).toBe(1);
   });
   it("the same footage cut out of order: a cut inside the footage passes on time (the frames say how it cuts); added on top is extra", () => {
     // 0-4 played at 0-4, then the footage from 30 s (its end card), so nothing after 4 s is at the reference's moment.

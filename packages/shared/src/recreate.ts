@@ -179,7 +179,7 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
   if (s.old) L.push("(This style file was measured before every cut and caption chunk were kept: only the cuts with a transition are listed. analyze_reference again true measures it again with all of them.)");
   const byKind = (k: SpecKind) => s.rows.filter((r) => r.kind === k);
   const cuts = byKind("cut"), shots = [s.from, ...cuts.map((c) => c.start), s.to].map((t, k, a) => (k ? r2(t - a[k - 1]) : 0)).slice(1);
-  L.push(`STRUCTURE: ${cuts.length} cuts, ${shots.length} shots (${shots.join(", ")}s)${s.rows.some((r) => r.kind === "cut" && r.type !== "cut") ? `; transitions: ${cuts.filter((c) => c.type !== "cut").map((c) => `${c.id} ${c.type}`).join(", ")}` : ""}.`);
+  L.push(`STRUCTURE: ${cuts.length} ${cuts.length === 1 ? "cut" : "cuts"}, ${shots.length} ${shots.length === 1 ? "shot" : "shots"} (${shots.join(", ")}s)${s.rows.some((r) => r.kind === "cut" && r.type !== "cut") ? `; transitions: ${cuts.filter((c) => c.type !== "cut").map((c) => `${c.id} ${c.type}`).join(", ")}` : ""}.`);
   const timed = s.rows.filter((r) => r.kind !== "caption");
   if (timed.length) {
     L.push("TIMELINE (id | at | until | what | how to make it):");
@@ -304,6 +304,8 @@ export type ReferenceCheck = {
   habits: HabitCheck[];
   counts: Record<RowVerdict, number>;
   pass: boolean;
+  /** Rows the plan could not see (a cut inside the footage, a shot under a graphic) judged again on the preview's frames. */
+  frames?: { version: number; changed: number };
 };
 
 /** The edit (its plan) checked against the reference's spec. from..to: the part of the reference recreated, which is
@@ -482,12 +484,46 @@ function fixFor(r: SpecRow, e: SpecRow, dStart: number, dEnd: number | null): st
   return dEnd != null ? `${sgn(-dStart)} s at the start, ${sgn(-dEnd)} s at the end` : `${sgn(-dStart)} s`;
 }
 
+/** The plan's check with the preview's frames (when the preview is of this version): what the plan could not see is
+ *  judged on them. A cut inside the footage must be in the frames, on time; under pixel fidelity a shot the plan saw
+ *  only as covered (a graphic, b-roll) or as the reference's own footage must not differ in most of its pixels. */
+export function withFrames(c: ReferenceCheck, r: CompareReport, version: number): ReferenceCheck {
+  let changed = 0;
+  const pct = (a: number, b: number) => {
+    const xs = r.perFrame.slice(Math.max(0, Math.round(a * r.fps)), Math.max(1, Math.round(b * r.fps))).filter((x): x is number => x != null);
+    return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
+  };
+  const rows = c.rows.map((row) => {
+    if (row.verdict !== "pass" || !row.ref) return row;
+    const ref = row.ref, own = row.shown === "its own footage";
+    if (ref.kind === "cut" && (row.edit?.type === "footage" || own)) {
+      const pair = r.cuts.pairs.find((x) => Math.abs(x.ref - (ref.start + c.from)) < 0.03);
+      if (pair && (pair.render == null || Math.abs(pair.errorS ?? 0) > TIMING_LIMIT)) {
+        changed++;
+        return { ...row, verdict: "fail" as const, why: [pair.render == null ? "the preview's frames show no cut here" : `in the preview's frames it cuts ${Math.abs(pair.errorS!).toFixed(2)} s ${pair.errorS! > 0 ? "late" : "early"}`], note: undefined, fix: "look at the preview's frames here (get_preview_frames): what plays across this cut" };
+      }
+    }
+    if (c.fidelity === "pixel" && ref.kind !== "hit" && ref.kind !== "cut" && (ref.kind === "picture" || own)) {
+      const m = pct(ref.start, ref.end ?? ref.start + 0.1);
+      if (m != null && m > 0.5) {
+        changed++;
+        return { ...row, verdict: "fail" as const, why: [`${Math.round(m * 100)}% of the pixels differ in the preview's frames here: what the reference shows is not there`], note: undefined, fix: ref.kind === "picture" ? hint(ref) : "look at the preview's frames here (get_preview_frames)" };
+      }
+    }
+    return row;
+  });
+  const counts: Record<RowVerdict, number> = { pass: 0, fail: 0, missing: 0, extra: 0 };
+  for (const x of rows) counts[x.verdict]++;
+  return { ...c, rows, counts, pass: c.pass && !counts.fail, frames: { version, changed } };
+}
+
 /** The check as text for the AI: reanimate's verification block. */
 export function checkText(name: string, c: ReferenceCheck): string {
   const L: string[] = [];
   const word = c.fidelity === "timing" ? "timing-faithful" : c.fidelity === "pixel" ? "pixel-faithful" : "style-faithful";
   const ranged = c.from > 0;
   L.push(`CHECK AGAINST "${name}" (${word}; ${ranged ? `reference ${c.from}-${c.to}s = edit 0-${r2(c.to - c.from)}s` : `reference 0-${c.to}s`}; these rows are read from the edit's plan, not from a render).`);
+  if (c.frames) L.push(`Rows the plan cannot see (a cut inside the footage, a shot under a graphic${c.fidelity === "pixel" ? ", the reference's own footage" : ""}) are judged on preview v${c.frames.version}'s frames: ${c.frames.changed} of them differ there.`);
   L.push(`Length: reference ${c.length.ref.toFixed(2)} s, edit ${c.length.edit.toFixed(2)} s (${sgn(c.length.edit - c.length.ref)}) ${c.length.pass ? "PASS" : "FAIL"}.`);
   if (c.rows.length) {
     L.push("Rows (reference | edit | error start/end | result):");

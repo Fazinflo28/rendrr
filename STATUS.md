@@ -1790,7 +1790,11 @@ is built from it, then checked against it, row by row and frame by frame, until 
   Skydo recreation's graphic drew black there, and every row passed); a render's cut is timed on the jump nearest
   the reference's, not a bigger one close by; and a filmstrip's frame is the first at or after its time, labelled with
   its own time (its "0.00" showed a frame from 0.3 s). When measuring misses captions, the spec says what the notes
-  saw. Known limits: white captions and a white logo over a bright picture are found only in part.
+  saw. When the preview is of the current version, rows the plan cannot see (a cut inside the footage, a shot under
+  a graphic, and under pixel fidelity the reference's own footage) are judged on its frames, so the plan's result
+  and the frames agree. Known limits: white captions and a white logo over a bright picture are found only in part.
+  Found in the recreated Skydo edit itself (the recreate template, not these tools): black where its b-roll goes,
+  captions and logo drawn over the ones already in the footage, and its preview v2 silent from 16.3 s for 12.8 s.
 - Code: `packages/shared/src/recreate.ts`, `styleFile.ts`; `apps/api/src/services/recreate.ts`;
   `apps/worker/src/jobs/recreate.ts`; `apps/web/src/rendrr/media.js` (Breakdown). Tests:
   `packages/shared/test/recreate.test.ts`, `apps/api/test/recreate.test.ts`, `apps/worker/test/recreate-compare.test.ts`,
