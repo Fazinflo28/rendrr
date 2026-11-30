@@ -209,10 +209,12 @@ def classify_cut(lum, sharp, k):
         return "dip-black", int(np.count_nonzero(L < low / 2)) * 33
     sb = float(np.median(np.concatenate([sharp[max(0, k - 14):max(0, k - 8)], sharp[min(len(sharp), k + 9):min(len(sharp), k + 15)]]))) if len(side) else float(np.median(S))
     # A flash between bright shots, or one that lasts (its white frames in the shots either side, so it stands out from
-    # neither): at the frame with the least detail the picture is near white. A whip blurs the shot and keeps its light.
+    # neither): at the frame with the least detail there is next to none left (the Skydo ad's flashes keep 0.2% of the
+    # shots' detail, its whips and soft frames 10% and more) and the picture is bright (the frames are read in video
+    # range, where white is about 0.92: the Skydo flashes read 0.83).
     j = int(np.argmin(S))
-    if sb > 0 and float(S[j]) < 0.35 * sb and float(L[j]) >= 0.88:
-        return "flash", int(np.count_nonzero((L >= 0.85) & (S < 0.6 * sb))) * 33
+    if sb > 0 and float(S[j]) < 0.03 * sb and float(L[j]) >= 0.75:
+        return "flash", int(np.count_nonzero((L >= 0.72) & (S < 0.1 * sb))) * 33
     if sb > 0 and float(S.min()) < 0.35 * sb:
         return "whip", int(np.count_nonzero(S < 0.6 * sb)) * 33
     return "cut", 0

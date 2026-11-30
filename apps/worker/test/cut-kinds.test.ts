@@ -32,6 +32,10 @@ const cases = {
   "a whip": [[0.6, 100], [0.6, 100], [[28, 0.6, 30], [29, 0.58, 10], [30, 0.62, 12], [31, 0.6, 40]]],
   "a whip in a bright office": [[0.8, 90], [0.8, 90], [[29, 0.8, 8], [30, 0.79, 10]]],
   "a dip to black": [[0.6, 100], [0.6, 100], [[29, 0.03, 1], [30, 0.02, 1]]],
+  // As the Skydo ad measures (video range): its circle shot (0.5), the flash (0.83, almost no detail), its dashboard (0.77).
+  "the Skydo flash into its dashboard": [[0.5, 780], [0.77, 1500], [[30, 0.83, 1.8]]],
+  // Its laptop shot: a white screen with little detail (0.76, a tenth of the detail): no flash.
+  "a white screen with little detail": [[0.58, 800], [0.6, 700], [[29, 0.76, 100], [30, 0.76, 100]]],
   "a cut from dark to bright": [[0.3, 100], [0.86, 100], []],
   "a cut from bright to dark": [[0.8, 100], [0.05, 100], []],
 };
@@ -42,8 +46,13 @@ try { execFileSync("python3", ["-c", "import numpy"]); } catch { python = false;
 describe("what happens at a cut", { skip: !python && "needs Python with numpy" }, () => {
   it("flashes (bright shots, long ones), whips, a dip, and plain cuts between dark and bright", () => {
     const out = JSON.parse(execFileSync("python3", ["-I", "-c", SCRIPT, PY, JSON.stringify(cases)], { encoding: "utf8" })) as Record<string, [string, number]>;
+    // A white screen is bright with little detail, but keeps a tenth of it: not a flash (what else it is, lost detail
+    // alone cannot say).
+    assert.notEqual(out["a white screen with little detail"][0], "flash");
+    delete out["a white screen with little detail"];
     assert.deepEqual(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v[0]])), {
       "a white flash between mid shots": "flash", "a white flash into a bright dashboard": "flash", "a flash that lasts 13 frames": "flash",
+      "the Skydo flash into its dashboard": "flash",
       "a whip": "whip", "a whip in a bright office": "whip", "a dip to black": "dip-black", "a cut from dark to bright": "cut", "a cut from bright to dark": "cut",
     });
     assert.equal(out["a white flash into a bright dashboard"][1], 99, "three white frames, not the bright shot after it");
