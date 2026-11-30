@@ -477,36 +477,52 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
 .ask textarea { width: 100%; min-height: 56px; resize: vertical; border: 0; outline: none; background: transparent; color: var(--ink); font-size: 14px; line-height: 20px; }
 .ask .row { justify-content: flex-end; flex-wrap: wrap; }
 .sendbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-/* The @ footage picker: a dropdown over the comment box, clip names only; the preview floats over the cursor. */
+/* The @ footage picker: a wide, tall dropdown over the comment box. Folders are tiles that open in place (with a way back);
+   clips are a grid of their pictures, whole in their own shape, playing a tiny clip on hover. */
 .mp { position: fixed; z-index: 1000; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-md); background: rgba(19,21,23,.98); box-shadow: var(--shadow-pop); font-size: 13px; line-height: 18px; animation: mp-in .16s cubic-bezier(.16,1,.3,1) both; }
 @keyframes mp-in { from { opacity: 0; transform: translateY(4px); } }
-.mp-top { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px 7px; border-bottom: 1px solid var(--hair); }
+.mp-top { flex: none; display: flex; align-items: center; gap: 8px; min-height: 42px; box-sizing: border-box; padding: 6px 12px; border-bottom: 1px solid var(--hair); }
 .mp-top b { font-weight: 600; }
-.mp-top span { font-size: 11px; color: var(--faint); }
-.mp-list { overflow-y: auto; padding: 4px 0 6px; overscroll-behavior: contain; }
-.mp-head { display: flex; align-items: center; gap: 6px; padding: 8px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.mp-hint { margin-left: auto; padding-left: 8px; font-size: 11px; color: var(--faint); white-space: nowrap; }
+.mp-back { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); cursor: pointer; }
+.mp-back:hover { background: var(--raised-strong); }
+.mp-back svg, .mp-fico svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mp-crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.mp-crumb { flex: 0 1 auto; min-width: 0; max-width: 170px; padding: 2px 5px; border: 0; border-radius: 6px; background: none; color: var(--faint); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.mp-crumb:hover { color: var(--ink); background: var(--raised); }
+.mp-crumb.here { flex-shrink: 0; max-width: 260px; color: var(--ink); font-weight: 600; cursor: default; background: none; }
+.mp-sep { flex: none; color: var(--ghost); }
+.mp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 12px 14px; overscroll-behavior: contain; }
+.mp-head { display: flex; align-items: center; gap: 6px; padding: 12px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
 .mp-guess { text-transform: none; letter-spacing: 0; font-weight: 500; padding: 1px 6px; border-radius: 6px; background: var(--raised-strong); color: var(--dim); }
-.mp-note { margin: 0; padding: 4px 12px; font-size: 12px; color: var(--faint); }
-.mp-err { color: #ff8a80; }
-.mp-row { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 8px; margin: 0 4px; border-radius: var(--r-sm); cursor: pointer; }
-.mp-row.on { background: var(--raised-strong); }
-.mp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mp-count { flex: none; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mp-chev { flex: none; width: 12px; text-align: center; color: var(--faint); transition: transform .15s var(--ease); }
-.mp-chev.open { transform: rotate(90deg); }
-.mp-ico { flex: none; color: var(--dim); font-size: 11px; }
-.mp-film { color: var(--accent); font-size: 9px; }
-.mp-clip.notready .mp-name { color: var(--faint); }
-.mp-star { flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--faint); cursor: pointer; opacity: 0; }
-.mp-row:hover .mp-star, .mp-row.on .mp-star, .mp-star.set { opacity: 1; }
+.mp-note { margin: 0; padding: 6px 0; font-size: 12px; color: var(--faint); }
+.mp-err { padding: 8px 12px; color: #ff8a80; }
+.mp-grid { display: grid; grid-template-columns: repeat(var(--mp-cols, 4), minmax(0, 1fr)); gap: 10px 8px; }
+.mp-grid + .mp-note { padding-top: 10px; }
+.mp-tile { position: relative; min-width: 0; border-radius: var(--r-sm); cursor: pointer; }
+.mp-folder { display: flex; align-items: center; gap: 8px; min-height: 46px; box-sizing: border-box; padding: 6px 6px 6px 10px; background: var(--raised); transition: background-color .15s var(--ease); }
+.mp-folder:hover, .mp-folder.on { background: var(--raised-strong); }
+.mp-fico { flex: none; display: grid; color: var(--dim); }
+.mp-ftext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mp-fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.mp-fcount { font-size: 11px; line-height: 14px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-star { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); cursor: pointer; opacity: 0; }
+.mp-folder:hover .mp-star, .mp-folder.on .mp-star, .mp-star.set { opacity: 1; }
 .mp-star.set, .mp-star:hover { color: var(--accent); }
-.mp-hover { position: fixed; z-index: 1001; pointer-events: none; border-radius: 10px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 14px 34px rgba(0,0,0,.55); }
-.mp-hover img, .mp-hover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.mp-hover video { opacity: 0; transition: opacity .15s linear; }
-.mp-hover video.on { opacity: 1; }
+.mp-head .mp-star { opacity: 1; width: 20px; height: 20px; }
+.mp-clip { display: flex; flex-direction: column; gap: 5px; }
+.mp-thumb { position: relative; aspect-ratio: 1 / 1; border-radius: var(--r-sm); overflow: hidden; background: #0a0b0c; box-shadow: 0 0 0 1px var(--hair); transition: box-shadow .15s var(--ease); }
+.mp-clip:hover .mp-thumb, .mp-clip.on .mp-thumb { box-shadow: 0 0 0 2px var(--accent-ring); }
+.mp-thumb img, .mp-thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.mp-thumb video { opacity: 0; transition: opacity .15s linear; }
+.mp-thumb video.on { opacity: 1; }
+.mp-clip.notready img { opacity: .45; }
+.mp-none { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; color: var(--ghost); }
+.mp-cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; font-size: 12px; line-height: 16px; color: var(--dim); }
+.mp-cpath { margin-top: -4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; font-size: 11px; line-height: 14px; color: var(--faint); }
+.mp-clip:hover .mp-cname, .mp-clip.on .mp-cname { color: var(--ink); }
 .mp-tag { position: absolute; left: 6px; top: 6px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; line-height: 14px; }
-.mp-tag:empty { display: none; }
-.mp-len { position: absolute; right: 6px; bottom: 6px; padding: 1px 5px; border-radius: 5px; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; line-height: 14px; font-weight: 600; }
+.mp-len { position: absolute; right: 6px; bottom: 6px; padding: 1px 5px; border-radius: 5px; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; line-height: 14px; font-weight: 600; z-index: 2; }
 .mp-spin { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.25); border-top-color: #fff; animation: mpspin .8s linear infinite; z-index: 1; }
 @keyframes mpspin { to { transform: rotate(360deg); } }
 .clipchip { display: inline-block; max-width: 100%; padding: 0 6px; margin: 0 1px; border-radius: 6px; background: var(--accent-tint); color: var(--ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
@@ -1873,9 +1889,12 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     MP.picks[key] = picks;
     return out;
   }
-  const MP = { picks: {}, dismissedKey: null, key: null, projectId: null, start: -1, query: "", data: null, dataFor: null, open: new Set(), clips: {}, found: null, foundQ: "", active: 0, hot: null, dismissed: -1, kbd: false, el: null, hoverEl: null, tries: {}, timer: 0, searchT: 0 };
+  const MP = { picks: {}, dismissedKey: null, key: null, projectId: null, start: -1, query: "", data: null, dataFor: null, stack: [], stackFor: null, clips: {}, found: null, foundQ: "", active: 0, items: [], hotId: null, view: "", dismissed: -1, kbd: false, el: null, room: null, tries: {}, searchT: 0 };
   const mpTa = () => (MP.key ? document.querySelector('#root [data-key="' + MP.key + '"]') : null);
   const mpLen = (c) => (c.still ? "Picture" : (c.seconds >= 60 ? Math.floor(c.seconds / 60) + "m " + String(Math.round(c.seconds % 60)).padStart(2, "0") + "s" : Math.round(c.seconds) + "s"));
+  // Wide and tall, so many clips show at once: up to 780 x 600 px, 4 clips a row (3 on a narrow card, 2 on a phone).
+  const MP_W = 780, MP_H = 600, MP_MIN = 380;
+  const mpCols = (w) => (w >= 600 ? 4 : w >= 400 ? 3 : 2);
   /** Hooks a comment box (its data-key) up to the picker; called each time the app draws the box. */
   function attachMention(ta, projectId) {
     const key = ta.dataset.key;
@@ -1888,22 +1907,27 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       if (was !== at.query) { MP.query = at.query; MP.active = 0; searchClips(); }
       openMention();
     };
-    ta.addEventListener("input", look); ta.addEventListener("click", look); ta.addEventListener("keyup", (e) => { if (!/^(ArrowUp|ArrowDown|Enter|Tab|Escape)$/.test(e.key)) look(); });
+    ta.addEventListener("input", look); ta.addEventListener("click", look); ta.addEventListener("keyup", (e) => { if (!/^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Enter|Tab|Escape)$/.test(e.key) || (/^Arrow(Left|Right)$/.test(e.key) && !MP.kbd)) look(); });
     ta.addEventListener("blur", () => setTimeout(() => { const t = mpTa(); if (MP.el && MP.key === key && document.activeElement !== t && !(MP.el.contains(document.activeElement))) closeMention(); }, 150));
     if (MP.key === key && MP.el) requestAnimationFrame(placeMention); // the app redrew the box: the dropdown follows it
   }
   function closeMention() {
-    clearTimeout(MP.timer); clearTimeout(MP.searchT);
+    clearTimeout(MP.searchT);
     if (MP.el) { MP.el.remove(); MP.el = null; }
-    hideClipHover();
+    if (MP.room) { MP.room.remove(); MP.room = null; }
+    MP.hotId = null; MP.kbd = false; MP.view = "";
     MP.key = null; MP.start = -1; MP.query = ""; MP.found = null; MP.foundQ = "";
   }
   async function openMention() {
-    if (!MP.el) {
-      MP.el = h("div", { class: "mp", role: "listbox", "aria-label": "Pick footage", id: "footage-picker", onMousedown: (e) => e.preventDefault(), onClick: (e) => e.stopPropagation() });
+    const fresh = !MP.el;
+    if (fresh) {
+      MP.el = h("div", { class: "mp", role: "listbox", "aria-label": "Pick footage", id: "footage-picker", onMousedown: (e) => { if (e.target.tagName !== "INPUT") e.preventDefault(); }, onClick: (e) => e.stopPropagation() });
       document.body.append(MP.el);
+      // The same edit's picker opens where it was left (the folder last opened), another edit's at the top.
+      if (MP.stackFor !== MP.projectId) { MP.stack = []; MP.stackFor = MP.projectId; }
     }
     drawMention();
+    if (fresh) makeRoom();
     if (MP.dataFor !== MP.projectId) {
       const pid = MP.projectId;
       MP.data = null; MP.dataFor = pid; MP.err = "";
@@ -1911,10 +1935,24 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
         const d = await callTool("app_footage_folders", { projectId: pid });
         if (MP.dataFor !== pid) return;
         MP.data = d;
-        if (d && d.client && d.client.libraryFolderId) { MP.open.add("client:" + d.client.libraryFolderId); loadClips(d.client.libraryFolderId); }
+        if (d && d.client && d.client.libraryFolderId) loadClips(d.client.libraryFolderId);
+        // A folder left open that is gone now: back to the top.
+        if (MP.stack.some((s) => s.id !== "loose" && !d.folders.some((f) => f.id === s.id))) MP.stack = [];
       } catch (e) { MP.err = e.message || "Could not load your folders."; MP.dataFor = null; }
       drawMention();
     }
+    const cur = MP.stack[MP.stack.length - 1];
+    if (fresh && cur) loadClips(cur.id);
+  }
+  // Inline, a card too short for the dropdown above or below the box grows a little at the bottom while it is open.
+  function makeRoom() {
+    const ta = mpTa();
+    if (!ta || !MP.el || isFullscreen()) return;
+    const r = ta.getBoundingClientRect(), vh = window.innerHeight;
+    const below = vh - r.bottom - 10, above = r.top - 10;
+    if (Math.max(below, above) >= MP_MIN) return;
+    MP.room = h("div", { class: "mp-room", "aria-hidden": "true", style: "height:" + Math.ceil(MP_MIN + 20 - below) + "px" });
+    document.body.append(MP.room);
   }
   function searchClips() {
     clearTimeout(MP.searchT);
@@ -1929,20 +1967,26 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     if (!again) MP.clips[id] = "loading";
     try { MP.clips[id] = await callTool("app_footage_clips", id === "loose" ? { loose: true } : { folderId: id }); }
     catch (e) { if (!again) MP.clips[id] = { error: e.message || "Could not load the clips." }; }
-    if (MP.hot) { const got = MP.clips[id] && MP.clips[id].clips && MP.clips[id].clips.find((x) => x.id === MP.hot.c.id); if (got) { MP.hot.c = got; showClipHover(); } }
     drawMention();
-    // Hover previews still being made come in by themselves (asked again a few seconds later, three times at most).
+    // Hover clips still being made come in by themselves (asked again a few seconds later, three times at most).
     const d = MP.clips[id];
     if (d && d.clips && d.clips.some((x) => x.soon) && (MP.tries[id] || 0) < 3) { MP.tries[id] = (MP.tries[id] || 0) + 1; setTimeout(() => { if (MP.el) loadClips(id, true); }, 4000); }
   }
   async function setClientFootage(folderId) {
-    try { const d = await callTool("app_set_client_footage", { projectId: MP.projectId, libraryFolderId: folderId }); MP.data = d; if (folderId) { MP.open.add("client:" + folderId); loadClips(folderId); } drawMention(); }
+    try { const d = await callTool("app_set_client_footage", { projectId: MP.projectId, libraryFolderId: folderId }); MP.data = d; if (folderId) loadClips(folderId); drawMention(); }
     catch (e) { toast(e.message); }
   }
-  function toggleFolder(rowKey, id) {
-    if (MP.open.has(rowKey)) MP.open.delete(rowKey); else { MP.open.add(rowKey); loadClips(id); }
+  // Opening a folder shows what is in it, in the same dropdown; the bar on top leads back up, folder by folder.
+  function openFolder(f) {
+    const byId = new Map(((MP.data && MP.data.folders) || []).map((x) => [x.id, x]));
+    const chain = [];
+    if (f.id === "loose") chain.push({ id: "loose", name: f.name });
+    else for (let x = f, n = 0; x && n < 30; x = x.parentId ? byId.get(x.parentId) : null, n++) chain.unshift({ id: x.id, name: x.name });
+    MP.stack = chain; MP.active = 0; MP.hotId = null;
+    loadClips(f.id);
     drawMention();
   }
+  function goBack(depth) { MP.stack = MP.stack.slice(0, Math.max(0, depth)); MP.active = 0; MP.hotId = null; drawMention(); }
   function pickClip(c) {
     const ta = mpTa();
     if (!ta) { closeMention(); return; }
@@ -1958,85 +2002,148 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     try { ta.focus({ preventScroll: true }); ta.setSelectionRange(pos, pos); } catch {}
     ta.dispatchEvent(new Event("input", { bubbles: true })); // the box's own handler keeps the words (and the Send button)
   }
-  // The rows shown, in order (for the keys).
-  function mentionRows() {
-    const rows = [], d = MP.data, q = MP.query.trim();
-    const kids = new Map();
-    for (const f of (d && d.folders) || []) { const k = f.parentId || ""; kids.set(k, [...(kids.get(k) || []), f]); }
-    const clipRows = (got, depth, prefix) => {
-      if (!got || got === "loading") rows.push({ kind: "note", depth, text: "Loading…" });
-      else if (got.error) rows.push({ kind: "note", depth, text: got.error });
-      else { for (const c of got.clips) rows.push({ kind: "clip", c, depth, rowKey: prefix + ":" + c.id }); if (got.more) rows.push({ kind: "note", depth, text: got.more + " more: type @ and a name to find one." }); return got.clips.length; }
-      return -1;
-    };
-    const folder = (f, depth, prefix) => {
-      const rowKey = prefix + ":" + f.id;
-      rows.push({ kind: "folder", f, depth, rowKey });
-      if (!MP.open.has(rowKey)) return;
-      for (const s of kids.get(f.id) || []) folder(s, depth + 1, prefix);
-      const n = clipRows(MP.clips[f.id], depth + 1, rowKey);
-      if (n === 0 && !(kids.get(f.id) || []).length) rows.push({ kind: "note", depth: depth + 1, text: "No clips in this folder." });
-    };
-    const client = (d && d.client && d.client.name) || "this client";
-    if (q.length >= 2 && MP.found && MP.foundQ === q) {
-      rows.push({ kind: "head", text: 'Clips named "' + q + '"' });
-      for (const c of MP.found.clips) rows.push({ kind: "clip", c, depth: 0, rowKey: "q:" + c.id, path: true });
-      if (!MP.found.clips.length) rows.push({ kind: "note", depth: 0, text: "No clip has that name. Keep typing, or delete the words to see your folders." });
-    } else if (d) {
-      rows.push({ kind: "head", text: client + "'s folder", client: true });
-      const cf = d.client.libraryFolderId && d.folders.find((f) => f.id === d.client.libraryFolderId);
-      if (cf) folder(cf, 0, "client"); else rows.push({ kind: "note", depth: 0, text: "No folder set for " + client + " yet. Tap ☆ on a folder below to show it here every time." });
-      rows.push({ kind: "head", text: "All folders" });
-      for (const f of kids.get("") || []) folder(f, 0, "all");
-      if (d.loose) { rows.push({ kind: "folder", f: { id: "loose", name: "Not in a folder", count: d.loose, folders: 0 }, depth: 0, rowKey: "all:loose", loose: true }); if (MP.open.has("all:loose")) clipRows(MP.clips.loose, 1, "all:loose"); }
-      if (!d.folders.length && !d.loose) rows.push({ kind: "note", depth: 0, text: "Your library has no videos yet. Add b-roll in Rendrr's Library first." });
-    }
-    return rows;
-  }
+  const mpCount = (f) => (f.count === 1 ? "1 clip" : f.count + " clips") + (f.folders ? " · " + f.folders + (f.folders === 1 ? " folder" : " folders") : "");
   function drawMention() {
     if (!MP.el) return;
-    const rows = mentionRows(), d = MP.data;
-    const pick = rows.map((r, i) => (r.kind === "folder" || r.kind === "clip" ? i : -1)).filter((i) => i >= 0);
-    MP.pick = pick; MP.rows = rows;
-    const act = pick.length ? pick[Math.min(MP.active, pick.length - 1)] : -1;
-    const old = MP.el.querySelector(".mp-list"), top = old ? old.scrollTop : 0;
+    const d = MP.data, q = MP.query.trim();
+    const kids = new Map();
+    for (const f of (d && d.folders) || []) { const k = f.parentId || ""; kids.set(k, [...(kids.get(k) || []), f]); }
     const client = (d && d.client && d.client.name) || "this client";
-    const list = h("div", { class: "mp-list" }, rows.map((r, i) => {
-      const pad = "padding-left:" + (8 + r.depth * 16) + "px";
-      if (r.kind === "head") return h("div", { class: "mp-head" }, r.text, r.client && d && d.client.libraryFolderId && d.client.why !== "set" ? h("span", { class: "mp-guess" }, d.client.why === "name" ? "same name" : "your footage's folder") : null);
-      if (r.kind === "note") return h("p", { class: "mp-note", style: "padding-left:" + (12 + r.depth * 16) + "px" }, r.text);
-      const on = i === act;
-      if (r.kind === "folder") {
-        const f = r.f, isO = MP.open.has(r.rowKey), set = d && d.client.libraryFolderId === f.id && d.client.why === "set";
-        return h("div", { class: "mp-row" + (on ? " on" : ""), role: "option", "aria-selected": on ? "true" : "false", "aria-expanded": isO ? "true" : "false", style: pad, "data-row": r.rowKey,
-            onMouseenter: () => { MP.kbd = false; MP.active = pick.indexOf(i); markActive(); }, onClick: () => toggleFolder(r.rowKey, f.id) },
-          h("span", { class: "mp-chev" + (isO ? " open" : "") }, "›"), h("span", { class: "mp-ico" }, "▤"), h("span", { class: "mp-name" }, f.name),
-          h("span", { class: "mp-count" }, f.count + (f.folders ? " · " + f.folders + (f.folders === 1 ? " folder" : " folders") : "")),
-          r.loose ? null : h("button", { class: "mp-star" + (set ? " set" : ""), title: set ? "Shown first for " + client + ". Click to stop." : "Show this folder first for " + client, "aria-label": "Show first for " + client,
-            onClick: (e) => { e.stopPropagation(); setClientFootage(set ? null : f.id); } }, set ? "★" : "☆"));
+    const items = [];
+    const star = (f, set) => h("button", { class: "mp-star" + (set ? " set" : ""), title: set ? "Shown first for " + client + ". Click to stop." : "Show this folder first for " + client, "aria-label": set ? "Stop showing first for " + client : "Show first for " + client,
+      onClick: (e) => { e.stopPropagation(); setClientFootage(set ? null : f.id); } }, set ? "★" : "☆");
+    const folderTile = (f, loose) => {
+      const i = items.push({ kind: "folder", f }) - 1;
+      const set = !loose && d && d.client.libraryFolderId === f.id && d.client.why === "set";
+      return h("div", { class: "mp-tile mp-folder", role: "option", "aria-selected": "false", "data-i": i, title: f.path || f.name,
+          onMouseenter: () => { MP.kbd = false; setActive(i); }, onClick: () => openFolder(f) },
+        h("span", { class: "mp-fico", "aria-hidden": "true" }, icon("folder")),
+        h("span", { class: "mp-ftext" }, h("span", { class: "mp-fname" }, f.name), h("span", { class: "mp-fcount" }, mpCount(f))),
+        loose ? null : star(f, set));
+    };
+    const clipTile = (c, path) => {
+      const i = items.push({ kind: "clip", c }) - 1;
+      return h("div", { class: "mp-tile mp-clip" + (c.ready ? "" : " notready"), role: "option", "aria-selected": "false", "data-i": i, "data-id": c.id, title: c.name + (path && c.path ? " · " + c.path : ""),
+          onMouseenter: (e) => { MP.kbd = false; setActive(i); playTile(e.currentTarget, c); },
+          onMouseleave: () => { if (MP.hotId === c.id) stopTile(); }, onClick: () => pickClip(c) },
+        h("div", { class: "mp-thumb" },
+          c.thumb ? h("img", { src: c.thumb, alt: "", loading: "lazy", decoding: "async", draggable: "false" }) : h("span", { class: "mp-none" }, c.soon ? "" : "No picture"),
+          c.ready ? null : h("span", { class: "mp-tag" }, "Not ready"),
+          h("span", { class: "mp-len" }, mpLen(c))),
+        h("div", { class: "mp-cname" }, clipLabel(c.name)),
+        path && c.path ? h("div", { class: "mp-cpath" }, c.path) : null);
+    };
+    const grid = (tiles) => h("div", { class: "mp-grid" }, tiles);
+    const head = (text, ...more) => h("div", { class: "mp-head" }, text, ...more);
+    const note = (text) => h("p", { class: "mp-note" }, text);
+    const clipsOf = (got, empty) => {
+      if (!got || got === "loading") return [note("Loading the clips…")];
+      if (got.error) return [note(got.error)];
+      if (!got.clips.length) return empty ? [note(empty)] : [];
+      return [grid(got.clips.map((c) => clipTile(c))), got.more ? note(got.more + " more: type @ and a name to find one.") : null];
+    };
+    const body = [];
+    let top, view;
+    const searching = q.length >= 2 && MP.found && MP.foundQ === q, cur = MP.stack[MP.stack.length - 1];
+    if (searching) {
+      view = "q:" + q;
+      top = [h("b", {}, "Footage"), h("span", { class: "mp-hint" }, 'Clips named "' + q + '"')];
+      if (MP.found.clips.length) body.push(grid(MP.found.clips.map((c) => clipTile(c, true))));
+      else body.push(note("No clip has that name. Keep typing, or delete the words to see your folders."));
+    } else if (cur && d) {
+      view = "f:" + cur.id;
+      const crumbs = [h("button", { class: "mp-crumb", onClick: () => goBack(0) }, "Footage")];
+      MP.stack.forEach((s, k) => { crumbs.push(h("span", { class: "mp-sep", "aria-hidden": "true" }, "›")); crumbs.push(k === MP.stack.length - 1 ? h("span", { class: "mp-crumb here", title: s.name }, s.name) : h("button", { class: "mp-crumb", title: s.name, onClick: () => goBack(k + 1) }, s.name)); });
+      top = [h("button", { class: "mp-back", title: "Back", "aria-label": "Back", onClick: () => goBack(MP.stack.length - 1) }, icon("back")), h("div", { class: "mp-crumbs" }, crumbs), h("span", { class: "mp-hint" }, "Hover to play, click to add")];
+      const subs = cur.id === "loose" ? [] : kids.get(cur.id) || [];
+      if (subs.length) body.push(head("Folders"), grid(subs.map((f) => folderTile(f))), head("Clips"));
+      body.push(...clipsOf(MP.clips[cur.id], subs.length ? "No clips here, only the folders above." : "No clips in this folder."));
+    } else {
+      view = "home";
+      top = [h("b", {}, "Footage"), h("span", { class: "mp-hint" }, "Hover a clip to play it, click to add it")];
+      if (d) {
+        const cf = d.client.libraryFolderId && d.folders.find((f) => f.id === d.client.libraryFolderId);
+        const set = !!cf && d.client.why === "set";
+        body.push(head(cf ? cf.name : client + "'s folder", cf && !set ? h("span", { class: "mp-guess" }, d.client.why === "name" ? "same name" : "your footage's folder") : null, cf ? star(cf, set) : null));
+        if (cf) {
+          const subs = kids.get(cf.id) || [];
+          if (subs.length) body.push(grid(subs.map((f) => folderTile(f))));
+          if (subs.length && MP.clips[cf.id] && MP.clips[cf.id].clips && MP.clips[cf.id].clips.length) body.push(h("div", { style: "height:10px" }));
+          body.push(...clipsOf(MP.clips[cf.id], subs.length ? null : "No clips in this folder yet."));
+        } else body.push(note("No folder set for " + client + " yet. Tap ☆ on a folder below to show it here every time."));
+        const tops = kids.get("") || [];
+        body.push(head("All folders"));
+        if (tops.length || d.loose) body.push(grid([...tops.map((f) => folderTile(f)), d.loose ? folderTile({ id: "loose", name: "Not in a folder", count: d.loose, folders: 0 }, true) : null]));
+        else body.push(note("Your library has no videos yet. Add b-roll in Rendrr's Library first."));
       }
-      const c = r.c;
-      return h("div", { class: "mp-row mp-clip" + (on ? " on" : "") + (c.ready ? "" : " notready"), role: "option", "aria-selected": on ? "true" : "false", style: pad, "data-row": r.rowKey,
-          onMouseenter: (e) => { MP.kbd = false; MP.active = pick.indexOf(i); markActive(); MP.hot = { c, x: e.clientX, y: e.clientY }; showClipHover(); },
-          onMousemove: (e) => { if (MP.kbd) return; MP.hot = { c, x: e.clientX, y: e.clientY }; showClipHover(); },
-          onMouseleave: () => { if (MP.hot && MP.hot.c.id === c.id) hideClipHover(); }, onClick: () => pickClip(c) },
-        h("span", { class: "mp-ico mp-film" }, "▶"), h("span", { class: "mp-name" }, c.name), h("span", { class: "mp-count" }, mpLen(c) + (r.path && c.path ? " · " + c.path : "") + (c.ready ? "" : " · not ready")));
-    }));
-    MP.el.replaceChildren(
-      h("div", { class: "mp-top" }, h("b", {}, "Footage"), h("span", {}, "Hover a clip to preview it, click to add it")),
+    }
+    const old = MP.el.querySelector(".mp-list"), keep = old && MP.view === view ? old.scrollTop : 0;
+    MP.view = view; MP.items = items;
+    if (MP.active >= items.length) MP.active = Math.max(0, items.length - 1);
+    const list = h("div", { class: "mp-list" }, body);
+    MP.el.querySelectorAll("video").forEach((v) => { try { v.pause(); } catch {} });
+    MP.el.replaceChildren(...[
+      h("div", { class: "mp-top" }, top),
       MP.err ? h("p", { class: "mp-note mp-err" }, MP.err) : null,
-      !d && !MP.err && !MP.found ? h("p", { class: "mp-note" }, "Loading your folders…") : null,
-      list);
-    list.scrollTop = top;
+      !d && !MP.err && !searching ? h("p", { class: "mp-note", style: "padding:10px 12px" }, "Loading your folders…") : null,
+      list].filter(Boolean));
+    list.scrollTop = keep;
     placeMention();
+    const hot = MP.hotId;
+    MP.hotId = null;
+    markActive();
+    // A clip playing under the cursor keeps playing when the dropdown is drawn again (a preview that just came in).
+    if (hot && MP.hotId !== hot) { const it = items.find((x) => x.kind === "clip" && x.c.id === hot), el = MP.el.querySelector('.mp-clip[data-id="' + CSS.escape(hot) + '"]'); if (it && el) playTile(el, it.c); }
   }
+  function setActive(i) { MP.active = i; markActive(); }
   function markActive() {
     if (!MP.el) return;
-    const act = MP.pick && MP.pick.length ? MP.pick[Math.min(MP.active, MP.pick.length - 1)] : -1;
-    MP.el.querySelectorAll(".mp-row").forEach((el) => el.classList.remove("on"));
-    const r = MP.rows && MP.rows[act];
-    const el = r && MP.el.querySelector('[data-row="' + CSS.escape(r.rowKey) + '"]');
-    if (el) { el.classList.add("on"); if (MP.kbd) { if (el.scrollIntoView) el.scrollIntoView({ block: "nearest" }); if (r.kind === "clip") { const b = el.getBoundingClientRect(); MP.hot = { c: r.c, x: b.left + Math.min(120, b.width / 2), y: b.top }; showClipHover(); } else hideClipHover(); } }
+    MP.el.querySelectorAll(".mp-tile.on").forEach((el) => { el.classList.remove("on"); el.setAttribute("aria-selected", "false"); });
+    const el = MP.el.querySelector('.mp-tile[data-i="' + MP.active + '"]');
+    if (!el) return;
+    el.classList.add("on"); el.setAttribute("aria-selected", "true");
+    if (MP.kbd) {
+      if (el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+      const it = MP.items[MP.active];
+      if (it && it.kind === "clip") { if (MP.hotId !== it.c.id) playTile(el, it.c); } else stopTile();
+    }
+  }
+  // The tile's tiny clip, played in place over its picture (muted, looping); taken away again when the cursor leaves.
+  function playTile(el, c) {
+    stopTile();
+    if (!el || !c) return;
+    MP.hotId = c.id;
+    el.classList.add("hot");
+    const box = el.querySelector(".mp-thumb");
+    if (!box || !(c.preview || c.soon)) return;
+    const spin = h("span", { class: "mp-spin", role: "status", "aria-label": "Loading the preview" });
+    if (c.preview) {
+      const vid = h("video", { src: c.preview, muted: true, autoplay: true, loop: true, playsinline: true, preload: "auto" });
+      vid.muted = true;
+      vid.addEventListener("playing", () => { vid.classList.add("on"); spin.remove(); }, { once: true });
+      box.append(vid);
+      if (vid.play) { const p = vid.play(); if (p && p.catch) p.catch(() => {}); }
+    }
+    box.append(spin);
+  }
+  function stopTile() {
+    if (MP.el) MP.el.querySelectorAll(".mp-clip.hot").forEach((el) => { el.classList.remove("hot"); el.querySelectorAll("video, .mp-spin").forEach((x) => { if (x.pause) try { x.pause(); } catch {} x.remove(); }); });
+    MP.hotId = null;
+  }
+  // The tile above or under the active one (nearest across), for the up and down keys.
+  function tileAbove(down) {
+    const els = [...MP.el.querySelectorAll(".mp-tile")], cur = els.find((x) => Number(x.dataset.i) === MP.active);
+    if (!cur) return 0;
+    const a = cur.getBoundingClientRect(), ax = a.left + a.width / 2;
+    let best = null, score = Infinity;
+    for (const el of els) {
+      if (el === cur) continue;
+      const b = el.getBoundingClientRect(), dy = down ? b.top - a.bottom : a.top - b.bottom;
+      if (dy < -2 || (down ? Number(el.dataset.i) < MP.active : Number(el.dataset.i) > MP.active)) continue;
+      const s = Math.max(0, dy) * 4 + Math.abs(b.left + b.width / 2 - ax);
+      if (s < score) { score = s; best = el; }
+    }
+    return best ? Number(best.dataset.i) : MP.active;
   }
   // Over the box when there is more room above it (the pinned box on the video, the box under the list), else under it.
   function placeMention() {
@@ -2044,69 +2151,28 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     if (!MP.el || !ta) { if (MP.el && !ta) closeMention(); return; }
     const r = ta.getBoundingClientRect(), vv = window.visualViewport, vw = window.innerWidth, vh = window.innerHeight;
     const viewTop = vv ? vv.offsetTop : 0, viewBottom = vv ? vv.offsetTop + vv.height : vh; // a phone's keyboard covers the bottom
-    const w = Math.min(320, vw - 16), left = Math.max(8, Math.min(r.left, vw - w - 8));
-    const below = viewBottom - r.bottom - 10, above = r.top - viewTop - 10, up = below < 300 && above > below;
-    Object.assign(MP.el.style, { left: left + "px", width: w + "px", maxHeight: Math.max(140, Math.min(360, up ? above : below)) + "px", top: up ? "" : r.bottom + 6 + "px", bottom: up ? vh - r.top + 6 + "px" : "" });
+    const w = Math.min(MP_W, vw - 16), left = Math.max(8, Math.min(r.left, vw - w - 8));
+    const below = viewBottom - r.bottom - 10, above = r.top - viewTop - 10, up = below < MP_MIN && above > below;
+    Object.assign(MP.el.style, { left: left + "px", width: w + "px", maxHeight: Math.max(160, Math.min(MP_H, up ? above : below)) + "px", top: up ? "" : r.bottom + 6 + "px", bottom: up ? vh - r.top + 6 + "px" : "" });
+    MP.el.style.setProperty("--mp-cols", String(mpCols(w)));
   }
-  // The preview over the cursor: the whole clip in its own shape, its picture at once, then the tiny clip playing.
-  function clipRatio(c) {
-    let r = c.w && c.h ? c.w / c.h : c.orientation === "Portrait" ? 9 / 16 : c.orientation === "Square" ? 1 : 16 / 9;
-    if (c.orientation === "Portrait" && r > 1) r = 1 / r;
-    if (c.orientation === "Landscape" && r < 1) r = 1 / r;
-    return Math.min(3, Math.max(0.3, r));
-  }
-  function showClipHover() {
-    const hot = MP.hot;
-    if (!hot) return;
-    let el = MP.hoverEl;
-    if (!el || el.dataset.id !== hot.c.id || el.dataset.p !== String(!!hot.c.preview)) {
-      if (el) el.remove();
-      const c = hot.c;
-      el = h("div", { class: "mp-hover", "aria-hidden": "true", "data-id": c.id, "data-p": String(!!c.preview) });
-      el._r = clipRatio(c);
-      const fix = (nw, nh) => { if (nw > 0 && nh > 0) { el._r = Math.min(3, Math.max(0.3, nw / nh)); sizeHover(); } };
-      if (c.thumb) { const img = h("img", { src: c.thumb, alt: "" }); img.addEventListener("load", () => fix(img.naturalWidth, img.naturalHeight)); el.append(img); }
-      if (c.preview) {
-        const vid = h("video", { src: c.preview, muted: true, autoplay: true, loop: true, playsinline: true, preload: "auto" });
-        vid.muted = true;
-        vid.addEventListener("playing", () => vid.classList.add("on"));
-        vid.addEventListener("loadedmetadata", () => fix(vid.videoWidth, vid.videoHeight));
-        el.append(vid);
-        vid.play && vid.play().catch(() => {});
-      } else el.append(h("span", { class: "mp-tag" }, c.soon || c.thumb ? "" : "No preview"));
-      // A small ring turning in the middle while the clip loads (no words).
-      if (c.preview || c.soon) { const spin = h("span", { class: "mp-spin", role: "status", "aria-label": "Loading the preview" }); el.append(spin); const vid = el.querySelector("video"); if (vid) vid.addEventListener("playing", () => spin.remove(), { once: true }); }
-      el.append(h("span", { class: "mp-len" }, mpLen(c)));
-      document.body.append(el);
-      MP.hoverEl = el;
-    }
-    sizeHover();
-  }
-  function sizeHover() {
-    const el = MP.hoverEl, hot = MP.hot;
-    if (!el || !hot) return;
-    const L = 200, r = el._r, w = r >= 1 ? L : Math.round(L * r), hh = r >= 1 ? Math.round(L / r) : L;
-    const vw = window.innerWidth, vh = window.innerHeight;
-    // Whole and inside the window: shrunk to fit a small card, above the cursor, else under it.
-    const k = Math.min(1, (vw - 16) / w, (vh - 16) / hh), W = Math.round(w * k), H = Math.round(hh * k);
-    const left = Math.max(8, Math.min(hot.x - W / 2, vw - W - 8));
-    const top = Math.max(8, Math.min(hot.y - H - 16 >= 8 ? hot.y - H - 16 : hot.y + 20, vh - H - 8));
-    Object.assign(el.style, { left: left + "px", top: top + "px", width: W + "px", height: H + "px" });
-  }
-  function hideClipHover() { if (MP.hoverEl) { MP.hoverEl.remove(); MP.hoverEl = null; } MP.hot = null; }
-  // The keys, while the dropdown is open: caught before the box's own Enter and Escape.
+  // The keys, while the dropdown is open: caught before the box's own Enter and Escape. Up and down move between rows
+  // of tiles; left and right move tile by tile once the keys are in use; Enter adds a clip or opens a folder; Escape
+  // goes back up a folder, and closes the dropdown at the top.
   document.addEventListener("keydown", (e) => {
     if (!MP.el || e.target !== mpTa()) return;
     const stop = () => { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); };
-    if (e.key === "Escape") { stop(); MP.dismissed = MP.start; MP.dismissedKey = MP.key; closeMention(); return; }
-    const pick = MP.pick || [];
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { if (!pick.length) return; stop(); MP.kbd = true; const n = pick.length, cur = Math.min(MP.active, n - 1); MP.active = e.key === "ArrowDown" ? (cur + 1) % n : (cur - 1 + n) % n; markActive(); return; }
-    const r = MP.rows && MP.rows[pick[Math.min(MP.active, pick.length - 1)]];
-    if (!r) return;
-    if (e.key === "Enter" || e.key === "Tab") { stop(); if (r.kind === "clip") pickClip(r.c); else toggleFolder(r.rowKey, r.f.id); return; }
-    if (r.kind === "folder" && (e.key === "ArrowRight" || e.key === "ArrowLeft") && (e.key === "ArrowRight") !== MP.open.has(r.rowKey)) { stop(); toggleFolder(r.rowKey, r.f.id); }
+    const searching = MP.found && MP.foundQ === MP.query.trim() && MP.query.trim().length >= 2;
+    if (e.key === "Escape") { stop(); if (MP.stack.length && !searching) { goBack(MP.stack.length - 1); return; } MP.dismissed = MP.start; MP.dismissedKey = MP.key; closeMention(); return; }
+    const items = MP.items || [];
+    if (!items.length) return;
+    const go = (i) => { MP.kbd = true; setActive(i); };
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { stop(); go(MP.kbd ? tileAbove(e.key === "ArrowDown") : Math.min(MP.active, items.length - 1)); return; }
+    if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && MP.kbd) { stop(); const n = items.length; go((MP.active + (e.key === "ArrowRight" ? 1 : -1) + n) % n); return; }
+    const it = items[Math.min(MP.active, items.length - 1)];
+    if (it && (e.key === "Enter" || e.key === "Tab")) { stop(); if (it.kind === "clip") pickClip(it.c); else openFolder(it.f); }
   }, true);
-  window.addEventListener("resize", () => { placeMention(); sizeHover(); });
+  window.addEventListener("resize", () => placeMention());
   if (window.visualViewport) window.visualViewport.addEventListener("resize", () => placeMention());
   document.addEventListener("scroll", () => placeMention(), true);
 
