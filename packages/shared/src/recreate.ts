@@ -34,6 +34,8 @@ export type ReferenceSpec = {
   from: number; to: number;
   rows: SpecRow[];
   captions: StyleFile["captions"];
+  /** What the AI's notes say of the captions (analyze_reference notes), for when measuring did not find them. */
+  captionNote: string | null;
   /** What a spec row cannot say: the AI reads these from the filmstrip (get_filmstrip) and adds them itself. */
   notMeasured: string[];
   /** The style file was measured before cuts and caption chunks were kept (analyze_reference again true adds them). */
@@ -122,6 +124,7 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
   const animations = (f.map?.animations?.list ?? []).filter((a) => inside(a.start, a.end)).map((a) => ({ start: r3(a.start), end: r3(a.start + a.ms / 1000), ms: a.ms, kind: a.kind, place: placeOfBox(a.box), easing: a.easing }));
   return {
     video: f.video, from: r3(from), to: r3(to), rows, captions: f.captions, old, animations,
+    captionNote: ((n) => (n ? `${n.family}${n.weight ? ` ${n.weight}` : ""}${n.color ? ` ${n.color}` : ""}, ${n.use}` : null))(f.notes?.fonts?.find((x) => /caption/i.test(x.use))),
     notMeasured: [
       "what each shot shows and how it is framed (wide, close, b-roll and what it is)",
       "the words of each text and the font family",
@@ -188,7 +191,9 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
     const c = s.captions;
     L.push(`CAPTIONS (one look for all): at ${Math.round(c.y * 100)}% down, ${Math.round(c.heightShare * 1000) / 10}% of the short side tall (set_caption_style size about ${c.sizePct}), ${c.color}${c.highlight ? `, active word ${c.highlight}` : ""}${c.stroke ? `, outline ${c.stroke.color}` : ""}${c.box ? `, box ${c.box}` : ""}, ${c.weight}, ${c.wordsAtOnce} ${c.wordsAtOnce === 1 ? "word" : "words"} at once (wordsAtOnce ${c.wordsAtOnce}), ${c.animation}.`);
     if (caps.length) L.push(`CAPTION CHUNKS (${caps.length}, at-until words; they follow the words said, so with other footage the rhythm is what to match): ${caps.slice(0, 200).map((k) => `${k.start.toFixed(2)}-${(k.end ?? k.start).toFixed(2)} ${k.words}w`).join(", ")}${caps.length > 200 ? " ..." : ""}.`);
-  } else L.push("CAPTIONS: none found.");
+  } else L.push(s.captionNote
+    ? `CAPTIONS: not found by measuring (white or thin captions over a bright picture can be missed), but the notes say: ${s.captionNote}. Read their words, place and rhythm from the filmstrip.`
+    : "CAPTIONS: none found.");
   L.push(`NOT IN THE SPEC: read them from the reference's frames (get_filmstrip, every sheet) and write them in yourself before building: ${s.notMeasured.join("; ")}.`);
   return L.join("\n");
 }
@@ -413,23 +418,29 @@ function mergeSp(xs: Span[]): Span[] {
 const coverLen = (xs: Span[], a: number, b: number) => mergeSp(xs).reduce((s, [x, y]) => s + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
 const covers = (xs: Span[], a: number, b: number) => coverLen(xs, a, b) >= b - a - 0.04;
 /** Where the edit shows the reference video's picture, and plays its sound, at the reference's own moment (edit seconds;
- *  edit time t is reference time t + off): its V1 parts and full-frame b-roll of it, less other full-frame b-roll. */
+ *  edit time t is reference time t + off): its V1 parts and full-frame b-roll of it, less other full-frame b-roll and
+ *  less every graphic (the plan cannot see what a graphic covers: the Skydo recreation's graphic over the reference's
+ *  own footage drew black where its b-roll goes), and its sound less where the dialogue is muted. */
 function ownFootage(p: RenderPlan, refId: string | undefined, off: number): { picture: Span[]; sound: Span[] } {
   if (!refId) return { picture: [], sound: [] };
   const lines = (src: number, at: number, rate = 1) => Math.abs(rate - 1) < 0.01 && Math.abs(src - at - off) <= TIMING_LIMIT;
   const full = p.broll.filter((b) => !b.behind && !b.keys?.length);
   const mine = (b: (typeof full)[number]) => b.videoId === refId && lines(b.sourceStart, b.start);
   const parts: Span[] = p.parts.filter((x) => x.videoId === refId && lines(x.srcIn, x.start, x.rate ?? 1)).map((x) => [x.start, x.end]);
-  const over = mergeSp(full.filter((b) => !mine(b)).map((b): Span => [b.start, b.end]));
-  const picture = mergeSp(parts).flatMap(([a, b]) => {
+  const graphics = mergeSp(p.graphics.map((g): Span => [g.start, g.end]));
+  const over = mergeSp([...full.filter((b) => !mine(b)).map((b): Span => [b.start, b.end]), ...graphics]);
+  const picture = mergeSp([...minus(parts, over), ...minus(full.filter(mine).map((b): Span => [b.start, b.end]), graphics)]);
+  const sound = p.sound.filter((x) => x.videoId === refId && !x.muted && !x.silent && lines(x.srcIn, x.start, x.rate ?? 1)).map((x): Span => [x.start, x.end]);
+  return { picture, sound: minus(sound, mergeSp((p.dialogueMutes ?? []).map((m): Span => [m.start, m.end]))) };
+}
+/** The spans less the cut-outs (both merged and in order). */
+function minus(xs: Span[], cut: Span[]): Span[] {
+  return mergeSp(xs).flatMap(([a, b]) => {
     const out: Span[] = []; let at = a;
-    for (const [x, y] of over) { if (y <= at || x >= b) continue; if (x > at) out.push([at, x]); at = Math.max(at, y); }
+    for (const [x, y] of cut) { if (y <= at || x >= b) continue; if (x > at) out.push([at, x]); at = Math.max(at, y); }
     if (at < b) out.push([at, b]);
     return out;
   });
-  picture.push(...full.filter(mine).map((b): Span => [b.start, b.end]));
-  const sound = p.sound.filter((x) => x.videoId === refId && !x.muted && !x.silent && lines(x.srcIn, x.start, x.rate ?? 1)).map((x): Span => [x.start, x.end]);
-  return { picture: mergeSp(picture), sound: mergeSp(sound) };
 }
 /** A shot whose picture has words in it: the edit puts a picture of its own there (b-roll, a graphic, other footage, or
  *  its own texts inside the shot) for most of it. */
@@ -498,8 +509,9 @@ export function checkText(name: string, c: ReferenceCheck): string {
 // Where the worker keeps a filmstrip and a comparison (the API looks there first: asked before, kept)
 // ---------------------------------------------------------------------------------------------
 /** The version of python/recreate.py's output (a change there makes new files, not stale ones). r2: the reference's cuts
- *  as measured, each side's cut on its frame of most change. */
-const KEY_V = "r2";
+ *  as measured, each side's cut on its frame of most change. r3: a filmstrip's frames at or after their times, a cut
+ *  timed on the nearest jump. */
+const KEY_V = "r3";
 const ms = (t: number) => Math.round(t * 1000);
 /** A filmstrip's files: base is a video's frames folder (ending in /) or a render's file without .mp4 plus "-". */
 export const filmstripKey = (base: string, o: { from: number; to: number; fps: number; cols: number; rows: number; tile: number }) =>

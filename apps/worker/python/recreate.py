@@ -61,6 +61,34 @@ def frames(src, start, end, fps, w, h):
     return out
 
 
+def frames_at(src, start, end, step, w, h):
+    """A frame every step seconds from start to end: the first frame at or after each start + k * step (not the nearest
+    one, which the fps filter picks and can be half a step late at a slow rate), with its own time (seconds)."""
+    vf = f"select='gte(t,selected_n*{step:.6f})',scale={w}:{h}:flags=area,showinfo"
+    cmd = ["ffmpeg", "-v", "info", "-nostats", "-ss", f"{max(0.0, start):.3f}", "-i", src, "-t", f"{max(0.01, end - start):.3f}",
+           "-vf", vf, "-vsync", "vfr", "-f", "rawvideo", "-pix_fmt", "rgb24", "-an", "-"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    size = w * h * 3
+    out = []
+    err = []
+    import threading
+    t = threading.Thread(target=lambda: err.extend(p.stderr.read().decode(errors="replace").splitlines()))
+    t.start()
+    while True:
+        buf = p.stdout.read(size)
+        if len(buf) < size:
+            break
+        out.append(np.frombuffer(buf, np.uint8).reshape(h, w, 3))
+    p.wait()
+    t.join()
+    if p.returncode != 0 and not out:
+        raise SystemExit(f"could not read {src}: {chr(10).join(err)[-300:]}")
+    times = [float(m) for line in err if "Parsed_showinfo" in line and " n:" in line for m in [line.split("pts_time:")[1].split()[0]] if "pts_time:" in line]
+    if len(times) != len(out):
+        times = [k * step for k in range(len(out))]
+    return out, [round(start + x, 3) for x in times]
+
+
 def even(x):
     return max(2, int(round(x / 2)) * 2)
 
@@ -89,7 +117,7 @@ def filmstrip(a):
     W0, H0, dur = probe(a.video)
     to = min(a.to, dur) if dur else a.to
     tw, th = even(a.tile), even(a.tile * H0 / max(1, W0))
-    fs = frames(a.video, a.frm, to, a.fps, tw, th)
+    fs, at = frames_at(a.video, a.frm, to, 1 / a.fps, tw, th)
     per = a.cols * a.rows
     sheets = []
     for s in range(0, len(fs), per):
@@ -98,7 +126,7 @@ def filmstrip(a):
         sheet = Image.new("RGB", (a.cols * tw + (a.cols + 1) * 4, rows * th + (rows + 1) * 4), (24, 24, 24))
         times = []
         for k, fr in enumerate(chunk):
-            t = round(a.frm + (s + k) / a.fps, 3)
+            t = at[s + k]
             times.append(t)
             im = Image.fromarray(fr)
             label(im, f"{'edit ' if a.label == 'edit' else ''}{fmt(t)}  #{s + k + 1}", max(11, tw // 18))
@@ -156,15 +184,20 @@ def cuts(act, fps):
 
 
 def peak_near(act, i, reach):
-    """The frame of most change within reach frames of i (where a cut lands, whip or not), or None when nothing there
-    changes enough to be a cut (the change around it, well above the rest)."""
+    """The cut nearest frame i within reach frames: the nearest frame whose change stands out as a cut's does (a peak
+    of its own, well above the change around it), or None when nothing there does. The nearest, not the biggest: a
+    render with a second jump close by (a graphic popping on) is timed on the jump that is the cut."""
     lo, hi = max(1, i - reach), min(len(act) - 1, i + reach)
     if lo > hi:
         return None
-    j = max(range(lo, hi + 1), key=lambda k: act[k])
-    around = act[max(1, lo - 6):lo] + act[hi + 1:hi + 7]
-    base = float(np.median(around)) if around else 0.0
-    return j if act[j] >= 0.2 and act[j] >= 2 * base + 0.05 else None
+    def cut_like(k):
+        if act[k] < 0.2 or act[k] < max(act[max(1, k - 2):k + 3]):
+            return False
+        around = act[max(1, k - 8):max(1, k - 2)] + act[k + 3:k + 9]
+        base = float(np.median(around)) if around else 0.0
+        return act[k] >= 2 * base + 0.05
+    near = [k for k in range(lo, hi + 1) if cut_like(k)]
+    return min(near, key=lambda k: (abs(k - i), -act[k])) if near else None
 
 
 def compare(a):

@@ -1785,6 +1785,12 @@ is built from it, then checked against it, row by row and frame by frame, until 
   are timed on both sides alike); two white flashes between bright shots measured as whips (a flash must now be
   brighter than both shots, or a near-white frame with no detail; a cut from a dark shot to a bright one is no longer
   a flash); and wording ("1 words", "graphics draw its", animation lengths that did not match their times).
+  The flash rule was then set from the real frames (they read 0.83 in video range, with 0.2% of the shots' detail).
+  A third pass fixed three more: a graphic over the reference's own footage no longer counts as that footage (the
+  Skydo recreation's graphic drew black there, and every row passed); a render's cut is timed on the jump nearest
+  the reference's, not a bigger one close by; and a filmstrip's frame is the first at or after its time, labelled with
+  its own time (its "0.00" showed a frame from 0.3 s). When measuring misses captions, the spec says what the notes
+  saw. Known limits: white captions and a white logo over a bright picture are found only in part.
 - Code: `packages/shared/src/recreate.ts`, `styleFile.ts`; `apps/api/src/services/recreate.ts`;
   `apps/worker/src/jobs/recreate.ts`; `apps/web/src/rendrr/media.js` (Breakdown). Tests:
   `packages/shared/test/recreate.test.ts`, `apps/api/test/recreate.test.ts`, `apps/worker/test/recreate-compare.test.ts`,

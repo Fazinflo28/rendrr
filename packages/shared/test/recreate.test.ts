@@ -209,6 +209,10 @@ describe("backtested on the Skydo ad: screens, a logo on every talking shot, the
   it("the screens' words are not captions: none found rather than the wrong row", () => {
     expect(f3.captions).toBeNull();
     expect(f3.captionChunks).toEqual([]);
+    expect(specText("sf3", "Skydo", s3)).toMatch(/^CAPTIONS: none found\.$/m);
+    // What the AI saw in the frames (analyze_reference notes) says what measuring missed.
+    const noted = referenceSpec({ ...f3, notes: { fonts: [{ family: "Poppins", weight: "Bold", color: "#FFFFFF", use: "captions: white, 2 to 3 words at a time, about 65% down" }] } } as StyleFile);
+    expect(specText("sf3", "Skydo", noted)).toMatch(/^CAPTIONS: not found by measuring \(white or thin captions over a bright picture can be missed\), but the notes say: Poppins Bold #FFFFFF, captions: white, 2 to 3 words at a time, about 65% down\. Read their words/m);
   });
   it("in the spec: a screen's words are its shot, the logo one text with its times, the title a text", () => {
     const pics = s3.rows.filter((r) => r.kind === "picture");
@@ -227,6 +231,21 @@ describe("backtested on the Skydo ad: screens, a logo on every talking shot, the
     const t = checkText("IMG_7692", c);
     expect(t).toMatch(/^C1 cut 4\.00 whip \| its own footage \|  \| PASS \(the reference's own footage plays here at the same moment/m);
     expect(t).toMatch(/^T1 text 0\.00-29\.90 \| its own footage \|  \| PASS/m);
+  });
+  it("a graphic over the reference's own footage hides it, and muted sound is not its sound: those rows are checked as usual", () => {
+    const p = skyEdit([{ start: 0, end: 34 }]);
+    const withHit = { ...s3, rows: [...s3.rows, { id: "H1", kind: "hit" as const, start: 26, end: null, what: "hit sound effect" }] };
+    expect(checkAgainstReference(p, withHit, "timing").rows.find((r) => r.ref?.id === "H1")).toMatchObject({ verdict: "pass", shown: "its own footage" });
+    // The Skydo recreation: a graphic over everything after 4 s (it drew black where its b-roll goes), the sound muted.
+    p.graphics.push({ clipId: "g1", start: 4, end: 34, sourceStart: 0, graphicId: "gr1" });
+    p.dialogueMutes.push({ start: 16, end: 34 });
+    const c = checkAgainstReference(p, withHit, "timing", { sceneCuts: { v: [4, 8, 20, 24, 30] } });
+    // Nothing is its own footage now: the first cut (4 s) and the logo (back at 4.1 s) are under the graphic.
+    expect(c.rows.filter((r) => r.shown === "its own footage").map((r) => r.ref!.id)).toEqual([]);
+    // The screen shots: a graphic is over them, which the plan cannot see inside (the preview's frames say what it shows).
+    expect(c.rows.find((r) => r.ref?.id === "P1")).toMatchObject({ verdict: "pass", shown: "a graphic over 100%" });
+    expect(c.rows.find((r) => r.ref?.id === "H1")).toMatchObject({ verdict: "missing" });
+    expect(c.pass).toBe(false);
   });
   it("the same footage cut out of order: a cut inside the footage passes on time (the frames say how it cuts); added on top is extra", () => {
     // 0-4 played at 0-4, then the footage from 30 s (its end card), so nothing after 4 s is at the reference's moment.
