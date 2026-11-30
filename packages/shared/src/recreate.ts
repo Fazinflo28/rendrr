@@ -117,7 +117,9 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
   n = 0;
   for (const [a, b, w] of f.captionChunks ?? []) if (inside(a, b)) rows.push({ id: `K${++n}`, kind: "caption", start: a, end: b, words: w, what: `caption chunk, ${w} ${w === 1 ? "word" : "words"}` });
   rows.sort((a, b) => a.start - b.start || order(a.kind) - order(b.kind));
-  const animations = (f.map?.animations?.list ?? []).filter((a) => inside(a.start, a.end)).map((a) => ({ start: r3(a.start), end: r3(a.end), ms: a.ms, kind: a.kind, place: placeOfBox(a.box), easing: a.easing }));
+  // The map times an animation by its first and last moving frame and its length by the frames it moves in (one frame
+  // more): the end shown is its start plus that length, so the two agree.
+  const animations = (f.map?.animations?.list ?? []).filter((a) => inside(a.start, a.end)).map((a) => ({ start: r3(a.start), end: r3(a.start + a.ms / 1000), ms: a.ms, kind: a.kind, place: placeOfBox(a.box), easing: a.easing }));
   return {
     video: f.video, from: r3(from), to: r3(to), rows, captions: f.captions, old, animations,
     notMeasured: [
@@ -184,7 +186,7 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
   const caps = byKind("caption");
   if (s.captions) {
     const c = s.captions;
-    L.push(`CAPTIONS (one look for all): at ${Math.round(c.y * 100)}% down, ${Math.round(c.heightShare * 1000) / 10}% of the short side tall (set_caption_style size about ${c.sizePct}), ${c.color}${c.highlight ? `, active word ${c.highlight}` : ""}${c.stroke ? `, outline ${c.stroke.color}` : ""}${c.box ? `, box ${c.box}` : ""}, ${c.weight}, ${c.wordsAtOnce} words at once (wordsAtOnce ${c.wordsAtOnce}), ${c.animation}.`);
+    L.push(`CAPTIONS (one look for all): at ${Math.round(c.y * 100)}% down, ${Math.round(c.heightShare * 1000) / 10}% of the short side tall (set_caption_style size about ${c.sizePct}), ${c.color}${c.highlight ? `, active word ${c.highlight}` : ""}${c.stroke ? `, outline ${c.stroke.color}` : ""}${c.box ? `, box ${c.box}` : ""}, ${c.weight}, ${c.wordsAtOnce} ${c.wordsAtOnce === 1 ? "word" : "words"} at once (wordsAtOnce ${c.wordsAtOnce}), ${c.animation}.`);
     if (caps.length) L.push(`CAPTION CHUNKS (${caps.length}, at-until words; they follow the words said, so with other footage the rhythm is what to match): ${caps.slice(0, 200).map((k) => `${k.start.toFixed(2)}-${(k.end ?? k.start).toFixed(2)} ${k.words}w`).join(", ")}${caps.length > 200 ? " ..." : ""}.`);
   } else L.push("CAPTIONS: none found.");
   L.push(`NOT IN THE SPEC: read them from the reference's frames (get_filmstrip, every sheet) and write them in yourself before building: ${s.notMeasured.join("; ")}.`);
@@ -474,7 +476,7 @@ export function checkText(name: string, c: ReferenceCheck): string {
   const L: string[] = [];
   const word = c.fidelity === "timing" ? "timing-faithful" : c.fidelity === "pixel" ? "pixel-faithful" : "style-faithful";
   const ranged = c.from > 0;
-  L.push(`CHECK AGAINST "${name}" (${word}; ${ranged ? `reference ${c.from}-${c.to}s = edit 0-${r2(c.to - c.from)}s` : `reference 0-${c.to}s`}; read from the edit's plan, nothing rendered).`);
+  L.push(`CHECK AGAINST "${name}" (${word}; ${ranged ? `reference ${c.from}-${c.to}s = edit 0-${r2(c.to - c.from)}s` : `reference 0-${c.to}s`}; these rows are read from the edit's plan, not from a render).`);
   L.push(`Length: reference ${c.length.ref.toFixed(2)} s, edit ${c.length.edit.toFixed(2)} s (${sgn(c.length.edit - c.length.ref)}) ${c.length.pass ? "PASS" : "FAIL"}.`);
   if (c.rows.length) {
     L.push("Rows (reference | edit | error start/end | result):");
@@ -487,16 +489,17 @@ export function checkText(name: string, c: ReferenceCheck): string {
     if (c.rows.length > 160) L.push(`... and ${c.rows.length - 160} more rows.`);
   }
   for (const h of c.habits) L.push(`${h.what}: reference ${h.ref}, edit ${h.edit} ${h.pass ? "PASS" : "FAIL"}`);
-  if (c.graphics) L.push(`${c.graphics} ${c.graphics === 1 ? "graphic draws" : "graphics draw"} its own text and motion: the plan cannot see inside ${c.graphics === 1 ? "it" : "them"} (a text or caption a graphic draws reads as missing here); the preview's frames check ${c.graphics === 1 ? "it" : "them"}.`);
-  L.push(`Result: ${c.counts.pass} pass, ${c.counts.fail} fail, ${c.counts.missing} missing, ${c.counts.extra} extra${c.habits.length ? `; ${c.habits.filter((h) => h.pass).length} of ${c.habits.length} habits` : ""}: ${c.pass ? "the edit matches the spec." : "fix the biggest difference first (one apply_edits), then check again: this part renders nothing."}`);
+  if (c.graphics) L.push(`${c.graphics} ${c.graphics === 1 ? "graphic draws its" : "graphics draw their"} own text and motion: the plan cannot see inside ${c.graphics === 1 ? "it" : "them"} (a text or caption a graphic draws reads as missing here); the preview's frames check ${c.graphics === 1 ? "it" : "them"}.`);
+  L.push(`Result: ${c.counts.pass} pass, ${c.counts.fail} fail, ${c.counts.missing} missing, ${c.counts.extra} extra${c.habits.length ? `; ${c.habits.filter((h) => h.pass).length} of ${c.habits.length} habits (the lines above the result)` : ""}: ${c.pass ? "the edit matches the spec." : "fix the biggest difference first (one apply_edits), then check again: this part renders nothing."}`);
   return L.join("\n");
 }
 
 // ---------------------------------------------------------------------------------------------
 // Where the worker keeps a filmstrip and a comparison (the API looks there first: asked before, kept)
 // ---------------------------------------------------------------------------------------------
-/** r1: the version of python/recreate.py's output (a change there makes new files, not stale ones). */
-const KEY_V = "r1";
+/** The version of python/recreate.py's output (a change there makes new files, not stale ones). r2: the reference's cuts
+ *  as measured, each side's cut on its frame of most change. */
+const KEY_V = "r2";
 const ms = (t: number) => Math.round(t * 1000);
 /** A filmstrip's files: base is a video's frames folder (ending in /) or a render's file without .mp4 plus "-". */
 export const filmstripKey = (base: string, o: { from: number; to: number; fps: number; cols: number; rows: number; tile: number }) =>
@@ -530,7 +533,7 @@ export function compareText(r: CompareReport, o: { fidelity: Fidelity; renderVer
   L.push(`Pixels differ: ${pct(r.meanMismatch)} on average, ${pct(r.atRest)} on still frames, worst ${r.worst.map((w) => `${w.t.toFixed(2)}s ${pct(w.mismatch)}`).join(", ")}${o.fidelity === "pixel" ? ` → ${pixPass ? "PASS" : "FAIL"} (pixel-faithful: 2% on average, no frame over 5%)` : " (with other footage the pixels differ anyway: read the timing)"}.`);
   const t = r.motion.timingError, mw = (w: MotionWindow) => (w.first < 0 ? "nothing moves" : `${(w.first / r.fps + r.refFrom).toFixed(2)}-${(w.last / r.fps + r.refFrom).toFixed(2)}s, peak ${(w.peak / r.fps + r.refFrom).toFixed(2)}s`);
   const tPass = Math.max(Math.abs(t.startS), Math.abs(t.endS), Math.abs(t.durationS)) <= TIMING_LIMIT;
-  L.push(`Motion: reference ${mw(r.motion.reference)}; render ${mw(r.motion.render)}; error start ${t.startS}s, end ${t.endS}s, peak ${t.peakS}s → ${tPass ? "PASS" : "FAIL"}.`);
+  L.push(`Motion (from the first frame that changes to the last; still frames after it do not count): reference ${mw(r.motion.reference)}; render ${mw(r.motion.render)}; error start ${t.startS}s, end ${t.endS}s, peak ${t.peakS}s → ${tPass ? "PASS" : "FAIL"}.`);
   const pairs = r.cuts.pairs;
   if (pairs.length || r.cuts.extra.length) {
     const ok = pairs.filter((p) => p.errorS != null && Math.abs(p.errorS) <= TIMING_LIMIT).length;

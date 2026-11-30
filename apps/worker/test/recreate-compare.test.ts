@@ -103,4 +103,14 @@ describe("recreate: filmstrips and a render compared with its reference, frame b
     assert.deepEqual(await job({ renderId: late, compare: { key, refVideoId: refId, refFrom: 0, refTo: 6, fps: 25 } }), { key: k });
     assert.ok(Date.now() - t0 < 2000, "read back, not made again");
   });
+
+  it("with the reference's cuts as measured: the same cuts as the spec, each timed on both sides alike", async () => {
+    // The spec says cuts at 2 s and 4 s, and one at 3 s the frames do not show (the render has none there either).
+    const key = `${await compareKeyOf(late)}-seeded`;
+    const { key: k } = await job({ renderId: late, compare: { key, refVideoId: refId, refFrom: 0, refTo: 6, fps: 25, refCuts: [2, 3, 4] } });
+    const r = await read<CompareReport>(k);
+    keys.push(k, ...r.sheets.map((s) => s.key!));
+    assert.deepEqual(r.cuts.pairs.map((p) => [p.ref, p.errorS]), [[2, 0.2], [3, null], [4, 0]]);
+    assert.deepEqual(r.cuts.extra, []);
+  });
 });

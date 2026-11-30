@@ -146,7 +146,7 @@ export async function compareToReference(userId: string, i: { projectId: string;
       renderId = r.id;
       const o = { refFrom: spec.from, refTo: spec.to, fps: COMPARE_FPS };
       const key = compareKey(r.outputKey!, ref.videoId, o);
-      const have = (await headObject(`${key}.json`)) ? { key: `${key}.json` } : await work({ renderId: r.id, times: [], compare: { key, refVideoId: ref.videoId, ...o } });
+      const have = (await headObject(`${key}.json`)) ? { key: `${key}.json` } : await work({ renderId: r.id, times: [], compare: { key, refVideoId: ref.videoId, ...o, refCuts: spec.rows.filter((x) => x.kind === "cut").map((x) => x.start) } });
       if (!have) L.push("", `FRAMES: comparing preview v${r.version} with the reference frame by frame (${Math.round((spec.to - spec.from) * COMPARE_FPS)} frames). compare_to_reference again with the same values in a minute shows it.`);
       else {
         report = await readJson<CompareReport>(have.key);

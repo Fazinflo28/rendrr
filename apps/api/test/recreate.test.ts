@@ -56,7 +56,7 @@ describe("recreate a reference: the spec, the check, the frames", { skip: !ready
   it("compare_to_reference: the plan row by row (a cut a second late, the flash and the text missing), then no preview's frames yet", async () => {
     const out = await tool("compare_to_reference", { projectId, referenceId: refId, frames: false });
     console.log(out.text);
-    assert.match(out.text, /^CHECK AGAINST "Ref \w+" \(timing-faithful; reference 0-30s; read from the edit's plan, nothing rendered\)\./);
+    assert.match(out.text, /^CHECK AGAINST "Ref \w+" \(timing-faithful; reference 0-30s; these rows are read from the edit's plan, not from a render\)\./);
     assert.match(out.text, /^C1 cut 10\.00 \| cut 10\.00 \| \+0\.00 \| PASS$/m);
     assert.match(out.text, /^C2 cut 20\.00 flash \| – \|  \| MISSING/m);
     assert.match(out.text, /^– \| cut 21\.00 \|  \| EXTRA/m);

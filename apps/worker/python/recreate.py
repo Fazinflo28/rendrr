@@ -155,6 +155,18 @@ def cuts(act, fps):
     return out
 
 
+def peak_near(act, i, reach):
+    """The frame of most change within reach frames of i (where a cut lands, whip or not), or None when nothing there
+    changes enough to be a cut (the change around it, well above the rest)."""
+    lo, hi = max(1, i - reach), min(len(act) - 1, i + reach)
+    if lo > hi:
+        return None
+    j = max(range(lo, hi + 1), key=lambda k: act[k])
+    around = act[max(1, lo - 6):lo] + act[hi + 1:hi + 7]
+    base = float(np.median(around)) if around else 0.0
+    return j if act[j] >= 0.2 and act[j] >= 2 * base + 0.05 else None
+
+
 def compare(a):
     RW, RH, rdur = probe(a.ref)
     CW, CH, cdur = probe(a.clone)
@@ -202,21 +214,27 @@ def compare(a):
     rw = window(ra, fps)
     cw = window(ca[max(0, offset):max(0, offset) + len(R)], fps)
     terr = {"startS": round((cw["first"] - rw["first"]) / fps, 3), "endS": round((cw["last"] - rw["last"]) / fps, 3), "peakS": round((cw["peak"] - rw["peak"]) / fps, 3), "durationS": round(cw["durationS"] - rw["durationS"], 3)}
-    # Cuts: each of the reference's matched to the render's nearest within 0.5 s.
-    rc = cuts(ra, fps)
+    # Cuts: the reference's as measured (its style file's, so the frames list the same cuts as the spec) or, without
+    # them, found in its frames; each placed on its frame of most change (a whip spreads it over a few), and the
+    # render's cut is its frame of most change within 0.5 s, read the same way, so both sides are timed alike.
     cc = [j - offset for j in cuts(ca, fps) if 0 <= j - offset < len(R) + a.max_shift]
+    half = max(1, int(round(0.5 * fps)))
+    seeded = [t for t in (a.ref_cuts or []) if a.ref_from < t < ref_to]
+    rc = [(t, int(round((t - a.ref_from) * fps))) for t in seeded] if a.ref_cuts is not None else [(i / fps + a.ref_from, i) for i in cuts(ra, fps)]
+    ca_ref = [0.0] * len(R)
+    for i in range(len(R)):
+        if 0 <= i + offset < len(ca):
+            ca_ref[i] = ca[i + offset]
     used, pairs = set(), []
-    for i in rc:
-        best = None
-        for j in cc:
-            if j in used or abs(j - i) / fps > 0.5:
-                continue
-            if best is None or abs(j - i) < abs(best - i):
-                best = j
+    for t, i in rc:
+        ri = peak_near(ra, i, max(1, int(round(0.15 * fps)))) if a.ref_cuts is not None else i
+        ri = i if ri is None else ri
+        best = peak_near(ca_ref, ri, half)
         if best is not None:
-            used.add(best)
-        pairs.append({"ref": round(i / fps + a.ref_from, 3), "render": None if best is None else round(best / fps + a.clone_from, 3), "errorS": None if best is None else round((best - i) / fps, 3)})
-    extra = [round(j / fps + a.clone_from, 3) for j in cc if j not in used]
+            used.update(j for j in cc if abs(j - best) <= 2)
+        pairs.append({"ref": round(t, 3), "render": None if best is None else round(best / fps + a.clone_from, 3), "errorS": None if best is None else round((best - ri) / fps, 3)})
+    near_ref = lambda j: any(abs(j - i) <= half for _, i in rc)
+    extra = [round(j / fps + a.clone_from, 3) for j in cc if j not in used and not near_ref(j)]
     # Sheets: reference | render | difference, rows spread over the length (and the worst frames), 8 rows a sheet.
     want = sorted(set([i for i, _ in compared][::max(1, math.ceil(len(compared) / 24))] + [i for i, _ in worst]))[:32]
     tw, th = fit(w, h, min(160, a.short * 1.2))
@@ -272,6 +290,7 @@ def main():
     c.add_argument("--ref-from", type=float, default=0); c.add_argument("--ref-to", type=float, required=True); c.add_argument("--clone-from", type=float, default=0)
     c.add_argument("--fps", type=float, default=25); c.add_argument("--short", type=int, default=128)
     c.add_argument("--pixel-threshold", type=float, default=0.15); c.add_argument("--max-shift", type=int, default=15); c.add_argument("--offset", type=int, default=None)
+    c.add_argument("--ref-cuts", type=lambda v: [float(x) for x in v.split(",") if x], default=None)
     c.add_argument("--out", required=True)
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)

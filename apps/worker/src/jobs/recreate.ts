@@ -55,7 +55,7 @@ export async function compareJob(ctx: Ctx, c: CompareJob, renderId: string): Pro
   const out = join(ctx.dir, "compare");
   const started = Date.now();
   await run(PYTHON, [SCRIPT, "compare", "--ref", refUrl, "--clone", renderUrl, "--ref-from", String(c.refFrom), "--ref-to", String(c.refTo), "--fps", String(c.fps),
-    ...(c.offset != null ? ["--offset", String(c.offset)] : []), "--out", out], { signal: ctx.signal });
+    ...(c.offset != null ? ["--offset", String(c.offset)] : []), ...(c.refCuts ? ["--ref-cuts", c.refCuts.join(",")] : []), "--out", out], { signal: ctx.signal });
   const saved = await save(ctx, c.key, out, "report.json");
   console.log(`[recreate] ${renderId} against ${c.refVideoId} ${c.refFrom}-${c.refTo}s compared in ${Math.round((Date.now() - started) / 1000)}s`);
   return saved;
