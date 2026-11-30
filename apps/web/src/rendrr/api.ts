@@ -444,6 +444,10 @@ export const api: any = {
   getProject: async (id: string) => { const p = await get(`/projects/${enc(id)}`); versions[id] = p.version; if (typeof p.updated === "number") stamps[id] = p.updated; return p; },
   // Engine Part 6: the marks on the edit's footage where they play (thin lines on the timeline).
   getProjectMarks: async (id: string) => emptyIf(await get(`/projects/${enc(id)}/marks`)),
+  // Recreate (reanimate's port): the attached reference broken down into its spec, and the edit checked against it.
+  getBreakdown: async (id: string) => get(`/projects/${enc(id)}/breakdown`),
+  startBreakdown: async (id: string, again = false) => post(`/projects/${enc(id)}/breakdown`, { again }),
+  compareReference: async (id: string, o: { fidelity?: "timing" | "pixel" | "style"; frames?: boolean } = {}) => post(`/projects/${enc(id)}/compare`, o),
   // A new edit is the raw footage. `reference` ({ kind: style | recipe | video, id }) is attached for the AI, never applied.
   // videoIds: several videos in order (a video filmed in parts); the first is the edit's footage.
   createProject: async ({ videoId, videoIds, reference, name, folderId, cut, aspect, blank, waiting }: any) => {

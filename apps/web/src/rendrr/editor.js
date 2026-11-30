@@ -750,7 +750,7 @@ function EditorInner({ project, reload, ai, keep }) {
         ${rtab && html`<section class="panel ed-lib" id="lib-panel" aria-label=${PANEL_TOOLS[rtab][0]}>
           <div class="rp-head" id="tool-head"><span class="rp-ico"><${Icon} name=${PANEL_TOOLS[rtab][1]} size="15" /></span><b class="grow">${PANEL_TOOLS[rtab][0]}</b><button class="rp-back" id="tool-back" aria-label="Close" title="Close" onClick=${() => setRtab(null)}><${Icon} name="x" size="14" /></button></div>
           ${rtab === "media" && html`<div class="pb lib-media" id="media-panel">
-          <${SourceMonitor} reference=${reference} source=${source} onCloseSource=${() => setSource(null)}
+          <${SourceMonitor} projectId=${project.id} reference=${reference} source=${source} onCloseSource=${() => setSource(null)}
             onInsert=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }], at: pb.time })} onAppend=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }] })} />
           <${MediaBin} onAddClips=${() => setAddOpen(true)} library=${lib.library} used=${waiting ? [] : usedIds} bin=${S.media || []} mainId=${waiting ? null : project.videoId} previewing=${source?.id} onPreview=${(v) => setSource(v)}
             onAppend=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }] })} onAddToBin=${(v) => doOp({ op: "add_media", videoIds: [v.id] })} onRemoveFromBin=${(v) => doOp({ op: "remove_media", videoIds: [v.id] })}

@@ -55,6 +55,8 @@ export type StyleFile = {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const median = (xs: number[]) => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+/** Spans joined where the gap between them is at most `gap` seconds. */
+const mergeSpans = (xs: [number, number][], gap: number) => [...xs].sort((a, b) => a[0] - b[0]).reduce<[number, number][]>((o, [a, b]) => { const l = o[o.length - 1]; if (l && a - l[1] <= gap) l[1] = Math.max(l[1], b); else o.push([a, b]); return o; }, []);
 const pct = (xs: number[], p: number) => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
 const mode = <T,>(xs: T[]): T | undefined => { const m = new Map<T, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]; };
 const weightWord = (r: number) => (r < 0.09 ? "light" : r < 0.13 ? "regular" : r < 0.17 ? "bold" : "black");
@@ -108,14 +110,32 @@ export function buildStyleFile(i: StyleInput): StyleFile {
   }
   // Word-by-word captions (a word or two, each its own short text, one after another while someone speaks, as the
   // Skydo ad's): a row of short texts that follow the speech, one at a time, whose widths vary with the words (a logo
-  // that flickers in and out has the same box every time).
+  // that flickers in and out has the same box every time). They run through the speech (on for a third of it and more,
+  // in three scenes and more), and are not the words of a screen: text inside a scene with no speaker (a website, a
+  // dashboard, an end card) is the picture's. None found is better than the wrong row: the AI reads them from the frames.
   if (!capRow.length) {
+    const faces = i.vision?.frames?.length ? faceSizes(i.vision) : [];
+    const scenes = (i.map?.scenes ?? []).map((s) => {
+      const fs = faces.filter((f) => f[0] >= s.start && f[0] < s.end);
+      return { start: s.start, end: s.end, talking: fs.length > 0 && fs.filter((f) => f[1] > 0.12).length / fs.length > 0.5 };
+    });
+    const sceneOf = (t: number) => scenes.findIndex((s) => t >= s.start && t < s.end);
+    // With scenes but no faces read, every scene may have a speaker; with faces, only the talking ones.
+    const speakerScene = (t: number) => { const k = sceneOf(t); return k < 0 || !faces.length || scenes[k].talking; };
+    const speech = mergeSpans(i.words.length ? i.words.map((w): [number, number] => [w.t, w.end]) : (i.audio?.speech ?? []).map(([a, b]): [number, number] => [a, b]), 0.3)
+      .flatMap(([a, b]) => (scenes.length && faces.length ? scenes.filter((s) => s.talking).map((s): [number, number] => [Math.max(a, s.start), Math.min(b, s.end)]).filter(([x, y]) => y > x) : [[a, b] as [number, number]]));
+    const speechSec = speech.reduce((a, [x, y]) => a + y - x, 0);
     for (const ts of rows.values()) {
-      const short = ts.filter((t) => t.end - t.start <= 2.5 && speaking((t.start + t.end) / 2)).sort((a, b) => a.start - b.start);
+      const short = ts.filter((t) => t.end - t.start <= 2.5 && speaking((t.start + t.end) / 2) && speakerScene((t.start + t.end) / 2)).sort((a, b) => a.start - b.start);
       if (short.length < 5 || short.length < ts.length * 0.6) continue;
       const overlaps = short.slice(1).filter((t, k) => t.start < short[k].end - 0.1).length;
       const ws = short.map((t) => t.box[2]), mw = ws.reduce((a, b) => a + b, 0) / ws.length;
       const spread = Math.sqrt(ws.reduce((a, b) => a + (b - mw) ** 2, 0) / ws.length) / Math.max(1e-6, mw);
+      const on = mergeSpans(short.map((t): [number, number] => [t.start, t.end]), 0.15);
+      const covered = speech.reduce((a, [x, y]) => a + on.reduce((c, [p, q]) => c + Math.max(0, Math.min(y, q) - Math.max(x, p)), 0), 0);
+      const inScenes = new Set(short.map((t) => sceneOf((t.start + t.end) / 2))).size;
+      if (speechSec > 0 && covered / speechSec < 0.33) continue;
+      if (scenes.length >= 3 && inScenes < 3) continue;
       if (overlaps <= short.length * 0.2 && spread >= 0.15 && short.length > capRow.length) capRow = short;
     }
   }

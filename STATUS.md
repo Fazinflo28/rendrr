@@ -1754,3 +1754,34 @@ again from a fresh listing; an expired choice says so and offers to choose again
 **Owner steps (Google Cloud project of the Rendrr Google sign-in):** enable the Photos Picker API; add the scope
 `https://www.googleapis.com/auth/photospicker.mediaitems.readonly` to the OAuth consent screen (Google may ask to verify
 it before people outside the test users can use it).
+
+## Recreate a reference end to end, checked (30 November)
+
+Rendrr's port of reanimate (MIT, github.com/NiazMorshed2007/reanimate): a reference video is read into a spec, the edit
+is built from it, then checked against it, row by row and frame by frame, until it passes.
+
+- **The spec** (`get_style {styleId, spec: true}`, `referenceSpec` in `packages/shared/src/recreate.ts`): one row per
+  thing that happens, with its time and how to make it: every cut and its transition, every text with its entrance and
+  exit, a shot whose picture has words in it (a website, a dashboard, an end card: one row for the shot), a logo that
+  comes back on every talking shot (one row with each of its times), every camera move and sound effect from the map,
+  every caption chunk. What it cannot measure (what each shot shows, the words, the fonts) the AI reads from the
+  filmstrip.
+- **The plan check** (`compare_to_reference`, nothing rendered): the edit's rows read from its render plan, matched to
+  the spec within 0.5 s, each PASS (±0.08 s), FAIL (with why and the fix), MISSING or EXTRA. Fidelity timing (default),
+  pixel (the look too) or style (habits only). Where the edit plays the reference's own footage at the same moment, what
+  is in that footage passes. A cut inside a clip's own footage is judged on its time only (how it cuts, the frames say).
+- **The frames check** (the worker's frames queue, `apps/worker/python/recreate.py`): a preview against the reference
+  frame by frame: alignment, pixels that differ (pixelmatch's YIQ test), motion windows, cuts seen in the frames, an
+  activity curve and labelled reference | render | difference sheets. Kept in storage, read back when asked again.
+- **Filmstrips** (`get_filmstrip`): labelled contact sheets of a reference or a render, every frame at its time.
+- **In the editor:** the Reference monitor's Breakdown tab lists the spec, and Check my edit shows each row's verdict,
+  what is only in the edit, the frames' numbers and sheets. `check_edit` adds one line on the attached reference.
+- **Backtested on the Skydo ad** (30 November): every tool ran end to end in production. Five glitches found and fixed:
+  the screens' grey words read as captions (now captions must run through the speech, in three scenes and more, and
+  not inside a scene with no speaker: none found rather than the wrong row); a screen's 15 words as 15 texts (now one
+  shot row); the logo on each talking shot as separate texts (now one row with its times); a cut inside the footage
+  failed for not being a whip (now judged on time, with a note); the reference's own footage counted as missing.
+- Code: `packages/shared/src/recreate.ts`, `styleFile.ts`; `apps/api/src/services/recreate.ts`;
+  `apps/worker/src/jobs/recreate.ts`; `apps/web/src/rendrr/media.js` (Breakdown). Tests:
+  `packages/shared/test/recreate.test.ts`, `apps/api/test/recreate.test.ts`, `apps/worker/test/recreate-compare.test.ts`,
+  `apps/web/demo/recreate-breakdown.mjs`.

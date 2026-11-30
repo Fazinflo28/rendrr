@@ -660,3 +660,11 @@ Choices made while building, so nobody has to guess later. Newest at the bottom 
 - It is the publisher's newest ready style file of the edit's footage (project.videoId), turned into a public shape by `publicBreakdown` (packages/shared): no ids, file names, owner, links or emails.
 - GET /gallery/:id/breakdown is open to everyone; POST makes it (publisher only). Publishing starts measuring on its own when the footage has no current style file, so the panel is rarely empty. A style file stuck "measuring" for 30 minutes counts as lost and can be made again.
 - Style files were AI-only before. The AI still reads the full file with get_style; Explore shows only the public breakdown.
+
+## Recreate a reference, checked (30 November)
+
+- **reanimate's loop, ported, not run.** reanimate is a Claude Code skill (MIT). Rendrr keeps its loop (spec, build, verify, repeat, report) and its pass marks (±0.08 s timing; 2% of pixels on average, no frame over 5% for pixel-faithful), but the spec comes from the style file Rendrr already measures, and the check reads the edit's plan first, so most rounds render nothing. One preview, then the frames check.
+- **None rather than wrong.** A caption row must run through the speech (on for a third of it, in three scenes and more) and sit outside scenes with no speaker. A wrong caption look sends the AI building the wrong thing; none found sends it to the frames.
+- **What is in the picture is the shot's.** Four texts and more inside a scene with no speaker are one row (a shot with words in it): the recreation needs that kind of shot, not texts laid over one by one. The frames check what it says.
+- **The reference's own footage counts.** Where an edit plays the reference video at the same moment, its burnt-in texts, whips and moves are in the edit. A cut inside a clip's own footage is judged on its time; how it cuts is the frames' to say.
+- **The demo build points the editor's `../api` imports at the demo API** (demo/build.mjs), so demo pages that open the editor's panels no longer crash on `process`.

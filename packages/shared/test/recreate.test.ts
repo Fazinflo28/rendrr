@@ -155,15 +155,16 @@ describe("the edit checked against the spec (nothing rendered)", () => {
 describe("a reference like the Skydo ad: word-by-word captions, a logo over a busy picture, an end card", () => {
   // Captions a word or two at a time at 65% down (each its own short text, widths with the words), the logo top right
   // found and lost again over the picture (the same box each time), and an end card whose four lines come on at once.
+  // They run through the speech (0-28 s), as captions do: a few words that only show at the start are not captions.
   const words2 = ["You've", "seen Skydo,", "you know", "it's", "an easier", "way", "to receive", "international"];
-  const caps = words2.map((w, k) => text({ start: 0.4 + k * 0.5, end: 0.85 + k * 0.5, box: [0.5 - w.length * 0.012, 0.63, w.length * 0.024, 0.04], words: w.split(" ").length, in: { kind: "pop", ms: 150 } }));
+  const caps = Array.from({ length: 52 }, (_, k) => words2[k % 8]).map((w, k) => text({ start: 0.4 + k * 0.5, end: 0.85 + k * 0.5, box: [0.5 - w.length * 0.012, 0.63, w.length * 0.024, 0.04], words: w.split(" ").length, in: { kind: "pop", ms: 150 } }));
   const logo = [0, 1.2, 2.5, 3.6].map((t0) => text({ start: t0, end: t0 + 0.9, box: [0.72, 0.04, 0.2, 0.05], color: "#FCFBF6" }));
   const card = [0.2, 0.35, 0.5, 0.65].map((y) => text({ start: 29, end: 33.5, box: [0.2, y, 0.6, 0.05], color: "#EAF0FA" }));
   const m2: ReferenceMeasure = { ...measure, texts: [...caps, ...logo, ...card], transitions: [], sound: null };
   const f2 = buildStyleFile({ video: { id: "sky", name: "Skydo", seconds: 34, width: 720, height: 1280 }, measure: m2, words: Array.from({ length: 60 }, (_, k) => ({ t: k * 0.45, end: k * 0.45 + 0.35 })), cuts: [], audio: { speech: [[0, 28]], lufs: -14, truePeakDb: -2 } });
   it("the word-by-word texts are the captions (not graphics); the flickering logo is not", () => {
     expect(f2.captions).toMatchObject({ animation: "pop", wordsAtOnce: 2 });
-    expect(f2.captionChunks).toHaveLength(8);
+    expect(f2.captionChunks).toHaveLength(52);
     expect(f2.textGraphics.filter((t) => t.start < 28 && t.box[1] > 0.6 && t.box[1] < 0.7)).toEqual([]);
   });
   it("in the spec the logo is one text that stays on, and the end card's lines one row", () => {
@@ -172,6 +173,82 @@ describe("a reference like the Skydo ad: word-by-word captions, a logo over a bu
     expect(texts.map((r) => [r.start, r.end])).toEqual([[0, 4.5], [29, 33.5]]);
     expect(texts[0].what).toMatch(/^a text that stays on \(the same box, read again and again: a logo or a title\) at the top-right/);
     expect(texts[1].what).toMatch(/^4 texts come on together/);
-    expect(s.rows.filter((r) => r.kind === "caption")).toHaveLength(8);
+    expect(s.rows.filter((r) => r.kind === "caption")).toHaveLength(52);
+  });
+});
+
+describe("backtested on the Skydo ad: screens, a logo on every talking shot, the reference's own footage", () => {
+  // 34 s: talking 0-4, a dashboard screen 4-8 (whip), talking 8-20 (whip), b-roll of a newspaper 20-24, talking 24-30, an
+  // end card 30-34 (dip to black). The logo top right on every talking shot; one kinetic title at 10-11. Short grey texts
+  // on a row at 28% down inside the screens (the dashboard's words, not captions); no captions found.
+  const scene = (start: number, end: number, kind: string) => ({ start, end, kind, flat: 0.5, noise: 0.1, colourful: 0.2, light: 0.6, split: null, colours: [["#888888", 1]] as [string, number][] });
+  const map = { v: 1, fps: 12, size: [360, 640] as [number, number], cuts: [4, 8, 20, 24, 30], moves: [], animations: [], palette: [], music: null, sfx: [],
+    scenes: [scene(0, 4, "camera footage"), scene(4, 8, "graphic / screen"), scene(8, 20, "camera footage"), scene(20, 24, "camera footage"), scene(24, 30, "camera footage"), scene(30, 34, "graphic / screen")] };
+  const talking = (t: number) => t < 4 || (t >= 8 && t < 20) || (t >= 24 && t < 30);
+  const faceFrames = Array.from({ length: 340 }, (_, k): [number, never[]] => { const t = k / 10; return [t, (talking(t) ? [[1, 0.4, 0.2, 0.2, 0.3, 0.9, null, null, null, null]] : []) as never]; });
+  const ui = (t0: number) => Array.from({ length: 5 }, (_, k) => text({ start: t0 + k * 0.6, end: t0 + k * 0.6 + 0.55, box: [0.3, 0.26, 0.1 + k * 0.05, 0.03], color: "#888F9A", words: 1 }));
+  const screen = [0.4, 0.5, 0.6, 0.7].map((y, k) => text({ start: 4.2 + k * 0.1, end: 7.6, box: [0.1, y, 0.5, 0.03], color: "#2E3341" }));
+  const logo = [[0, 3.9], [8.1, 19.9], [24.1, 29.9]].map(([a, b]) => text({ start: a, end: b, box: [0.72, 0.04, 0.2, 0.05], color: "#FCFBF6" }));
+  const card = [0.2, 0.35, 0.5, 0.65].map((y) => text({ start: 30.1, end: 33.9, box: [0.2, y, 0.6, 0.05], color: "#EAF0FA" }));
+  const title = text({ start: 10, end: 11, box: [0.3, 0.45, 0.4, 0.06], in: { kind: "pop", ms: 300 }, out: { kind: "pop", ms: 300 } });
+  const m3: ReferenceMeasure = { ...measure, texts: [...ui(4.3), ...screen, ...ui(20.3), ...logo, ...card, title], transitions: [[4, "whip", 100], [8, "whip", 100], [30, "dip-black", 130]], sound: null };
+  // The reference video is "v": the footage the edits below play.
+  const f3 = buildStyleFile({ video: { id: "v", name: "IMG_7692", seconds: 34, width: 720, height: 1280 }, measure: m3, words: Array.from({ length: 75 }, (_, k) => ({ t: k * 0.45, end: k * 0.45 + 0.35 })), cuts: [4, 8, 20, 24, 30],
+    audio: { speech: [[0, 34]], lufs: -14, truePeakDb: -2 }, vision: { frames: faceFrames }, map: map as never });
+  const s3 = referenceSpec(f3);
+  const SKY = 34;
+  const skyCtx: EditContext = { ...ctx, duration: SKY };
+  const skySource: SourceInfo = { ...source, seconds: SKY };
+  const skyEdit = (clips: { start: number; end: number }[], ops: Op[] = []) => {
+    let s = applyOp({ timeline: buildInitialTimeline([], SKY, "clean", [], "v"), name: "t", aspect: "9:16", styleId: "s2" } as Snapshot,
+      { op: "batch", ops: [{ op: "set_captions", on: false }, { op: "set_clips", track: "v1", clips }] } as never, skyCtx).snap;
+    if (ops.length) s = applyOp(s, { op: "batch", ops } as never, skyCtx).snap;
+    return planRender({ kind: "preview", snapshot: s, transcript: [], source: skySource, videoId: "v" });
+  };
+
+  it("the screens' words are not captions: none found rather than the wrong row", () => {
+    expect(f3.captions).toBeNull();
+    expect(f3.captionChunks).toEqual([]);
+  });
+  it("in the spec: a screen's words are its shot, the logo one text with its times, the title a text", () => {
+    const pics = s3.rows.filter((r) => r.kind === "picture");
+    expect(pics.map((r) => [r.start, r.end, r.texts])).toEqual([[4, 8, 9], [20, 24, 5], [30, 34, 4]]);
+    const texts = s3.rows.filter((r) => r.kind === "text");
+    expect(texts.map((r) => [r.start, r.end, r.type ?? null])).toEqual([[0, 29.9, "recurring"], [10, 11, null]]);
+    expect(texts[0].spans).toEqual([[0, 3.9], [8.1, 19.9], [24.1, 29.9]]);
+    const t = specText("sf3", "Skydo", s3);
+    expect(t).toMatch(/^P1 \| 4\.00 \| 8\.00 \| a shot with words in its picture \(9 texts at the .*; a screen or a graphic\) \| a shot with these words in its picture over 4\.00-8\.00: b-roll/m);
+    expect(t).toMatch(/^T1 \| 0\.00 \| 29\.90 \| a text that comes back 3 times in the same place \(a logo or a watermark\) at the top-right, .*; on 0\.00-3\.90, 8\.10-19\.90, 24\.10-29\.90 \|/m);
+  });
+  it("the edit plays the reference's own footage at the same moments: its whips, logo, screens and title are in it", () => {
+    const c = checkAgainstReference(skyEdit([{ start: 0, end: 34 }]), s3, "timing", { sceneCuts: { v: [4, 8, 20, 24, 30] } });
+    expect(c.counts).toEqual({ pass: 10, fail: 0, missing: 0, extra: 0 });
+    expect(c.pass).toBe(true);
+    const t = checkText("IMG_7692", c);
+    expect(t).toMatch(/^C1 cut 4\.00 whip \| its own footage \|  \| PASS \(the reference's own footage plays here at the same moment/m);
+    expect(t).toMatch(/^T1 text 0\.00-29\.90 \| its own footage \|  \| PASS/m);
+  });
+  it("the same footage cut out of order: a cut inside the footage passes on time (the frames say how it cuts); added on top is extra", () => {
+    // 0-4 played at 0-4, then the footage from 30 s (its end card), so nothing after 4 s is at the reference's moment.
+    const p = skyEdit([{ start: 0, end: 6 }, { start: 30, end: 34 }], [{ op: "add_text", text: "LOGO", start: 0, end: 10, y: 0.06, edit: true } as Op]);
+    const rows = planRows(p, { sceneCuts: { v: [4, 8, 20, 24, 30] } });
+    expect(rows.filter((r) => r.kind === "cut").map((r) => [r.start, r.type])).toEqual([[4, "footage"], [6, "cut"]]);
+    const c = checkAgainstReference(p, s3, "timing", { sceneCuts: { v: [4, 8, 20, 24, 30] } });
+    const t = checkText("IMG_7692", c);
+    // C1 at 4 s: the edit's footage cuts there itself (whip baked in or not: the frames say), so only its time is judged.
+    expect(t).toMatch(/^C1 cut 4\.00 whip \| its own footage \|  \| PASS/m);
+    expect(t).toMatch(/^– \| cut 6\.00 \|  \| EXTRA/m);
+    // The logo: the edit's text at the top covers its first time, not the others.
+    expect(t).toMatch(/^T1 text 0\.00-29\.90 \| on 1 of 3 times \|  \| FAIL: on 1 of its 3 times; not on 8\.10-19\.90, 24\.10-29\.90 → put it on 8\.10-19\.90, 24\.10-29\.90 too/m);
+    // The dashboard shot (4-8): the reference's own footage plays at 4-6 (the screen), then its end card: half the shot.
+    expect(t).toMatch(/^P1 picture 4\.00-8\.00 \| its own footage over 50% \|  \| FAIL: its own footage over only 50% of the shot → a shot with these words/m);
+  });
+  it("a cut inside other footage where the reference whips: on time it passes, with a note", () => {
+    const other = { ...s3, video: { ...s3.video, id: "elsewhere" } };
+    const c = checkAgainstReference(skyEdit([{ start: 0, end: 10 }]), other, "timing", { sceneCuts: { v: [4, 8] } });
+    const c1 = c.rows.find((r) => r.ref?.id === "C1")!;
+    expect(c1).toMatchObject({ verdict: "pass", dStart: 0 });
+    expect(c1.note).toMatch(/the clip's footage cuts here itself; whether it cuts with a whip like the reference, the preview's frames say/);
+    expect(checkText("x", c)).toMatch(/^C1 cut 4\.00 whip \| cut 4\.00 in the footage \| \+0\.00 \| PASS \(the clip's footage cuts here itself/m);
   });
 });

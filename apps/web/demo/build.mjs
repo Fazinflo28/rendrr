@@ -26,7 +26,8 @@ const res = await build({
     name: "demo",
     setup(b) {
       b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: resolve(here, "navigation.js") }));
-      b.onResolve({ filter: /^\.\/api$/ }, (a) => (a.importer.includes("/src/rendrr/") ? { path: resolve(here, "api.js") } : undefined));
+      // The app's api module, from its own folder or a folder inside it (editor/panels.js imports "../api"): the demo's.
+      b.onResolve({ filter: /^\.\.?\/api$/ }, (a) => (a.importer.includes("/src/rendrr/") && resolve(dirname(a.importer), a.path) === resolve(web, "src/rendrr/api") ? { path: resolve(here, "api.js") } : undefined));
       b.onResolve({ filter: /^rendrr-fake-api$/ }, () => ({ path: "fake-api", namespace: "fake" }));
       b.onLoad({ filter: /.*/, namespace: "fake" }, () => ({ contents: hooked + "\nexport { api };", loader: "js" }));
     },

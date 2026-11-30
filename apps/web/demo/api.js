@@ -8,8 +8,25 @@ import { desktopApp, forgetVerifier, newChallenge, s256, savedVerifier } from ".
 import { demoBillingApi } from "./billingDemo.js";
 import { demoAssetsApi } from "./assetsDemo.js";
 import { MOTION_TEMPLATES, motionTemplateLite, motionTemplateText } from "../../../packages/shared/src/motionTemplate.ts";
+import { referenceSpec } from "../../../packages/shared/src/recreate.ts";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Recreate's breakdowns asked for, by edit: "measuring" for 1.5 s, then the spec of a made-up 12 s reference.
+const demoBreaks = {};
+const DEMO_STYLE = {
+  v: 3, video: { id: "ref", name: "Reference", seconds: 12, size: [720, 1280], shape: "9:16" }, cuts: [2, 4, 7.5], captionChunks: [[0.3, 0.8, 2], [0.8, 1.4, 2], [1.4, 1.9, 1]],
+  captions: { y: 0.65, x: 0.5, heightShare: 0.04, sizePct: 5, color: "#FFFFFF", highlight: null, stroke: null, box: null, weight: "bold", weightRatio: 0.15, wordsAtOnce: 2, changesPerSec: 2, chunkSec: 0.5, animation: "pop", lines: 1, onScreenShare: 0.8 },
+  textGraphics: [{ start: 2.1, end: 3.6, box: [0.2, 0.45, 0.6, 0.06], heightShare: 0.06, color: "#FFFFFF", boxColor: "#1E1E1E", stroke: null, weight: "black", place: "middle", in: { kind: "slide", ms: 300, easing: "ease-out" }, out: { kind: "cut", ms: 0 } }],
+  transitions: { counts: { whip: 2 }, nonCutPerMin: 10, list: [[2, "whip", 120], [4, "whip", 160]] }, zooms: null, sound: { hits: [[4, -12]] }, pacing: {}, textHabits: {}, grade: null, moments: [], notMeasured: [],
+};
+function demoRefBreakdown(id) {
+  const b = demoBreaks[id];
+  const ref = { id: "ref", name: "Reference" };
+  if (!b) return { reference: ref, status: "none", progress: 0, error: null, styleFileId: null, spec: null };
+  const left = Date.now() - b.at;
+  if (left < 1500) return { reference: ref, status: "measuring", progress: Math.round((left / 1500) * 100), error: null, styleFileId: "sf-demo", spec: null };
+  return { reference: ref, status: "ready", progress: 100, error: null, styleFileId: "sf-demo", spec: referenceSpec(DEMO_STYLE) };
+}
 const waitingEdits = new Set(); // Recreate's edits still waiting for their footage
 const playable = {}; // videoId -> blob URL of the file picked in this tab, so the editor can play it
 
@@ -353,6 +370,21 @@ Object.assign(api, {
     const side = globalThis.__rendrrDemoSideways ? { sideways: { [p.videoId]: globalThis.__rendrrDemoSideways } } : {};
     return { ...(src ? { ...q, video: { ...q.video, proxyUrl: src } } : q), audioMedia: { ...sounds }, ...side, peaks: { [p.videoId]: demoPeaks(p) } };
   },
+  // Recreate (reanimate's port): the attached reference's breakdown, measured on request (the real API measures it;
+  // here a made-up style file run through the real spec code), and the edit checked against it.
+  getBreakdown: async (id) => demoRefBreakdown(id),
+  startBreakdown: async (id) => { demoBreaks[id] = { at: Date.now() }; return demoRefBreakdown(id); },
+  compareReference: async (id) => {
+    await wait(500);
+    const b = demoRefBreakdown(id), rows = (b.spec?.rows || []).filter((r) => r.kind !== "caption");
+    const out = rows.map((r, k) => k === 1 ? { ref: r, edit: { ...r, start: r.start + 0.2 }, dStart: 0.2, dEnd: null, verdict: "fail", why: ["starts 0.20 s late"], fix: "move the cut −0.20 s" }
+      : k === 3 ? { ref: r, edit: null, dStart: null, dEnd: null, verdict: "missing", why: ["nothing in the edit within 0.5 s"], fix: "a sound effect on a3 here" }
+      : { ref: r, edit: r, dStart: 0, dEnd: r.end != null ? 0 : null, verdict: "pass", why: [] });
+    out.push({ ref: null, edit: { id: "c9", kind: "cut", start: 6.4, end: null, what: "cut" }, dStart: null, dEnd: null, verdict: "extra", why: ["the reference has no cut near 6.40 s"], fix: "join the clips either side" });
+    const counts = { pass: out.filter((r) => r.verdict === "pass").length, fail: 1, missing: 1, extra: 1 };
+    return { text: "CHECK", sheets: globalThis.__demoCompareSheet ? [globalThis.__demoCompareSheet] : [], check: { fidelity: "timing", from: 0, to: 12, graphics: 0, length: { ref: 12, edit: 11.96, pass: true }, rows: out, habits: [{ what: "caption chunk length", ref: "0.50 s", edit: "0.55 s", pass: true }], counts, pass: false },
+      report: { cuts: { pairs: [{ ref: 2, render: 2.2, errorS: 0.2 }, { ref: 4, render: 4, errorS: 0 }], extra: [] }, meanMismatch: 0.42 }, styleFileId: "sf-demo", renderId: "r-demo" };
+  },
   // Rendrr's marks where they play (the real API measures them): pauses between lines, a filler, and an AI's note.
   getProjectMarks: async (id) => {
     const p = await getProject(id);
@@ -634,6 +666,8 @@ Object.assign(api, {
   recreateTemplate: async (id, body) => { await wait(300); (globalThis.__demoRecreates ||= []).push({ id, slots: Object.keys(body?.slots || {}) }); const list = await api.listProjects?.(); return { projectId: list?.[0]?.id || "demo" }; },
 });
 
+// Test scripts reach the fake backend (attach a reference to an edit, as the server keeps it).
+globalThis.__demoApi = api;
 export { api };
 // The browser tests reach the demo API (to set up a board as Claude would make it).
 globalThis.__rendrrDemoApi = api;

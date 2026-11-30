@@ -15,14 +15,16 @@ import type { StyleFile, TextMotion } from "./styleFile";
  *  style: the habits only (cuts a minute, shot lengths, texts, zooms, transitions, captions), not moment by moment. */
 export type Fidelity = "timing" | "pixel" | "style";
 export const FIDELITIES: Fidelity[] = ["timing", "pixel", "style"];
-export type SpecKind = "cut" | "text" | "caption" | "zoom" | "hit";
-/** A row: what happens, when (seconds), and how. type: a cut's transition (cut, flash, dip-black, whip, dissolve...) or
- *  a zoom's (punch, slow); inKind/outKind: a text's entrance and exit (cut = straight on), in ms. */
+export type SpecKind = "cut" | "text" | "caption" | "zoom" | "hit" | "picture";
+/** A row: what happens, when (seconds), and how. type: a cut's transition (cut, flash, dip-black, whip, dissolve...),
+ *  a zoom's (punch, slow, pan), an edit's cut inside its footage ("footage") or a text that comes back ("recurring");
+ *  inKind/outKind: a text's entrance and exit (cut = straight on), in ms. spans: each time a recurring text is on.
+ *  picture: a shot whose picture has words in it (a website, a dashboard, an end card), texts: how many. */
 export type SpecRow = {
   id: string; kind: SpecKind; start: number; end: number | null; what: string;
   type?: string; ms?: number; scale?: number; words?: number;
   inKind?: string; inMs?: number; outKind?: string; outMs?: number; easing?: string | null;
-  place?: string; color?: string; heightShare?: number;
+  place?: string; color?: string; heightShare?: number; spans?: [number, number][]; texts?: number;
 };
 export type ReferenceSpec = {
   video: StyleFile["video"];
@@ -67,14 +69,30 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
     const tr = trAt(c), type = tr ? tr[1] : "cut";
     rows.push({ id: `C${++n}`, kind: "cut", start: r3(c), end: null, type, ...(tr ? { ms: tr[2] } : {}), what: type === "cut" ? "cut" : `cut with a ${type} (${tr![2]} ms)` });
   }
+  // Words in the picture: a scene with no speaker that shows four texts and more (a website, a dashboard, a document,
+  // an end card) is a shot whose picture has words in it, not texts laid over it one by one: one row for the shot.
+  const ts = f.textGraphics.filter((t) => inside(t.start, t.end));
+  const inPicture = new Set<TextG>();
   n = 0;
-  for (const g of textGroups(f.textGraphics.filter((t) => inside(t.start, t.end)))) {
-    const t = g.first;
-    const what = g.texts > 1
-      ? `${g.texts} texts come on together (${g.places.join(", ")}), the first ${Math.round(t.heightShare * 1000) / 10}% tall, ${t.color}${t.boxColor ? ` on a ${t.boxColor} box` : ""}; in ${motionText(t.in)}`
-      : `${g.flicker ? "a text that stays on (the same box, read again and again: a logo or a title)" : "text"} at the ${t.place}, ${Math.round(t.heightShare * 1000) / 10}% tall, ${t.color}${t.boxColor ? ` on a ${t.boxColor} box` : ""}${t.stroke ? `, ${t.stroke} outline` : ""}, ${t.weight}; in ${motionText(t.in)}, out ${motionText(g.last.out)}`;
+  for (const sc of f.map?.scenes ?? []) {
+    if (sc.kind === "talking head" || !inside(sc.start, sc.end)) continue;
+    const mine = ts.filter((t) => Math.max(0, Math.min(t.end, sc.end) - Math.max(t.start, sc.start)) >= (t.end - t.start) * 0.5);
+    if (mine.length < 4) continue;
+    for (const t of mine) inPicture.add(t);
+    const places = [...new Set(mine.map((t) => t.place))];
+    rows.push({ id: `P${++n}`, kind: "picture", start: r3(sc.start), end: r3(sc.end), texts: mine.length, place: places[0],
+      what: `a shot with words in its picture (${mine.length} texts at the ${places.slice(0, 4).join(", ")}${places.length > 4 ? "..." : ""}; ${sc.kind === "graphic / screen" ? "a screen or a graphic" : "footage"}${sc.says ? ` over "${sc.says.slice(0, 40)}"` : ""})` });
+  }
+  n = 0;
+  for (const g of textGroups(ts.filter((t) => !inPicture.has(t)))) {
+    const t = g.first, look = `${Math.round(t.heightShare * 1000) / 10}% tall, ${t.color}${t.boxColor ? ` on a ${t.boxColor} box` : ""}`;
+    const what = g.spans
+      ? `a text that comes back ${g.spans.length} times in the same place (a logo or a watermark) at the ${t.place}, ${look}, ${t.weight}; on ${g.spans.map(([a, b]) => `${a.toFixed(2)}-${b.toFixed(2)}`).join(", ")}`
+      : g.texts > 1
+      ? `${g.texts} texts come on together (${g.places.join(", ")}), the first ${look}; in ${motionText(t.in)}`
+      : `${g.flicker ? "a text that stays on (the same box, read again and again: a logo or a title)" : "text"} at the ${t.place}, ${look}${t.stroke ? `, ${t.stroke} outline` : ""}, ${t.weight}; in ${motionText(t.in)}, out ${motionText(g.last.out)}`;
     rows.push({ id: `T${++n}`, kind: "text", start: r3(g.start), end: r3(g.end), place: t.place, color: t.color, heightShare: t.heightShare,
-      inKind: t.in.kind, inMs: t.in.ms, outKind: g.last.out.kind, outMs: g.last.out.ms, easing: t.in.easing ?? null, what });
+      inKind: t.in.kind, inMs: t.in.ms, outKind: g.last.out.kind, outMs: g.last.out.ms, easing: t.in.easing ?? null, what, ...(g.spans ? { type: "recurring", spans: g.spans } : {}) });
   }
   n = 0;
   // Camera moves: the map's (every zoom and pan with its length and easing, from the picture itself) when the style file
@@ -112,11 +130,12 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
     ],
   };
 }
-const order = (k: SpecKind) => ["cut", "zoom", "hit", "text", "caption"].indexOf(k);
+const order = (k: SpecKind) => ["cut", "picture", "zoom", "hit", "text", "caption"].indexOf(k);
 type TextG = StyleFile["textGraphics"][number];
 /** Texts as the eye sees them: one that the measuring lost and found again in the same place (the same box, a logo over
- *  a busy picture) is one text that stays on; several that come on at the same moment (an end card's lines) are one. */
-function textGroups(ts: TextG[]): { start: number; end: number; first: TextG; last: TextG; texts: number; places: string[]; flicker: boolean }[] {
+ *  a busy picture) is one text that stays on; the same box coming back three times and more, whatever the gap, is one
+ *  text with its times (a logo on every talking shot); several that come on at the same moment are one. */
+function textGroups(ts: TextG[]): { start: number; end: number; first: TextG; last: TextG; texts: number; places: string[]; flicker: boolean; spans?: [number, number][] }[] {
   const same = (a: TextG, b: TextG) => a.place === b.place && Math.abs(a.box[0] - b.box[0]) < 0.03 && Math.abs(a.box[1] - b.box[1]) < 0.03 && Math.abs(a.box[2] - b.box[2]) < 0.04 && Math.abs(a.heightShare - b.heightShare) <= Math.max(a.heightShare, b.heightShare) * 0.2;
   // 1. The same box again within a second: one text that stays on.
   const runs: { first: TextG; last: TextG; start: number; end: number; n: number }[] = [];
@@ -124,9 +143,17 @@ function textGroups(ts: TextG[]): { start: number; end: number; first: TextG; la
     const r = runs.find((x) => same(x.last, t) && t.start - x.end <= 1);
     if (r) { r.last = t; r.end = Math.max(r.end, t.end); r.n++; } else runs.push({ first: t, last: t, start: t.start, end: t.end, n: 1 });
   }
-  // 2. Coming on within 0.15 s of each other (three or more): one row.
+  // 2. The same box back three times and more: one row with each of its times.
   const out: ReturnType<typeof textGroups> = [];
-  const sorted = runs.sort((a, b) => a.start - b.start);
+  const clusters: (typeof runs)[] = [];
+  for (const r of runs) { const c = clusters.find((g) => same(g[0].first, r.first)); if (c) c.push(r); else clusters.push([r]); }
+  const rest: typeof runs = [];
+  for (const c of clusters) {
+    if (c.length < 3) { rest.push(...c); continue; }
+    out.push({ start: c[0].start, end: Math.max(...c.map((x) => x.end)), first: c[0].first, last: c[c.length - 1].last, texts: 1, places: [c[0].first.place], flicker: false, spans: c.map((x): [number, number] => [r3(x.start), r3(x.end)]) });
+  }
+  // 3. Coming on within 0.15 s of each other (three or more): one row.
+  const sorted = rest.sort((a, b) => a.start - b.start);
   for (let k = 0; k < sorted.length;) {
     let j = k + 1;
     while (j < sorted.length && sorted[j].start - sorted[k].start <= 0.15) j++;
@@ -165,7 +192,9 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
 }
 function hint(r: SpecRow): string {
   if (r.kind === "cut") return r.type === "cut" ? "a cut here (split_clip / trim_clip / set_clips)" : `set_transition ${r.type === "dissolve" ? "dissolve" : r.type} duration ${((r.ms ?? 400) / 1000).toFixed(2)} on the clip after the cut`;
-  if (r.kind === "text") return `add_text start ${r.start.toFixed(2)} end ${(r.end ?? r.start).toFixed(2)}, anim ${animFor(r.inKind)}${r.inKind === "slide" ? "" : ""}, at the ${r.place}`;
+  if (r.kind === "picture") return `a shot with these words in its picture over ${r.start.toFixed(2)}-${(r.end ?? r.start).toFixed(2)}: b-roll (a screen recording, a screenshot, footage) or create_graphic, not add_text one by one`;
+  if (r.kind === "text" && r.spans) return `the logo or text on each of its times (add_footage the logo as an element, or add_text, at the ${r.place}); if it should stay on the whole video, one element over all of it`;
+  if (r.kind === "text") return `add_text start ${r.start.toFixed(2)} end ${(r.end ?? r.start).toFixed(2)}, anim ${animFor(r.inKind)}, at the ${r.place}`;
   if (r.kind === "zoom") return r.type === "pan" ? `set_keyframes x/y on the clip over ${r.start.toFixed(2)}-${(r.end ?? r.start).toFixed(2)}${r.easing ? `, ease ${r.easing}` : ""}` : r.type === "slow" ? `add_zoom over ${r.start.toFixed(2)}-${(r.end ?? r.start).toFixed(2)} scale ${r.scale}, or set_keyframes scale${r.easing ? ` (ease ${r.easing})` : ""}` : `set_framing scale on the clip after the cut (about ${r.scale}x the clip before), or add_zoom mode punch`;
   if (r.kind === "hit") return `a ${r.type && r.type !== "hit" ? r.type + " " : ""}sound effect on a3 here (set_clips track a3 with an sfxId)`;
   return "";
@@ -190,18 +219,22 @@ export function planRows(p: RenderPlan, o: { sceneCuts?: Record<string, number[]
     if (a.videoId !== b.videoId || Math.abs(b.srcIn - a.srcOut) > 1.5 / fps) cutTimes.push(b.start);
   }
   for (const b of p.broll) if (!b.keys?.length && !b.behind) { if (b.start > 0.02) cutTimes.push(b.start); if (b.end < p.outputSeconds - 0.02) cutTimes.push(b.end); }
-  // Cuts inside the footage: a scene cut of a clip's video inside what it plays, where it plays in the edit.
+  // Cuts inside the footage: a scene cut of a clip's video inside what it plays, where it plays in the edit. The edit
+  // did not make them (the footage cuts there itself), so how they cut (a whip baked in?) is for the frames to say.
+  const innerTimes: number[] = [];
   const inner = (vid: string | undefined, a: number, b: number, at: (c: number) => number) => {
-    for (const c of (vid && o.sceneCuts?.[vid]) || []) if (c > a + 1 / fps && c < b - 1 / fps) cutTimes.push(at(c));
+    for (const c of (vid && o.sceneCuts?.[vid]) || []) if (c > a + 1 / fps && c < b - 1 / fps) innerTimes.push(at(c));
   };
   for (const part of p.parts) { const r = part.rate ?? 1; if (r > 0) inner(part.videoId, part.srcIn, part.srcOut, (c) => part.start + (c - part.srcIn) / r); }
   for (const b of p.broll) if (!b.behind) inner(b.videoId, b.sourceStart, b.sourceStart + (b.end - b.start), (c) => b.start + (c - b.sourceStart));
-  const uniq = [...new Set(cutTimes.map((t) => r3(t)))].sort((a, b) => a - b).filter((t, k, a) => !k || t - a[k - 1] > 0.5 / fps);
+  const footage = new Set(innerTimes.filter((t) => !cutTimes.some((c) => Math.abs(c - t) <= 1.5 / fps)).map((t) => r3(t)));
+  const uniq = [...new Set([...cutTimes, ...innerTimes].map((t) => r3(t)))].sort((a, b) => a - b).filter((t, k, a) => !k || t - a[k - 1] > 0.5 / fps);
   let n = 0;
   for (const t of uniq) {
     const x = tr.find((q) => Math.abs(q.at - t) <= 1.5 / fps);
-    const type = x ? x.type : "cut";
-    rows.push({ id: `c${++n}`, kind: "cut", start: t, end: null, type, ...(x ? { ms: Math.round((x.end - x.start) * 1000) } : {}), what: type === "cut" ? "cut" : `cut with a ${type} (${Math.round(((x!.end - x!.start) * 1000))} ms)` });
+    const type = x ? x.type : footage.has(t) ? "footage" : "cut";
+    rows.push({ id: `c${++n}`, kind: "cut", start: t, end: null, type, ...(x ? { ms: Math.round((x.end - x.start) * 1000) } : {}),
+      what: type === "cut" ? "cut" : type === "footage" ? "a cut inside the footage (the clip cuts there itself)" : `cut with a ${type} (${Math.round(((x!.end - x!.start) * 1000))} ms)` });
   }
   n = 0;
   for (const t of p.texts ?? []) {
@@ -251,7 +284,9 @@ export function planRows(p: RenderPlan, o: { sceneCuts?: Record<string, number[]
 // The check
 // ---------------------------------------------------------------------------------------------
 export type RowVerdict = "pass" | "fail" | "missing" | "extra";
-export type RowCheck = { ref: SpecRow | null; edit: SpecRow | null; dStart: number | null; dEnd: number | null; verdict: RowVerdict; why: string[]; fix?: string };
+/** shown: what the edit has, in words, when no one row of it is the match (its own footage, b-roll over a shot, a logo
+ *  on 5 of 5 times); note: a remark that is not a failure (the footage cuts there itself: the frames say how). */
+export type RowCheck = { ref: SpecRow | null; edit: SpecRow | null; dStart: number | null; dEnd: number | null; verdict: RowVerdict; why: string[]; fix?: string; shown?: string; note?: string };
 export type HabitCheck = { what: string; ref: string; edit: string; pass: boolean };
 export type ReferenceCheck = {
   fidelity: Fidelity; from: number; to: number;
@@ -268,15 +303,30 @@ export type ReferenceCheck = {
  *  edit time 0..to-from. */
 export function checkAgainstReference(plan: RenderPlan, spec: ReferenceSpec, fidelity: Fidelity = "timing", o: { sceneCuts?: Record<string, number[]> } = {}): ReferenceCheck {
   const off = spec.from, refLen = r3(spec.to - spec.from), editLen = r3(plan.outputSeconds);
-  const ref = spec.rows.map((r) => ({ ...r, start: r3(r.start - off), end: r.end == null ? null : r3(r.end - off) }));
+  const ref = spec.rows.map((r) => ({ ...r, start: r3(r.start - off), end: r.end == null ? null : r3(r.end - off), ...(r.spans ? { spans: r.spans.map(([a, b]): Span => [r3(a - off), r3(b - off)]) } : {}) }));
   const edit = planRows(plan, o).filter((r) => r.start < refLen + MATCH_WINDOW);
   const rows: RowCheck[] = [];
   const habits: HabitCheck[] = [];
-  const oneToOne: SpecKind[] = fidelity === "style" ? [] : fidelity === "pixel" ? ["cut", "text", "zoom", "hit", "caption"] : ["cut", "text", "zoom", "hit"];
+  const oneToOne: SpecKind[] = fidelity === "style" ? [] : fidelity === "pixel" ? ["picture", "cut", "text", "zoom", "hit", "caption"] : ["picture", "cut", "text", "zoom", "hit"];
+  // Where the edit plays the reference's own footage at the same moment (its picture, its sound): what the reference
+  // has there is in the edit too, burnt into the picture (a text, a caption, a whip, a camera move) or in the sound.
+  const own = ownFootage(plan, spec.video.id, off);
+  const isOwn = (r: SpecRow) => r.kind === "hit" ? covers(own.sound, r.start - 0.05, r.start + 0.15)
+    : r.kind === "cut" ? covers(own.picture, r.start - 0.1, r.start + 0.1)
+    : (r.spans ?? [[r.start, r.end ?? r.start + 0.1] as Span]).every(([a, b]) => covers(own.picture, a + 0.02, Math.max(a + 0.04, b - 0.02)));
+  const used = new Set<SpecRow>();
   for (const kind of oneToOne) {
-    const rs = ref.filter((r) => r.kind === kind), es = edit.filter((r) => r.kind === kind);
-    const used = new Set<SpecRow>();
+    // A text that comes back (a logo) first: it takes the edit's texts on its times before one-off texts are matched.
+    const rs = ref.filter((r) => r.kind === kind).sort((a, b) => (a.spans ? 0 : 1) - (b.spans ? 0 : 1) || a.start - b.start), es = edit.filter((r) => r.kind === kind);
     for (const r of rs) {
+      if (isOwn(r)) {
+        // The footage's own cut is in the edit's rows too (read from its scene cuts): that one is this.
+        if (kind === "cut") { const e = es.find((x) => !used.has(x) && Math.abs(x.start - r.start) <= TIMING_LIMIT); if (e) used.add(e); }
+        rows.push({ ref: r, edit: null, dStart: null, dEnd: null, verdict: "pass", why: [], shown: "its own footage", note: "the reference's own footage plays here at the same moment, so this is in the edit's picture or sound" });
+        continue;
+      }
+      if (kind === "picture") { rows.push(pictureCheck(r, plan, edit, used, own.picture)); continue; }
+      if (r.spans) { rows.push(recurringCheck(r, plan, es, used)); continue; }
       // The nearest of the same kind; one made the same way (a flash for a flash, a slow zoom for a slow zoom) first.
       const cost = (e: SpecRow) => Math.abs(e.start - r.start) + ((e.type ?? "") === (r.type ?? "") ? 0 : 0.3);
       let best: SpecRow | null = null;
@@ -285,7 +335,8 @@ export function checkAgainstReference(plan: RenderPlan, spec: ReferenceSpec, fid
       used.add(best);
       rows.push(judge(r, best, fidelity));
     }
-    for (const e of es) if (!used.has(e)) rows.push({ ref: null, edit: e, dStart: null, dEnd: null, verdict: "extra", why: [`the reference has no ${kind === "hit" ? "sound hit" : kind} near ${e.start.toFixed(2)} s`], fix: kind === "cut" ? "join the clips either side (no cut here)" : kind === "text" ? "delete this text or move it" : kind === "zoom" ? "take this zoom off" : kind === "hit" ? "take this sound effect off" : "" });
+    for (const e of es) if (!used.has(e)) rows.push({ ref: null, edit: e, dStart: null, dEnd: null, verdict: "extra", why: [`the reference has no ${kind === "hit" ? "sound hit" : kind} near ${e.start.toFixed(2)} s`],
+      fix: kind === "cut" ? (e.type === "footage" ? "the clip's own footage cuts here: play a stretch of it without that cut, or another clip" : "join the clips either side (no cut here)") : kind === "text" ? "delete this text or move it" : kind === "zoom" ? "take this zoom off" : kind === "hit" ? "take this sound effect off" : "" });
   }
   rows.sort((a, b) => (a.ref ?? a.edit)!.start - (b.ref ?? b.edit)!.start);
 
@@ -310,7 +361,7 @@ export function checkAgainstReference(plan: RenderPlan, spec: ReferenceSpec, fid
     const shot = (cuts: number[], len: number) => len / (cuts.length + 1);
     const a = shot(ref.filter((r) => r.kind === "cut").map((r) => r.start), refLen), b = shot(edit.filter((r) => r.kind === "cut").map((r) => r.start), editLen);
     habits.push({ what: "average shot", ref: `${a.toFixed(2)} s`, edit: `${b.toFixed(2)} s`, pass: Math.abs(b - a) <= a * 0.15 });
-    const nonCut = (xs: SpecRow[]) => xs.filter((r) => r.kind === "cut" && r.type !== "cut").length;
+    const nonCut = (xs: SpecRow[]) => xs.filter((r) => r.kind === "cut" && r.type !== "cut" && r.type !== "footage").length;
     habits.push({ what: "transitions that are not plain cuts", ref: `${nonCut(ref)}`, edit: `${nonCut(edit)}`, pass: Math.abs(nonCut(ref) / Math.max(1, refLen) - nonCut(edit) / Math.max(1, editLen)) * 60 <= 1 });
   }
   // The look (pixel): the captions' place, size and colour against the reference's.
@@ -335,7 +386,10 @@ function judge(r: SpecRow, e: SpecRow, fidelity: Fidelity): RowCheck {
   const dStart = r3(e.start - r.start), dEnd = r.end != null && e.end != null ? r3(e.end - r.end) : null;
   if (Math.abs(dStart) > TIMING_LIMIT) why.push(`starts ${Math.abs(dStart).toFixed(2)} s ${dStart > 0 ? "late" : "early"}`);
   if (dEnd != null && Math.abs(dEnd) > TIMING_LIMIT) why.push(`ends ${Math.abs(dEnd).toFixed(2)} s ${dEnd > 0 ? "late" : "early"}`);
-  if (r.kind === "cut" && (r.type ?? "cut") !== (e.type ?? "cut")) why.push(`a ${e.type} where the reference has ${r.type === "cut" ? "a plain cut" : `a ${r.type}`}`);
+  // A cut inside the footage: the edit did not make it, and how it cuts (a whip baked in?) only the frames can say.
+  const inFootage = r.kind === "cut" && e.type === "footage";
+  if (inFootage) { /* timing only */ }
+  else if (r.kind === "cut" && (r.type ?? "cut") !== (e.type ?? "cut")) why.push(`a ${e.type} where the reference has ${r.type === "cut" ? "a plain cut" : `a ${r.type}`}`);
   else if (r.kind === "cut" && r.ms != null && e.ms != null && Math.abs(r.ms - e.ms) > 80) why.push(`the ${r.type} takes ${e.ms} ms, the reference's ${r.ms} ms`);
   if (r.kind === "text") {
     const ri = r.inKind === "wipe" ? "slide" : r.inKind, ro = r.outKind === "wipe" ? "slide" : r.outKind;
@@ -346,7 +400,61 @@ function judge(r: SpecRow, e: SpecRow, fidelity: Fidelity): RowCheck {
   }
   if (r.kind === "zoom" && r.scale && e.scale && Math.abs(e.scale / r.scale - 1) > 0.1) why.push(`${e.scale}x where the reference has ${r.scale}x`);
   if (r.kind === "zoom" && r.type !== e.type) why.push(`a ${e.type} zoom where the reference has a ${r.type} one`);
-  return { ref: r, edit: e, dStart, dEnd, verdict: why.length ? "fail" : "pass", why, ...(why.length ? { fix: fixFor(r, e, dStart, dEnd) } : {}) };
+  return { ref: r, edit: e, dStart, dEnd, verdict: why.length ? "fail" : "pass", why, ...(why.length ? { fix: fixFor(r, e, dStart, dEnd) } : {}),
+    ...(inFootage ? { note: `the clip's footage cuts here itself${r.type && r.type !== "cut" ? `; whether it cuts with a ${r.type} like the reference, the preview's frames say` : ""}` } : {}) };
+}
+type Span = [number, number];
+function mergeSp(xs: Span[]): Span[] {
+  return [...xs].filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]).reduce<Span[]>((o, [a, b]) => { const l = o[o.length - 1]; if (l && a <= l[1] + 1e-6) l[1] = Math.max(l[1], b); else o.push([a, b]); return o; }, []);
+}
+/** Seconds of a..b that the spans cover. */
+const coverLen = (xs: Span[], a: number, b: number) => mergeSp(xs).reduce((s, [x, y]) => s + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
+const covers = (xs: Span[], a: number, b: number) => coverLen(xs, a, b) >= b - a - 0.04;
+/** Where the edit shows the reference video's picture, and plays its sound, at the reference's own moment (edit seconds;
+ *  edit time t is reference time t + off): its V1 parts and full-frame b-roll of it, less other full-frame b-roll. */
+function ownFootage(p: RenderPlan, refId: string | undefined, off: number): { picture: Span[]; sound: Span[] } {
+  if (!refId) return { picture: [], sound: [] };
+  const lines = (src: number, at: number, rate = 1) => Math.abs(rate - 1) < 0.01 && Math.abs(src - at - off) <= TIMING_LIMIT;
+  const full = p.broll.filter((b) => !b.behind && !b.keys?.length);
+  const mine = (b: (typeof full)[number]) => b.videoId === refId && lines(b.sourceStart, b.start);
+  const parts: Span[] = p.parts.filter((x) => x.videoId === refId && lines(x.srcIn, x.start, x.rate ?? 1)).map((x) => [x.start, x.end]);
+  const over = mergeSp(full.filter((b) => !mine(b)).map((b): Span => [b.start, b.end]));
+  const picture = mergeSp(parts).flatMap(([a, b]) => {
+    const out: Span[] = []; let at = a;
+    for (const [x, y] of over) { if (y <= at || x >= b) continue; if (x > at) out.push([at, x]); at = Math.max(at, y); }
+    if (at < b) out.push([at, b]);
+    return out;
+  });
+  picture.push(...full.filter(mine).map((b): Span => [b.start, b.end]));
+  const sound = p.sound.filter((x) => x.videoId === refId && !x.muted && !x.silent && lines(x.srcIn, x.start, x.rate ?? 1)).map((x): Span => [x.start, x.end]);
+  return { picture: mergeSp(picture), sound: mergeSp(sound) };
+}
+/** A shot whose picture has words in it: the edit puts a picture of its own there (b-roll, a graphic, other footage, or
+ *  its own texts inside the shot) for most of it. */
+function pictureCheck(r: SpecRow, plan: RenderPlan, edit: SpecRow[], used: Set<SpecRow>, own: Span[]): RowCheck {
+  const a = r.start, b = r.end ?? r.start, len = Math.max(0.04, b - a);
+  const texts = edit.filter((e) => e.kind === "text" && !used.has(e) && e.start >= a - TIMING_LIMIT && (e.end ?? e.start) <= b + TIMING_LIMIT);
+  for (const e of texts) used.add(e);
+  const lay: Span[] = [...plan.broll.filter((x) => !x.behind).map((x): Span => [x.start, x.end]), ...plan.graphics.map((x): Span => [x.start, x.end]),
+    ...plan.parts.filter((x) => x.videoId !== plan.sources[0]).map((x): Span => [x.start, x.end]), ...texts.map((e): Span => [e.start, e.end ?? e.start]), ...own];
+  const share = coverLen(lay, a, b) / len, pct = `${Math.round(share * 100)}%`;
+  const what = [plan.broll.some((x) => !x.behind && x.end > a && x.start < b) && "b-roll", plan.graphics.some((x) => x.end > a && x.start < b) && "a graphic", texts.length && `${texts.length} ${texts.length === 1 ? "text" : "texts"}`, coverLen(own, a, b) > 0.04 && "its own footage"].filter(Boolean).join(", ") || "other footage";
+  if (share >= 0.7) return { ref: r, edit: null, dStart: null, dEnd: null, verdict: "pass", why: [], shown: `${what} over ${pct}`, note: "the preview's frames check what the picture says" };
+  if (share < 0.1) return { ref: r, edit: null, dStart: null, dEnd: null, verdict: "missing", why: ["the edit shows its main footage here, with no picture of its own"], fix: hint(r) };
+  return { ref: r, edit: null, dStart: null, dEnd: null, verdict: "fail", why: [`${what} over only ${pct} of the shot`], shown: `${what} over ${pct}`, fix: hint(r) };
+}
+/** A text that comes back (a logo): the edit has a text in about the same place, or an element, on every one of its
+ *  times (on longer is fine: a logo that never leaves covers them all). */
+function recurringCheck(r: SpecRow, plan: RenderPlan, es: SpecRow[], used: Set<SpecRow>): RowCheck {
+  const spans = r.spans ?? [], band = (pl?: string) => (pl ?? "").split("-")[0];
+  const mine = es.filter((e) => !used.has(e) && band(e.place) === band(r.place) && spans.some(([a, b]) => Math.min(b, e.end ?? e.start) > Math.max(a, e.start)));
+  for (const e of mine) used.add(e);
+  const lay: Span[] = [...mine.map((e): Span => [e.start, e.end ?? e.start]), ...plan.broll.filter((x) => !x.behind && x.keys?.length).map((x): Span => [x.start, x.end])];
+  const on = spans.filter(([a, b]) => coverLen(lay, a, b) >= (b - a) * 0.9);
+  const off = spans.filter((sp) => !on.includes(sp)).map(([a, b]) => `${a.toFixed(2)}-${b.toFixed(2)}`);
+  if (on.length === spans.length) return { ref: r, edit: null, dStart: null, dEnd: null, verdict: "pass", why: [], shown: `on ${on.length} of ${spans.length} times` };
+  if (!on.length && !mine.length) return { ref: r, edit: null, dStart: null, dEnd: null, verdict: "missing", why: [`nothing at the ${band(r.place)} on any of its ${spans.length} times`], fix: hint(r) };
+  return { ref: r, edit: null, dStart: null, dEnd: null, verdict: "fail", why: [`on ${on.length} of its ${spans.length} times; not on ${off.join(", ")}`], shown: `on ${on.length} of ${spans.length} times`, fix: `put it on ${off.join(", ")} too (or keep it on the whole video)` };
 }
 function fixFor(r: SpecRow, e: SpecRow, dStart: number, dEnd: number | null): string {
   if (r.kind === "cut") return Math.abs(dStart) > TIMING_LIMIT ? `move the cut ${sgn(-dStart)} s (roll_edit by ${r3(-dStart)} on the clip after it, or trim_clip)` : `set_transition ${r.type} duration ${((r.ms ?? 400) / 1000).toFixed(2)}`;
@@ -372,9 +480,9 @@ export function checkText(name: string, c: ReferenceCheck): string {
     L.push("Rows (reference | edit | error start/end | result):");
     for (const r of c.rows.slice(0, 160)) {
       const a = r.ref ? `${r.ref.id} ${r.ref.kind} ${r.ref.start.toFixed(2)}${r.ref.end != null ? `-${r.ref.end.toFixed(2)}` : ""}${r.ref.kind === "cut" && r.ref.type !== "cut" ? ` ${r.ref.type}` : ""}` : "–";
-      const b = r.edit ? `${r.edit.kind} ${r.edit.start.toFixed(2)}${r.edit.end != null ? `-${r.edit.end.toFixed(2)}` : ""}${r.edit.kind === "cut" && r.edit.type !== "cut" ? ` ${r.edit.type}` : ""}` : "–";
+      const b = r.edit ? `${r.edit.kind} ${r.edit.start.toFixed(2)}${r.edit.end != null ? `-${r.edit.end.toFixed(2)}` : ""}${r.edit.kind === "cut" && r.edit.type !== "cut" ? (r.edit.type === "footage" ? " in the footage" : ` ${r.edit.type}`) : ""}` : r.shown ?? "–";
       const err = r.dStart != null ? `${sgn(r.dStart)}${r.dEnd != null ? ` / ${sgn(r.dEnd)}` : ""}` : "";
-      L.push(`${a} | ${b} | ${err} | ${r.verdict.toUpperCase()}${r.why.length ? `: ${r.why.join("; ")}` : ""}${r.fix ? ` → ${r.fix}` : ""}`);
+      L.push(`${a} | ${b} | ${err} | ${r.verdict.toUpperCase()}${r.why.length ? `: ${r.why.join("; ")}` : ""}${r.note ? ` (${r.note})` : ""}${r.fix ? ` → ${r.fix}` : ""}`);
     }
     if (c.rows.length > 160) L.push(`... and ${c.rows.length - 160} more rows.`);
   }
