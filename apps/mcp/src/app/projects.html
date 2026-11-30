@@ -2082,11 +2082,11 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     if (MP.active >= items.length) MP.active = Math.max(0, items.length - 1);
     const list = h("div", { class: "mp-list" }, body);
     MP.el.querySelectorAll("video").forEach((v) => { try { v.pause(); } catch {} });
-    MP.el.replaceChildren(
+    MP.el.replaceChildren(...[
       h("div", { class: "mp-top" }, top),
       MP.err ? h("p", { class: "mp-note mp-err" }, MP.err) : null,
       !d && !MP.err && !searching ? h("p", { class: "mp-note", style: "padding:10px 12px" }, "Loading your folders…") : null,
-      list);
+      list].filter(Boolean));
     list.scrollTop = keep;
     placeMention();
     const hot = MP.hotId;
