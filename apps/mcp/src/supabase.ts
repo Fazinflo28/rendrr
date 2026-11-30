@@ -48,6 +48,10 @@ export async function verifySupabase(token: string): Promise<AuthInfo | null> {
   let info: AuthInfo | null = null;
   try {
     let claims: Record<string, unknown>;
+    // Security: a token that is not this project's, or has run out, is refused before anything is asked of Supabase
+    // (read without checking here; the real check follows), so junk tokens cost nothing.
+    const peek = decodeJwt(token) as Record<string, unknown>;
+    if (peek.iss !== issuer() || (typeof peek.exp === "number" && peek.exp * 1000 < Date.now() - 30_000)) throw new Error("not ours");
     if ((decodeProtectedHeader(token).alg || "").startsWith("HS")) {
       const r = await fetch(`${issuer()}/user`, { headers: { apikey: process.env.SUPABASE_PUBLISHABLE_KEY || "", authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
       if (!r.ok) throw new Error("rejected");
@@ -64,6 +68,8 @@ export async function verifySupabase(token: string): Promise<AuthInfo | null> {
       extra: { userId: `sb:${sub}` },
     };
   } catch { info = null; }
+  // Security: only good tokens are kept, so a flood of junk tokens cannot fill the list or push real logins out.
+  if (!info) return null;
   seen.set(token, { at: Date.now(), info });
   if (seen.size > 5000) for (const [k, v] of seen) if (Date.now() - v.at > 60_000) seen.delete(k);
   return info;

@@ -37,14 +37,26 @@ export async function callApi(w: Who, path: string, body?: unknown, method = "PO
   return { ok: r.ok, json: await r.json().catch(() => ({})) };
 }
 
-async function imageContent(urls: string[] = []) {
+const IMAGE_MAX = 900_000;
+async function imageContent(w: Who, urls: string[] = []) {
+  // Security: only pictures from Rendrr's own storage (the links the API signs), over https, and never more than
+  // IMAGE_MAX bytes read: a bigger one is dropped from its size header, or stopped as soon as it passes the limit.
+  const allowed = urls.length ? await mediaOrigins(w).catch(() => [] as string[]) : [];
+  const ok = (u: string) => { try { const x = new URL(u); return x.protocol === "https:" && (!allowed.length || allowed.includes(x.origin)); } catch { return false; } };
   // All at once, in their order, each with a time limit (they were fetched one after another: audit #17).
-  const got = await Promise.all(urls.slice(0, 8).map(async (u) => {
+  const got = await Promise.all(urls.slice(0, 8).filter(ok).map(async (u) => {
     try {
       const r = await fetch(u, { signal: AbortSignal.timeout(20_000) });
-      if (!r.ok) return null;
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (buf.length > 900_000) return null;
+      if (!r.ok || !r.body) return null;
+      if (Number(r.headers.get("content-length") || 0) > IMAGE_MAX) { await r.body.cancel().catch(() => {}); return null; }
+      const parts: Buffer[] = [];
+      let n = 0;
+      for await (const c of r.body as unknown as AsyncIterable<Uint8Array>) {
+        n += c.length;
+        if (n > IMAGE_MAX) return null;
+        parts.push(Buffer.from(c));
+      }
+      const buf = Buffer.concat(parts);
       return { type: "image" as const, data: buf.toString("base64"), mimeType: r.headers.get("content-type") || "image/jpeg" };
     } catch { return null; /* skip */ }
   }));
@@ -99,7 +111,7 @@ export function buildServer(w: Who, base = process.env.PUBLIC_MCP_URL || "") {
         const out = r.json as ToolOut;
         // The app reads its data from structuredContent; the AI reads the text.
         const structured = (def.ui || def.app) && out.data && typeof out.data === "object" ? { structuredContent: out.data as Record<string, unknown> } : {};
-        return { content: [{ type: "text" as const, text: out.text }, ...(await imageContent(out.images))], ...structured };
+        return { content: [{ type: "text" as const, text: out.text }, ...(await imageContent(w, out.images))], ...structured };
       } finally {
         if (tick) clearInterval(tick);
       }
