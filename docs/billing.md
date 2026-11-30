@@ -4,23 +4,39 @@ How Rendrr charges, what it costs us, and the steps to switch payments on.
 
 ## The plans
 
-| | Free trial | Starter |
-|---|---|---|
-| Price | Free for 7 days, no card | $5 a month |
-| Export minutes (finished video) | 10 | 25 |
-| Footage minutes (uploaded and processed) | 30 | 60 |
-| Preview minutes | 60 | Free, no limit |
-| Storage | 5 GB | 10 GB |
-| Quality | Up to 1080p | 4K too (counts double) |
-| After the allowance | Stops (start Starter) | Pay as you go, up to the spending limit |
+### Free (plan id `trial`): 7 days of everything, then the account locks
 
-What a trial makes, in real videos:
+Set by Ronnii on Nov 30 2026:
 
-- About 10 short videos of a minute each (Reels, Shorts, TikToks), or one 10-minute YouTube video.
-- 30 minutes of raw footage in. A 1-minute short usually needs 2 to 3 minutes of footage, so 10 shorts fit.
-- 60 preview minutes: about 3 to 6 previews per short, enough to review and fix each one.
-- Every feature is open (captions, motion graphics, color, sound, Mac and Drive export). Only 4K is held back.
-- A last export may run 1 minute past the allowance, so a 10.5-minute video is not refused for 30 seconds.
+- 7 days from sign-up, no card. Every feature is open, 4K too.
+- Unlimited editing and renders on the user's own computer (the Rendrr Mac or Windows app), and footage from their
+  computer: free.
+- They can connect Claude, ChatGPT, Google Drive and other apps.
+- 25 cloud minutes in the 7 days: renders made on Rendrr's cloud (previews and exports share them; 4K and heavy
+  effects count double, as on Starter), and footage from Google Drive or other cloud storage at half (2 minutes of
+  footage = 1 cloud minute). A last cloud render may run 1 minute past them.
+- 5 GB of storage.
+- After the 7 days the account is locked: the API answers every request with 402 `billing_trial_ended` except the
+  profile, settings and logins (read only), Usage & billing, starting a plan (checkout, the card page), signing in and
+  the admin panel. The web app (and the Rendrr app, which loads it) shows a lock page with the plans; the AI gets the
+  same sentence. Edits and videos are kept. Admins are never locked.
+- Accounts made before the Free plan went live get their 7 days from that day: `TRIAL_FRESH_START` on `api2` and
+  `worker` (an ISO date, default `2026-12-01T00:00:00+05:30`; `off` for none). A longer trial an admin gave is kept.
+  If payments are switched on later than Dec 8, set it to the day they go on, or older accounts lock at once.
+- Nothing is stopped or locked while billing is not enforced (no Stripe key, or `BILLING_ENFORCE=off`): it is only
+  measured, and the admin panel shows who would be stopped.
+
+### Starter (named Editor Pro, $5)
+
+| | Starter |
+|---|---|
+| Price | $5 a month |
+| Export minutes (finished video) | 25 |
+| Footage minutes (uploaded and processed) | 60 |
+| Preview minutes | Free, no limit |
+| Storage | 10 GB |
+| Quality | 4K too (counts double) |
+| After the allowance | Pay as you go, up to the spending limit |
 
 Pay as you go on Starter (after the 25 export minutes, 60 footage minutes and 10 GB):
 

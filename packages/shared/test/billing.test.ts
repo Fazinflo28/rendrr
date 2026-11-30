@@ -1,6 +1,6 @@
 // Plans, allowances, pay-as-you-go lines and the "may this happen" answer the API gives the web app and the AI.
 import { describe, expect, it } from "vitest";
-import { cardFeeCents, exportMultiplier, jobCost, mayUse, PLAN_INFO, statement, storageCost, type Account, type PeriodUsage } from "../src/billing";
+import { cardFeeCents, cloudMinutesUsed, exportMultiplier, jobCost, mayUse, PLAN_INFO, statement, storageCost, trialEndOf, trialOver, type Account, type PeriodUsage } from "../src/billing";
 
 const none: PeriodUsage = { exportMinutes: 0, previewMinutes: 0, footageMinutes: 0, storageGbByDay: [], storageGBNow: 0 };
 const day = 86_400_000;
@@ -9,7 +9,8 @@ const starter = (over: Partial<Account> = {}): Account => ({ plan: "starter", st
 
 describe("plans", () => {
   it("the trial and Starter allowances are the numbers on the pricing page", () => {
-    expect(PLAN_INFO.trial.allowance).toEqual({ exportMinutes: 10, previewMinutes: 60, footageMinutes: 30, storageGB: 5 });
+    expect(PLAN_INFO.trial.allowance).toMatchObject({ cloudMinutes: 25, storageGB: 5 });
+    expect(PLAN_INFO.trial.name).toBe("Free");
     expect(PLAN_INFO.starter.allowance).toEqual({ exportMinutes: 25, previewMinutes: null, footageMinutes: 60, storageGB: 10 });
     expect(PLAN_INFO.starter.priceCents).toBe(500);
   });
@@ -46,19 +47,46 @@ describe("statement", () => {
 });
 
 describe("mayUse", () => {
-  it("trial: exports up to its 10 minutes (with a minute of grace for the last one), then the plan", () => {
-    expect(mayUse(trial(), { ...none, exportMinutes: 9 }, { metric: "export", minutes: 1.8 }).ok).toBe(true);
-    const no = mayUse(trial(), { ...none, exportMinutes: 9 }, { metric: "export", minutes: 3 });
+  it("free: 25 cloud minutes for cloud renders (with a minute of grace for the last one), then a plan", () => {
+    const cloud = (m: number): PeriodUsage => ({ ...none, cloudRenderMinutes: m, cloudFootageMinutes: 0 });
+    expect(mayUse(trial(), cloud(24), { metric: "export", minutes: 1.8 }).ok).toBe(true);
+    const no = mayUse(trial(), cloud(24), { metric: "export", minutes: 3 });
     expect(no).toMatchObject({ ok: false, code: "trial_limit" });
-    expect((no as { message: string }).message).toMatch(/needs 3 export minutes and your free trial has 1 left\. Start the \$5 Editor Pro plan/);
-    expect(mayUse(trial(), { ...none, exportMinutes: 10 }, { metric: "export", minutes: 0.2 }).ok).toBe(false);
+    expect((no as { message: string }).message).toMatch(/needs 3 cloud minutes and your free plan has 1 left\. Keep the Rendrr app open/);
+    expect(mayUse(trial(), cloud(25), { metric: "preview", minutes: 0.2 }).ok).toBe(false);
+    // Previews and exports share the one pool.
+    expect(mayUse(trial(), { ...none, cloudRenderMinutes: 20, cloudFootageMinutes: 0 }, { metric: "preview", minutes: 6.5 }).ok).toBe(false);
   });
-  it("trial: no 4K, previews and footage have their own limits, storage 5 GB, ends after 7 days", () => {
-    expect(mayUse(trial(), none, { metric: "export", minutes: 1, fourK: true })).toMatchObject({ ok: false, code: "trial_4k" });
-    expect(mayUse(trial(), { ...none, previewMinutes: 60 }, { metric: "preview", minutes: 1 })).toMatchObject({ ok: false, code: "trial_limit" });
-    expect(mayUse(trial(), { ...none, footageMinutes: 25 }, { metric: "footage", minutes: 4 }).ok).toBe(true);
+  it("free: on the user's own computer, and footage from it, unlimited; cloud footage counts half; 4K allowed", () => {
+    const full: PeriodUsage = { ...none, cloudRenderMinutes: 25, cloudFootageMinutes: 0, exportMinutes: 300, previewMinutes: 900 };
+    expect(mayUse(trial(), full, { metric: "export", minutes: 60, on: "mac" }).ok).toBe(true);
+    expect(mayUse(trial(), full, { metric: "preview", minutes: 60, on: "mac" }).ok).toBe(true);
+    expect(mayUse(trial(), full, { metric: "footage", minutes: 120 }).ok).toBe(true); // from the computer
+    expect(mayUse(trial(), full, { metric: "footage", minutes: 1, cloud: true }).ok).toBe(false);
+    expect(mayUse(trial(), { ...none, cloudRenderMinutes: 0, cloudFootageMinutes: 0 }, { metric: "footage", minutes: 50, cloud: true }).ok).toBe(true);
+    expect(mayUse(trial(), { ...none, cloudRenderMinutes: 0, cloudFootageMinutes: 0 }, { metric: "footage", minutes: 54, cloud: true }).ok).toBe(false);
+    expect(cloudMinutesUsed({ ...none, cloudRenderMinutes: 10, cloudFootageMinutes: 20 })).toBe(20);
+    expect(mayUse(trial(), none, { metric: "export", minutes: 1, fourK: true }).ok).toBe(true);
+    expect(statement("trial", { ...none, cloudRenderMinutes: 10, cloudFootageMinutes: 20 }).meters.map((m) => [m.metric, m.used, m.included])).toEqual([["cloud", 20, 25], ["storage", 0, 5]]);
+  });
+  it("free: storage 5 GB, and after 7 days everything stops (the account locks)", () => {
     expect(mayUse(trial(), { ...none, storageGBNow: 4.8 }, { metric: "footage", minutes: 2, storageGBAfter: 5.3 })).toMatchObject({ ok: false, code: "trial_storage" });
-    expect(mayUse(trial({ trialEndsAt: new Date(Date.now() - 1000) }), none, { metric: "export", minutes: 1 })).toMatchObject({ ok: false, code: "trial_ended" });
+    const ended = trial({ trialEndsAt: new Date(Date.now() - 1000) });
+    expect(mayUse(ended, none, { metric: "export", minutes: 1, on: "mac" })).toMatchObject({ ok: false, code: "trial_ended" });
+    expect(mayUse(ended, none, { metric: "footage", minutes: 1 })).toMatchObject({ ok: false, code: "trial_ended" });
+    expect(trialOver(ended)).toBe(true);
+    expect(trialOver(trial())).toBe(false);
+    expect(trialOver(starter())).toBe(false);
+  });
+  it("free: accounts made before the free plan went live get 7 days from that day", () => {
+    const live = new Date("2026-12-01T00:00:00+05:30");
+    const old = { createdAt: new Date("2026-11-10T00:00:00Z"), trialEndsAt: new Date("2026-11-17T00:00:00Z") };
+    expect(trialEndOf(old, live).toISOString()).toBe(new Date(live.getTime() + 7 * day).toISOString());
+    const fresh = { createdAt: new Date("2026-12-03T00:00:00Z"), trialEndsAt: new Date("2026-12-10T00:00:00Z") };
+    expect(trialEndOf(fresh, live).toISOString()).toBe("2026-12-10T00:00:00.000Z");
+    expect(trialEndOf(old, null).toISOString()).toBe("2026-11-17T00:00:00.000Z");
+    // A longer trial an admin gave is kept.
+    expect(trialEndOf({ ...old, trialEndsAt: new Date("2027-01-01T00:00:00Z") }, live).toISOString()).toBe("2027-01-01T00:00:00.000Z");
   });
   it("starter: inside the allowance always; past it pay as you go with a card, up to the spending limit", () => {
     expect(mayUse(starter({ canPay: false }), { ...none, exportMinutes: 10 }, { metric: "export", minutes: 10 })).toEqual({ ok: true });

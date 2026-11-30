@@ -1,5 +1,5 @@
 // Database rows -> the exact shapes ui/rendrr-ui.html's fake api returned. Signed URLs only, never raw keys.
-import { isAdmin, signGet } from "@rendrr/core";
+import { isAdmin, signGet, billingEnforced, lockedNow, trialEndsFor } from "@rendrr/core";
 import { commentMedia, pinOut } from "./services/commentMedia";
 import type { AiAction, Folder, GalleryItem, Project, ProjectComment, Review, ReviewComment, Style, User, Video } from "@rendrr/db";
 import { DAY_MS, DRIVE_STEPS, fmtShortDate, fmtSize, LOCAL_STEPS, UPLOAD_STEPS, type ReferenceRef } from "@rendrr/shared";
@@ -92,7 +92,9 @@ export function galleryOut(g: GalleryItem, me: string, liked: boolean, style: St
 }
 
 export async function userOut(u: User) {
-  return { id: u.id, name: u.name, email: u.email, photo: u.photoKey ? await signGet(u.photoKey, 3600) : null, logo: u.logoKey ? await signGet(u.logoKey, 3600) : null, plan: u.plan, admin: isAdmin(u) };
+  return { id: u.id, name: u.name, email: u.email, photo: u.photoKey ? await signGet(u.photoKey, 3600) : null, logo: u.logoKey ? await signGet(u.logoKey, 3600) : null, plan: u.plan, admin: isAdmin(u),
+    // The Free plan's 7 days: when they end, and whether the account is locked now (only while billing is enforced).
+    access: { trialEndsAt: u.plan === "trial" ? trialEndsFor(u).toISOString() : null, locked: billingEnforced() && lockedNow(u) } };
 }
 
 export const shortDate = fmtShortDate;

@@ -96,7 +96,7 @@ for (const [tag, w, h, mobile] of [["desktop", 1440, 900, false], ["phone", 390,
   // --- Trial account: days left, Start Starter goes to checkout, then the thank-you note. ---
   await page.evaluate(() => { globalThis.__demoPlan = "trial"; globalThis.__demoUsage = { exportMinutes: 4, previewMinutes: 12, footageMinutes: 9, storageGBNow: 1.2 }; globalThis.__rendrrWrites = (globalThis.__rendrrWrites || 0) + 1; });
   await page.evaluate(() => globalThis.__rendrrNav.go("/usage")); await page.locator("#start-starter").waitFor({ timeout: 8000 }); await sleep(200);
-  check((await text(page, "#plan-name")) === "Free trial" && /days? left/.test(await text(page, "#plan-status")), `${tag}: a trial shows Free trial and the days left (${await text(page, "#plan-status")})`);
+  check((await text(page, "#plan-name")) === "Free" && /days? left/.test(await text(page, "#plan-status")), `${tag}: a trial shows Free and the days left (${await text(page, "#plan-status")})`);
   check(/Start Editor Pro · \$5\/mo/.test(await text(page, "#start-starter")), `${tag}: the trial's button is Start Editor Pro · $5/mo`);
   check((await text(page, "#spend-limit")) === "–" && await page.locator("#edit-limit").count() === 0, `${tag}: no spending limit on the trial (nothing is charged)`);
   const tmeter = await page.$$eval("#meters .meter", (els) => Object.fromEntries(els.map((e) => [e.dataset.metric, e.textContent])));

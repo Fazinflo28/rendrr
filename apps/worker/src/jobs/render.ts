@@ -1,4 +1,4 @@
-import { billableMinutes, deleteObject, deleteObjects, downloadFile, drive, driveSaveOf, enqueue, forgetOrigins, getBytes, getText, headObject, listPrefix, macExportsKey, macForRender, noteCost, publishRender, queueDriveSave, recordUsage, redis, signGet, transcriber, uploadFile, usage, type HeardJob, type RenderJob } from "@rendrr/core";
+import { billableMinutes, cloudRenderCheck, deleteObject, deleteObjects, downloadFile, drive, driveSaveOf, enqueue, forgetOrigins, getBytes, getText, headObject, listPrefix, macExportsKey, macForRender, noteCost, publishRender, queueDriveSave, recordUsage, redis, signGet, transcriber, uploadFile, usage, type HeardJob, type RenderJob } from "@rendrr/core";
 import { fitFfmpegThreads, threadUse, waitForThreads } from "../lib/threads";
 import { prisma, type Prisma } from "@rendrr/db";
 import { bestResolution, desktopAppName, pieceCachePrefix, fmtClock, formatFile, isBestQuality, isSoundFormat, lengthTolerance, SOUND_QUALITY, withExportFormat, type ExportFormat, machineWord, macOriginalOf, renderLimitMs, sampleWindow, type MacOriginal, type SampleDone, type SamplePlan } from "@rendrr/shared";
@@ -118,6 +118,13 @@ export async function renderJob(ctx: Ctx) {
   if (!claimed.count) return;
   // The user's computer open and able: it makes the video once the cloud has it ready (the footage, graphics, checks),
   // so the export says so meanwhile (it said "not on this computer" while the cloud got it ready).
+  // Free plan: a render made on Rendrr's cloud uses its cloud minutes (on the user's own computer it is free). Checked
+  // where the cloud takes over: with no minutes left the render stops with the reason (only while billing is enforced).
+  const cloudMayRender = async (minutes: number) => {
+    if (r.by === "gallery") return;
+    const c = await cloudRenderCheck(video.userId, { metric: kind === "final" ? "export" : "preview", minutes, fourK: kind === "final" && isFourKQuality(r.quality) }).catch((e) => { console.error(`[render] ${r.id}: cloud minutes not checked: ${(e as Error).message}`); return null; });
+    if (c && !c.ok && c.enforced) throw new JobError(c.message, "billing", false);
+  };
   const soon = await macForRender(video.userId, [], r.target ?? null).catch(() => null);
   if (soon?.info && !soon.why) where.next = { device: soon.info.device, platform: soon.info.platform };
   let i = 0;
@@ -574,6 +581,7 @@ export async function renderJob(ctx: Ctx) {
         }
       }
       try {
+      if (!macMade) await cloudMayRender(Math.max(0.05, items.reduce((acc, it) => { const w = sampleWindow(it, fps); return acc + Math.max(0.04, w.to - w.from); }, 0) / 60));
       if (!macMade) for (const [k, it] of items.entries()) {
         const w = sampleWindow(it, fps), sub = windowPlan(plan, w.from, w.to), still = it.kind === "frame";
         const out = join(ctx.dir, still ? `sample-${k}.jpg` : `sample-${k}.mp4`);
@@ -813,6 +821,7 @@ export async function renderJob(ctx: Ctx) {
       else if (macSources.size) throw needMac();
     }
     if (!macDone) {
+      await cloudMayRender(Math.max(0.05, (plan.outputSeconds || video.seconds || 60) / 60));
       est.encStart = Date.now();
       try {
         // A very heavy final (dozens of sources at once) is made in pieces from the start: in one pass it fills the

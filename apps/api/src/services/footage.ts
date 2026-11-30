@@ -119,7 +119,7 @@ export async function footageFromSource(userId: string, i: { url?: string; drive
         const have = await prisma.video.findFirst({ where: { userId, source: "drive", driveFileId: f.id, status: { not: "missing" } }, orderBy: { deletedAt: { sort: "asc", nulls: "first" } } });
         // In the Trash: brought back (into the folder asked for), not linked a second time.
         if (have?.deletedAt) await prisma.video.update({ where: { id: have.id }, data: { deletedAt: null, ...(i.libraryFolder ? { libraryFolderId: await folderOf(userId, i.libraryFolder) } : {}) } });
-        if (!have) await assertMayAddFootage(userId, (f.seconds || 0) / 60);
+        if (!have) await assertMayAddFootage(userId, (f.seconds || 0) / 60, undefined, true);
         const v = have ?? (await linkDriveFile(userId, f, { stub: false, kind: i.kind ?? "footage", libraryFolderId: await folderOf(userId, i.libraryFolder) }));
         if (i.name && !have) await prisma.video.update({ where: { id: v.id }, data: { name: nameOf(i.name, v.name) } });
         if (i.projectId) await intoEdit(userId, i.projectId, v.id, i);

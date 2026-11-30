@@ -37,19 +37,19 @@ export function UsageBillingPage({ initialTab = "usage" }) {
 function PlanBar({ b, busy, onStart, onManage }) {
   const trial = b.trial;
   const tone = b.status === "active" || b.status === "trialing" ? "brand" : "ink";
-  const status = trial ? (trial.ended ? "Trial ended" : `${trial.daysLeft} ${trial.daysLeft === 1 ? "day" : "days"} left`) : ({ active: "Active", past_due: "Payment failed", canceled: "Cancelled", expired: "Ended" }[b.status] || b.status);
+  const status = trial ? (trial.ended ? (b.locked ? "Locked" : "Free plan ended") : `${trial.daysLeft} ${trial.daysLeft === 1 ? "day" : "days"} left`) : ({ active: "Active", past_due: "Payment failed", canceled: "Cancelled", expired: "Ended" }[b.status] || b.status);
   const cta = b.plan === "comp" ? null
     : b.plan === "trial" || b.status === "canceled" ? html`<${Btn} id="start-starter" disabled=${busy || !b.payments.enabled} onClick=${onStart}>${b.payments.enabled ? "Start Editor Pro · $5/mo" : "Payments coming soon"}<//>`
     : html`<${Btn} kind="secondary" id="manage-billing" disabled=${busy} onClick=${onManage}>${b.status === "past_due" ? "Update card" : "Manage billing"}<//>`;
   return html`<div class=${"card plan-bar" + (trial?.ended || b.status === "past_due" ? " warn" : "")} id="plan-bar">
     <div class="row" style="gap:14px;flex-wrap:wrap">
       <div class="col" style="gap:4px"><div class="row" style="gap:8px"><b class="t-heading" id="plan-name">${b.planName}</b><${Chip} tone=${tone} size="sm" id="plan-status">${status}<//></div>
-        <span class="t-small muted" id="plan-period">${trial ? `Trial ends ${day(trial.endsAt)}` : `This period: ${day(b.period.start)} – ${day(b.period.end)} · ${b.period.daysLeft} days left`}</span></div>
+        <span class="t-small muted" id="plan-period">${trial ? `Free plan ${trial.ended ? "ended" : "ends"} ${day(trial.endsAt)}` : `This period: ${day(b.period.start)} – ${day(b.period.end)} · ${b.period.daysLeft} days left`}</span></div>
       <div class="grow" />
       ${cta}
     </div>
-    ${trial && !trial.ended && html`<p class="t-small muted" style="margin:10px 0 0">${b.blurb} No card needed. When it ends, start Editor Pro to keep exporting; your edits stay.</p>`}
-    ${trial?.ended && html`<p class="t-small" style="margin:10px 0 0" id="trial-ended">Your free trial has ended. Your edits and videos are kept; start Editor Pro to export again.</p>`}
+    ${trial && !trial.ended && html`<p class="t-small muted" style="margin:10px 0 0">7 days of everything. Edit and render as much as you like on your own Mac or PC, plus 25 cloud minutes. No card needed. After 7 days your account locks until you pick a plan; your edits stay.</p>`}
+    ${trial?.ended && html`<p class="t-small" style="margin:10px 0 0" id="trial-ended">Your 7 free days are over${b.locked ? ", so your account is locked" : ""}. Your edits and videos are kept; start Editor Pro to keep going.</p>`}
     ${b.status === "past_due" && html`<p class="t-small" style="margin:10px 0 0">Your last payment did not go through, so exports are paused. Update your card to go on.</p>`}
   </div>`;
 }
@@ -86,7 +86,7 @@ function UsageTab({ b, onLimit }) {
 
 function MeterRow({ m, plan }) {
   const free = m.included == null;
-  const label = m.metric === "preview" && plan === "starter" ? "Preview minutes (free on Editor Pro)" : m.label;
+  const label = m.metric === "preview" && plan === "starter" ? "Preview minutes (free on Editor Pro)" : m.metric === "cloud" ? "Cloud minutes (renders on our cloud, Drive footage counts half)" : m.label;
   const over = m.over > 0;
   return html`<div class="meter" data-metric=${m.metric}>
     <div class="row between"><span class="t-label">${label}</span><span class="t-small ${over ? "" : "muted"}">${num(m.used)} ${m.unit}${free ? "" : ` of ${num(m.included)} ${m.unit}`}${over ? ` · ${num(m.over)} over` : ""}</span></div>
@@ -216,6 +216,7 @@ function BillingTab({ b, busy, onStart, onManage }) {
         ${p.priority && html`<li>Faster cloud renders, front of the line</li>`}
         <li>${p.extra != null ? "Extra minutes $" + p.extra.toFixed(2) + " each" : "No extra minutes"}</li>
         <li>Renders on your own Mac or PC, and footage from your computer: free</li>
+        ${p.trialDays && html`<li>${p.trialDays} days, then your account locks until you pick a plan</li>`}
       </ul>
       <div class="grow" />
       ${p.checkout && b.plan !== "starter" && b.plan !== "comp" && html`<${Btn} id="plan-start" disabled=${busy || !b.payments.enabled} onClick=${onStart}>${b.payments.enabled ? "Start Editor Pro" : "Payments coming soon"}<//>`}
@@ -225,7 +226,7 @@ function BillingTab({ b, busy, onStart, onManage }) {
     <div class="two" style="align-items:start">
       <div class="card col" style="gap:12px" id="payment-card"><b class="t-heading">Payment method</b>
         ${b.payments.customer ? html`<p class="t-small muted">Your card, receipts and cancelling are on Stripe's secure page.</p><div class="row"><${Btn} kind="secondary" size="sm" id="open-portal" disabled=${busy} onClick=${onManage}>Manage card and billing<//></div>`
-          : html`<p class="t-small muted">${b.payments.enabled ? "No card on file. You add one when you start Editor Pro." : "Payments are being set up. Your free trial keeps working until then."}</p>`}</div>
+          : html`<p class="t-small muted">${b.payments.enabled ? "No card on file. You add one when you start Editor Pro." : "Payments are being set up. Your free plan keeps working until then."}</p>`}</div>
       <div class="card col" style="gap:8px" id="invoices"><b class="t-heading">Invoices</b>
         ${b.invoices.length ? html`<table class="tbl"><thead><tr><th>Invoice</th><th>Period</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>
           ${b.invoices.map((i) => html`<tr key=${i.id}><td>${i.url ? html`<a href=${i.url} target="_blank" rel="noreferrer">${i.number || "Invoice"}</a>` : i.number || "Invoice"}</td><td>${day(i.periodStart)} – ${day(i.periodEnd)}</td><td class="num">${money(i.totalCents)}</td><td><${Chip} tone=${i.status === "paid" ? "brand" : "neutral"} size="sm">${i.status}<//></td></tr>`)}</tbody></table>`
@@ -242,6 +243,17 @@ function LimitModal({ b, onClose, onSaved }) {
     footer=${html`<${Btn} kind="secondary" onClick=${onClose}>Cancel<//><${Btn} id="save-limit" disabled=${busy || !(Number(v) >= 0)} onClick=${save}>${busy ? "Saving…" : "Save"}<//>`}>
     <${Field} label="Limit in US dollars" id="limit-input"><input id="limit-input" class="input" type="number" min="0" step="1" value=${v} onInput=${(e) => setV(e.target.value)} /><//>
   <//>`;
+}
+
+/** The whole app while the account is locked (the Free plan's 7 days are over and no plan was started). */
+export function LockedPage() {
+  const { go } = useNav();
+  return html`<div class="page" id="locked-page"><div class="card col" style="gap:14px;max-width:560px;margin:48px auto;text-align:center;align-items:center">
+    <span class="ico"><${Icon} name="lock" size="24" /></span>
+    <h1 class="t-title">Your 7 free days are over</h1>
+    <p class="muted">Your account is locked until you pick a plan. Your edits and videos are kept, and everything opens again the moment a plan starts.</p>
+    <div class="row" style="gap:10px;flex-wrap:wrap;justify-content:center"><${Btn} id="locked-plans" onClick=${() => go("/pricing")}>See plans<//><${Btn} kind="secondary" id="locked-usage" onClick=${() => go("/usage")}>Usage & billing<//></div>
+  </div></div>`;
 }
 
 /** Shown when the server says a plan limit was reached (any render or upload, anywhere in the app). */

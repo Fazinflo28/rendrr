@@ -2,7 +2,10 @@
 // and the web app all read the same numbers. Money is in cents (what users pay) or dollars (what Rendrr pays).
 //
 // Plans:
-//   trial    7 days free, no card. A small allowance to make a few real videos.
+//   trial    Free: 7 days of everything, no card. Unlimited editing and renders on the user's own computer (the Rendrr
+//            app), footage from their computer free, and 25 cloud minutes (renders on Rendrr's cloud, and footage from
+//            Google Drive or other cloud storage at half). After the 7 days the account locks until a plan is started
+//            (only while billing is enforced: billingEnforced() in @rendrr/core).
 //   starter  $5 a month. An allowance, then pay as you go up to the user's spending limit.
 //   comp     Granted by an admin (Rendrr's own accounts, partners): no limits, no charge.
 //
@@ -14,15 +17,21 @@
 
 export type PlanId = "trial" | "starter" | "comp";
 export type BillingStatus = "trialing" | "active" | "past_due" | "canceled" | "expired";
-export type Metric = "export" | "preview" | "footage" | "storage";
+export type Metric = "export" | "preview" | "footage" | "storage" | "cloud";
 
-export type Allowance = { exportMinutes: number; previewMinutes: number | null; footageMinutes: number; storageGB: number };
+/** cloudMinutes: the Free plan's one pool for everything made on Rendrr's cloud (its export, preview and footage
+ *  numbers say the most each could use alone from that pool). */
+export type Allowance = { exportMinutes: number; previewMinutes: number | null; footageMinutes: number; storageGB: number; cloudMinutes?: number };
+
+/** The Free plan (plan id "trial"): 7 days, 25 cloud minutes, 5 GB; footage from cloud storage counts half. */
+export const FREE_CLOUD_MINUTES = 25;
+export const CLOUD_FOOTAGE_RATE = 0.5;
 
 export const PLAN_INFO: Record<PlanId, { name: string; priceCents: number; allowance: Allowance | null; payAsYouGo: boolean; fourK: boolean; blurb: string }> = {
   trial: {
-    name: "Free trial", priceCents: 0, payAsYouGo: false, fourK: false,
-    allowance: { exportMinutes: 10, previewMinutes: 60, footageMinutes: 30, storageGB: 5 },
-    blurb: "7 days free. About 10 short videos of a minute, or one 10-minute video.",
+    name: "Free", priceCents: 0, payAsYouGo: false, fourK: true,
+    allowance: { exportMinutes: FREE_CLOUD_MINUTES, previewMinutes: FREE_CLOUD_MINUTES, footageMinutes: FREE_CLOUD_MINUTES / CLOUD_FOOTAGE_RATE, storageGB: 5, cloudMinutes: FREE_CLOUD_MINUTES },
+    blurb: "7 days of everything, free. Unlimited on your own computer, plus 25 cloud minutes.",
   },
   starter: {
     name: "Editor Pro", priceCents: 500, payAsYouGo: true, fourK: true,
@@ -87,7 +96,20 @@ export const cardFeeCents = (amountCents: number, r: CostRates = COST_RATES) => 
 // ---------------- a period's bill ----------------
 
 /** What a user used in a period: billable minutes per metric, and storage as GB per day (one value a day so far). */
-export type PeriodUsage = { exportMinutes: number; previewMinutes: number; footageMinutes: number; storageGbByDay: number[]; storageGBNow: number };
+export type PeriodUsage = {
+  exportMinutes: number; previewMinutes: number; footageMinutes: number; storageGbByDay: number[]; storageGBNow: number;
+  /** Made on Rendrr's cloud only (the Free plan's pool): cloud renders' counted minutes, and footage from cloud
+   *  storage. Renders on the user's computer and footage from it are not in these. */
+  cloudRenderMinutes?: number; cloudFootageMinutes?: number;
+};
+
+/** The Free plan's cloud minutes used: cloud renders, plus cloud-storage footage at half. Older callers without the
+ *  split count everything (the safe side). */
+export function cloudMinutesUsed(u: PeriodUsage): number {
+  const renders = u.cloudRenderMinutes ?? u.exportMinutes + u.previewMinutes;
+  const footage = u.cloudFootageMinutes ?? u.footageMinutes;
+  return round2(renders + footage * CLOUD_FOOTAGE_RATE);
+}
 export type BillLine = { metric: Metric; label: string; quantity: number; unit: string; unitCents: number; amountCents: number };
 export type Meter = { metric: Metric; label: string; used: number; included: number | null; unit: string; left: number | null; over: number };
 
@@ -122,7 +144,12 @@ export function statement(plan: PlanId, u: PeriodUsage, bonus: { exportMinutes?:
     left: included == null ? null : round2(Math.max(0, included - used)),
     over: included == null ? 0 : round2(Math.max(0, used - included)),
   });
-  const meters = [
+  // Free: one pool of cloud minutes (renders on Rendrr's cloud, cloud-storage footage at half) and storage.
+  const cloudInc = plan === "trial" && a && a.cloudMinutes != null ? a.cloudMinutes + be : null;
+  const meters = cloudInc != null ? [
+    meter("cloud", "Cloud minutes", cloudMinutesUsed(u), cloudInc, "min"),
+    meter("storage", "Storage", u.storageGBNow, storageInc, "GB"),
+  ] : [
     meter("export", "Export minutes", u.exportMinutes, exportInc, "min"),
     meter("footage", "Footage minutes", u.footageMinutes, footageInc, "min"),
     meter("preview", "Preview minutes", u.previewMinutes, previewInc, "min"),
@@ -157,10 +184,32 @@ export type Account = {
   bonusExportMinutes?: number;
   bonusFootageMinutes?: number;
 };
-export type Ask = { metric: "export" | "preview" | "footage"; minutes: number; fourK?: boolean; heavy?: boolean; storageGBAfter?: number };
+/** on: where a render will be made ("mac": the user's own computer, free on Free; unknown counts as the cloud).
+ *  cloud: footage from Google Drive or other cloud storage (counts on Free; from the user's computer it is free). */
+export type Ask = { metric: "export" | "preview" | "footage"; minutes: number; fourK?: boolean; heavy?: boolean; storageGBAfter?: number; on?: "mac" | "cloud"; cloud?: boolean };
 export type Verdict = { ok: true; payAsYouGo?: boolean } | { ok: false; code: string; message: string };
 
 const URL_HINT = "Open Usage & billing in Rendrr (app.rendrr.live/usage)";
+/** What a locked account hears (the web app, the Rendrr app and the AI), anywhere it tries to do something. */
+export const TRIAL_ENDED = `Your 7-day free plan has ended, so your Rendrr account is locked. Your edits and videos are kept. Start the $5 Editor Pro plan to keep going: ${URL_HINT}.`;
+
+/** The Free plan's 7 days are over (the account locks while billing is enforced). */
+export function trialOver(acct: Pick<Account, "plan" | "status" | "trialEndsAt">, now = new Date()): boolean {
+  return acct.plan === "trial" && (acct.status === "expired" || new Date(acct.trialEndsAt).getTime() <= now.getTime());
+}
+
+/**
+ * When an account's 7 free days end. Accounts made before the free plan went live get their 7 days from that day
+ * (freshStart), so nobody already using Rendrr is locked the moment it starts.
+ */
+export function trialEndOf(u: { trialEndsAt: Date | string; createdAt: Date | string }, freshStart?: Date | string | null): Date {
+  const end = new Date(u.trialEndsAt);
+  if (!freshStart) return end;
+  const start = new Date(freshStart);
+  if (Number.isNaN(start.getTime()) || new Date(u.createdAt).getTime() >= start.getTime()) return end;
+  const fresh = new Date(start.getTime() + TRIAL_DAYS * 86_400_000);
+  return fresh.getTime() > end.getTime() ? fresh : end;
+}
 
 /**
  * May the user do this (export, preview, or add footage) now? The answer the API gives the web app and the AI: a
@@ -171,20 +220,18 @@ export function mayUse(acct: Account, u: PeriodUsage, ask: Ask, now = new Date()
   if (plan === "comp") return { ok: true };
   const minutes = Math.max(0, ask.minutes) * (ask.metric === "export" ? exportMultiplier(ask) : 1);
   if (plan === "trial") {
-    if (new Date(acct.trialEndsAt).getTime() <= now.getTime() || acct.status === "expired") {
-      return { ok: false, code: "trial_ended", message: `Your 7-day free trial has ended. Start the $5 Editor Pro plan to keep exporting: ${URL_HINT}.` };
-    }
+    if (trialOver(acct, now)) return { ok: false, code: "trial_ended", message: TRIAL_ENDED };
     const a = PLAN_INFO.trial.allowance!;
-    if (ask.metric === "export" && ask.fourK) return { ok: false, code: "trial_4k", message: `4K exports come with the $5 Editor Pro plan. Export in 1080p during the trial, or start Editor Pro: ${URL_HINT}.` };
-    const check = (used: number, included: number, what: string): Verdict =>
-      used >= included || used + minutes > included + ALLOWANCE_GRACE_MINUTES
-        ? { ok: false, code: "trial_limit", message: `This needs ${round2(minutes)} ${what} and your free trial has ${round2(Math.max(0, included - used))} left. Start the $5 Editor Pro plan for more: ${URL_HINT}.` }
-        : { ok: true };
-    if (ask.metric === "export") return check(u.exportMinutes, a.exportMinutes + (acct.bonusExportMinutes ?? 0), "export minutes");
-    if (ask.metric === "preview") return check(u.previewMinutes, a.previewMinutes!, "preview minutes");
     if (ask.metric === "footage") {
-      if ((ask.storageGBAfter ?? u.storageGBNow) > a.storageGB) return { ok: false, code: "trial_storage", message: `Your free trial's ${a.storageGB} GB of storage is full. Delete videos you no longer need, or start the $5 Editor Pro plan: ${URL_HINT}.` };
-      return check(u.footageMinutes, a.footageMinutes + (acct.bonusFootageMinutes ?? 0), "footage minutes");
+      if ((ask.storageGBAfter ?? u.storageGBNow) > a.storageGB) return { ok: false, code: "trial_storage", message: `Your free plan's ${a.storageGB} GB of storage is full. Delete videos you no longer need, or start the $5 Editor Pro plan: ${URL_HINT}.` };
+      if (!ask.cloud) return { ok: true }; // footage from the user's computer: free
+    } else if (ask.on === "mac") return { ok: true }; // made on the user's own computer: free
+    const need = ask.metric === "footage" ? minutes * CLOUD_FOOTAGE_RATE : minutes;
+    const included = (a.cloudMinutes ?? FREE_CLOUD_MINUTES) + (acct.bonusExportMinutes ?? 0);
+    const used = cloudMinutesUsed(u);
+    if (used >= included || used + need > included + ALLOWANCE_GRACE_MINUTES) {
+      const what = ask.metric === "footage" ? "Footage from cloud storage" : "A render on Rendrr's cloud";
+      return { ok: false, code: "trial_limit", message: `${what} needs ${round2(need)} cloud minutes and your free plan has ${round2(Math.max(0, included - used))} left. Keep the Rendrr app open on your Mac or PC to render there for free, or start the $5 Editor Pro plan: ${URL_HINT}.` };
     }
     return { ok: true };
   }

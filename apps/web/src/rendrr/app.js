@@ -11,7 +11,7 @@ import { appLink, isChallenge } from "./desktopLogin";
 import { AssetsPage } from "./assets";
 import { AddPickPage } from "./addPick";
 import { LoginPage, HomePage, CreatePage, LibraryPage, FootagePage, ProjectsPage, FolderPage, StylesPage, ClientReviewPage, ConnectPage, SettingsPage, Shell } from "./screens";
-import { UsageBillingPage, LimitDialog } from "./billing";
+import { UsageBillingPage, LimitDialog, LockedPage } from "./billing";
 import { AdminPage } from "./admin";
 import { PricingPage } from "./pricing";
 import { TemplatesPage, TemplatePage } from "./templates";
@@ -212,7 +212,14 @@ function App() {
   useClientErrors(user);
   // A plan limit reached anywhere (a render, an upload): one dialog says what ran out and where to top up.
   const [limit, setLimit] = useState(null);
-  useEffect(() => { const on = (e) => setLimit(e.detail?.message || "Your plan's allowance is used up."); window.addEventListener("rendrr:billing", on); return () => window.removeEventListener("rendrr:billing", on); }, []);
+  // The 7-day Free plan over (402 billing_trial_ended): the account is locked, so the lock page shows instead of a dialog.
+  useEffect(() => {
+    const on = (e) => {
+      if (e.detail?.code === "billing_trial_ended") { setUser((u) => (u && !u.access?.locked ? { ...u, access: { ...(u.access || {}), locked: true } } : u)); return; }
+      setLimit(e.detail?.message || "Your plan's allowance is used up.");
+    };
+    window.addEventListener("rendrr:billing", on); return () => window.removeEventListener("rendrr:billing", on);
+  }, []);
   const go = useCallback((path, force) => { if (path !== window.location.pathname) router.push(path); if (force) setNonce((n) => n + 1); document.querySelector(".main")?.scrollTo?.(0, 0); }, [router]);
   const refreshUsage = useCallback(() => api.getUsage().then(setUsage).catch(() => {}), []);
   useEffect(() => { if (user) refreshUsage(); }, [user]);
@@ -309,7 +316,9 @@ function App() {
   useEffect(() => { if (pathname === "/login" && auth === "out") setLogin({ after: null, mode: "login" }); }, [pathname, auth]);
   const requireUser = useCallback((fn) => { if (user) fn(); else setLogin({ after: () => setTimeout(fn, 0), mode: "login" }); }, [user]);
   // A private page while the session is checked: the app's frame with a quiet placeholder, never a blank screen.
-  const page = guarded ? (auth === "checking" ? html`<div class="page" aria-busy="true"><div class="sk-wrap"><div class="skeleton sk-pill" style="width:180px;height:28px" /><div class="grid" style="margin-top:24px">${[0, 1, 2].map((i) => html`<div key=${i} class="skeleton" style="aspect-ratio:16/10;border-radius:16px" />`)}</div></div></div>` : html`<${HomePage} />`) : match[1](m);
+  // A locked account (the Free plan's 7 days over, no plan started): only the plans, Usage & billing and Settings open.
+  const locked = !!user?.access?.locked && !/^\/(usage|billing|pricing|settings|admin)$/.test(route);
+  const page = locked ? html`<${LockedPage} />` : guarded ? (auth === "checking" ? html`<div class="page" aria-busy="true"><div class="sk-wrap"><div class="skeleton sk-pill" style="width:180px;height:28px" /><div class="grid" style="margin-top:24px">${[0, 1, 2].map((i) => html`<div key=${i} class="skeleton" style="aspect-ratio:16/10;border-radius:16px" />`)}</div></div></div>` : html`<${HomePage} />`) : match[1](m);
   const ctx = { user, setUser, usage, refreshUsage, uploads, startUpload, addFromDrive, importDriveFolder, importDriveFolders, theme, setTheme, addOpen, openAdd: (kind, folder) => requireUser(() => setAddOpen({ kind: typeof kind === "string" ? kind : "footage", folder: folder && folder.id ? folder : null })), closeAdd: () => setAddOpen(false), openLogin, closeLogin, requireUser, auth, wasIn };
   // Closing the login on a private page goes back to Explore.
   const onCloseLogin = () => { const leave = login?.leave; setLogin(null); if (leave || pathname === "/login") go("/explore"); };

@@ -16,7 +16,7 @@ export function setStripeClient(c: Stripe | null) { client = c; starterPriceId =
 export function stripe(): Stripe {
   if (client) return client;
   const key = env().STRIPE_SECRET_KEY;
-  if (!key) throw new AppError("Payments are being set up. Your free trial keeps working until then.", 503, "payments_off");
+  if (!key) throw new AppError("Payments are being set up. Your free plan keeps working until then.", 503, "payments_off");
   client = new Stripe(key, { apiVersion: API_VERSION, appInfo: { name: "Rendrr" } });
   return client;
 }
