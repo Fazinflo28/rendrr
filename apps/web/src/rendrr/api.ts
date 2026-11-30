@@ -265,6 +265,8 @@ export const api: any = {
   // ---- library ----
   listVideos: async () => emptyIf((await get("/videos")).map(remember)),
   getVideo: async (id: string) => remember(await get(`/videos/${enc(id)}`)),
+  // A YouTube, TikTok or Instagram video link: Rendrr's server downloads it as a private reference (deleted after 30 days).
+  addFromLink: async (url: string, libraryFolderId?: string) => remember(await post("/videos/link", { url, ...(libraryFolderId ? { libraryFolderId } : {}) })),
   updateVideo: async (id: string, body: { kind?: string; name?: string; libraryFolderId?: string | null }) => remember(await patch(`/videos/${enc(id)}`, body)),
   // Library folders: videos of one kind kept together, folders inside folders; a whole folder can become one edit.
   // An older server (still being updated) has no folder routes: the list is empty and the rest says so plainly.

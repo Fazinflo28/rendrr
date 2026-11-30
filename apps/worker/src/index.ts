@@ -1,6 +1,6 @@
 import { env, newRedis, queue, saveJobCost, type GraphicJob, type MaintenanceJob } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
-import { deepTimeoutMs, jobCost, matteTimeoutMs, processTimeoutMs, QUEUES, renderLimitMs, styleTimeoutMs } from "@rendrr/shared";
+import { deepTimeoutMs, jobCost, LINK_JOB_TIMEOUT_MS, matteTimeoutMs, processTimeoutMs, QUEUES, renderLimitMs, styleTimeoutMs } from "@rendrr/shared";
 import { Worker, type Job } from "bullmq";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -21,6 +21,7 @@ import { testGraphicJob } from "./jobs/testGraphic";
 import { matteJob } from "./jobs/matte";
 import { framesJob } from "./jobs/frames";
 import { maintenanceJob } from "./jobs/maintenance";
+import { linkJob } from "./jobs/link";
 import { proxyJob } from "./jobs/proxy";
 import { renderFailed, renderJob } from "./jobs/render";
 import { cpuBudget, filterThreads } from "./lib/ffmpeg";
@@ -44,6 +45,13 @@ const videoFailed = async (job: Job, message: string) => {
   if (!id) return;
   const v = await prisma.video.findUnique({ where: { id } });
   if (v && v.status !== "missing") await prisma.video.update({ where: { id }, data: { status: "failed", error: message, step: null, progress: null } });
+};
+// A link download that ran out of time or stopped: the video says so (it never waits on "Linking" for ever).
+const linkFailed = async (job: Job, message: string) => {
+  const id = (job.data as { videoId?: string }).videoId;
+  const v = id ? await prisma.video.findUnique({ where: { id }, select: { status: true, sourceKey: true } }) : null;
+  if (!v || v.sourceKey || v.status === "failed") return;
+  await prisma.video.update({ where: { id: id! }, data: { status: "failed", step: null, progress: null, error: /limit|timed out/i.test(message) ? "The download took too long, so Rendrr stopped it. Try again in a few minutes, or download the video yourself and add it as a reference." : /restarted/i.test(message) ? "The download stopped when Rendrr's server restarted. Nothing was lost. Try again." : "Rendrr's server could not download this video. Try again in a few minutes, or download it yourself and add it as a reference." } });
 };
 const videoUser = async (job: Job) => (await prisma.video.findUnique({ where: { id: (job.data as { videoId: string }).videoId }, select: { userId: true } }))?.userId ?? null;
 const renderUser = async (job: Job) => (await prisma.render.findUnique({ where: { id: (job.data as { renderId: string }).renderId }, select: { userId: true } }))?.userId ?? null;
@@ -90,7 +98,9 @@ const workers = [
   new Worker(QUEUES.heard.name, guarded("heard", QUEUES.heard.timeoutMs, "Transcribing the preview", heardJob, (job, msg) => heardFailed((job.data as { renderId: string }).renderId, msg), renderUser), { connection: newRedis(), concurrency: conc("heard", 2), lockDuration: 60_000 }),
   // test_graphic (and the library's preview frames and icon sheets): its own queue so a render or a long recording
   // does not hold it up.
-  new Worker(QUEUES.test.name, guarded("test", async (job) => ((job.data as { kind?: string }).kind === "sound" ? 15 * 60_000 : QUEUES.test.timeoutMs), "Testing the graphic", (ctx): Promise<unknown> => { const k = (ctx.job.data as { kind?: string }).kind; return k === "snapshot" ? snapshotJob(ctx) : k === "canvas" ? canvasJob(ctx) : k === "sound" ? soundJob(ctx) : k === "element" ? elementJob(ctx) : k === "timecode" ? timecodeJob(ctx) : testGraphicJob(ctx); }, async () => {}), { connection: newRedis(), concurrency: conc("test", 2), lockDuration: 60_000 }),
+  // A reference from a YouTube, TikTok or Instagram link (kind "link") is downloaded here too, with its own limit; a link
+  // job that fails or runs out of time marks its video failed with why.
+  new Worker(QUEUES.test.name, guarded("test", async (job) => { const k = (job.data as { kind?: string }).kind; return k === "sound" ? 15 * 60_000 : k === "link" ? LINK_JOB_TIMEOUT_MS : QUEUES.test.timeoutMs; }, "Testing the graphic", (ctx): Promise<unknown> => { const k = (ctx.job.data as { kind?: string }).kind; return k === "snapshot" ? snapshotJob(ctx) : k === "canvas" ? canvasJob(ctx) : k === "sound" ? soundJob(ctx) : k === "element" ? elementJob(ctx) : k === "timecode" ? timecodeJob(ctx) : k === "link" ? linkJob(ctx) : testGraphicJob(ctx); }, async (job, msg) => { if ((job.data as { kind?: string }).kind === "link") await linkFailed(job, msg); }), { connection: newRedis(), concurrency: conc("test", 2), lockDuration: 60_000 }),
   // analyze_reference: a reference video measured into a style file.
   new Worker(QUEUES.style.name, guarded("style", styleLimit, "Measuring the reference", styleJob, (job, msg) => styleFailed((job.data as { styleFileId: string }).styleFileId, msg), styleUser), { connection: newRedis(), concurrency: conc("style", 1), lockDuration: 60_000 }),
   // A finished final copied into the user's Google Drive (save_to_drive, render_final driveFolder).

@@ -7,7 +7,7 @@ import {
 } from "./ui";
 import { api } from "./api";
 import { BrandLogo } from "./brandLogos";
-import { DropboxPanel, GooglePhotosPanel } from "./cloudSources";
+import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
 import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
 const IS_PROD = process.env.NODE_ENV === "production";
@@ -233,10 +233,12 @@ function AddFootageModal({ onClose, initialKind = "footage", folder = null }) {
       <button class=${"srcopt" + (tab === "local" ? " on" : "")} id="src-local" onClick=${() => setTab("local")}><${Icon} name="laptop" size="20" /><span><b>This computer</b></span></button>
       <button class=${"srcopt" + (tab === "dropbox" ? " on" : "")} id="src-dropbox" onClick=${() => setTab("dropbox")}><${BrandLogo} brand="dropbox" size=${22} bare /><span><b>Dropbox</b></span></button>
       <button class=${"srcopt" + (tab === "gphotos" ? " on" : "")} id="src-gphotos" onClick=${() => setTab("gphotos")}><${BrandLogo} brand="photos" size=${22} bare /><span><b>Google Photos</b></span></button>
+      <button class=${"srcopt" + (tab === "link" ? " on" : "")} id="src-link" title="A YouTube, TikTok or Instagram video as a reference" onClick=${() => { setTab("link"); setAsRef(true); }}><${Icon} name="globe" size="20" /><span><b>Video link</b></span></button>
     </div>
+    ${tab === "link" && html`<${LinkPanel} libraryFolderId=${folder?.id} onArrived=${arrivedInLibrary} />`}
     ${tab === "dropbox" && html`<${DropboxPanel} kind=${kind} onArrived=${arrivedInLibrary} />`}
     ${tab === "gphotos" && html`<${GooglePhotosPanel} kind=${kind} onArrived=${arrivedInLibrary} />`}
-    ${tab === "dropbox" || tab === "gphotos" ? null : tab === "drive" ? html`<${DrivePicker} onAdd=${(ids) => addFromDrive(ids, kind, folder?.id)} onImportFolder=${(f, subs) => importDriveFolder(f, kind, folder?.id, subs)} onImportFolders=${(fs, subs, ids) => importDriveFolders(fs, kind, folder?.id, subs, ids)} importInto=${folder} onLocal=${() => setTab("local")} />` : html`<div class="col" style="gap:12px">
+    ${tab === "dropbox" || tab === "gphotos" || tab === "link" ? null : tab === "drive" ? html`<${DrivePicker} onAdd=${(ids) => addFromDrive(ids, kind, folder?.id)} onImportFolder=${(f, subs) => importDriveFolder(f, kind, folder?.id, subs)} onImportFolders=${(fs, subs, ids) => importDriveFolders(fs, kind, folder?.id, subs, ids)} importInto=${folder} onLocal=${() => setTab("local")} />` : html`<div class="col" style="gap:12px">
       <input type="file" accept="video/*" multiple ref=${fileRef} class="hide" onChange=${(e) => { const fs = e.target.files; if (fs?.length) startUpload(Array.from(fs), kind, folder?.id); e.target.value = ""; }} />
       <input type="file" webkitdirectory="" directory="" multiple ref=${dirRef} class="hide" id="local-folder-input" onChange=${(e) => { const fs = e.target.files; if (fs?.length) startUpload(Array.from(fs), kind, folder?.id); e.target.value = ""; }} />
       <div class=${"drop" + (over ? " over" : "")} id="local-drop" style="padding:40px 24px" onClick=${() => fileRef.current.click()} onDragOver=${(e) => { e.preventDefault(); setOver(true); }} onDragLeave=${() => setOver(false)} onDrop=${(e) => { e.preventDefault(); setOver(false); api.captureDrop?.(e.dataTransfer); api.filesFromDrop(e.dataTransfer).then((fs) => { if (fs.length) startUpload(fs, kind, folder?.id); }); }}>

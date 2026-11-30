@@ -2,9 +2,9 @@
 // share link, a file in their Google Drive) goes into their library, and into an edit's Media panel when asked. The file
 // is kept by Rendrr as the raw (source "upload"; there is no Drive or computer copy to go back to), its preview made by
 // the worker. An image becomes a still clip (STILL_SECONDS) so it plays anywhere a video does.
-import { AppError, applyTimelineChange, drive, enqueue, env, features, redis, uploadFile, type ChangeActor, type ProxyJob } from "@rendrr/core";
+import { AppError, applyTimelineChange, drive, enqueue, env, features, redis, uploadFile, type ChangeActor, type LinkJob, type ProxyJob } from "@rendrr/core";
 import { prisma, type Video } from "@rendrr/db";
-import { FOOTAGE_UPLOAD_MAX_BYTES, IMAGE_MAX_BYTES, PREFIX, STILL_SECONDS, type VideoKind } from "@rendrr/shared";
+import { FOOTAGE_UPLOAD_MAX_BYTES, IMAGE_MAX_BYTES, LINK_KEEP_DAYS, LINK_MAX_SECONDS, LINK_SITE_NAMES, PREFIX, STILL_SECONDS, linkExpiry, socialLink, type VideoKind } from "@rendrr/shared";
 import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, open, rm, stat } from "node:fs/promises";
@@ -105,6 +105,8 @@ async function ownProject(userId: string, projectId: string) {
  * stream from Drive).
  */
 export async function footageFromSource(userId: string, i: { url?: string; driveFileId?: string } & FootageOpts): Promise<Video> {
+  // A YouTube, TikTok or Instagram video: downloaded by the worker and kept as a reference only (referenceFromLink).
+  if (i.url && !i.driveFileId && socialLink(i.url)) return referenceFromLink(userId, i.url, i);
   const fileId = i.driveFileId ?? (i.url ? driveIdOf(i.url) : null);
   const conn = fileId && features().drive ? await prisma.driveConnection.findUnique({ where: { userId } }) : null;
   const dir = await mkdtemp(join(tmpdir(), "footage-"));
@@ -142,6 +144,40 @@ export async function footageFromSource(userId: string, i: { url?: string; drive
     if (/^text\/html/i.test(got.type)) throw err(fileId ? "Google Drive did not give the file: it is not shared as Anyone with the link. Share it that way, or connect Google Drive in Rendrr and send its driveFileId." : "That link gives a web page, not a video or a picture. Send a direct link to the file.");
     return await keepFootage(userId, path, got.name || decodeURIComponent(got.url.pathname.split("/").pop() || "") || "Video", i);
   } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
+
+/**
+ * A reference from a YouTube, TikTok or Instagram link: kept private to the user as a reference only (kind
+ * "reference", never footage for an edit), downloaded by the worker (yt-dlp: time, length and size capped, a clear
+ * message when the site refuses the server), its preview made as for an upload, and deleted for good LINK_KEEP_DAYS
+ * after it came in. The same link again (not deleted yet) is the same reference, not a second download.
+ */
+export const LINK_REFERENCE_ONLY = "Videos from a YouTube, TikTok or Instagram link are references only (a style to copy: analyze_reference, set_reference, compare_to_reference), not footage for the edit. To use the clip itself, the user adds their own copy of the file.";
+export async function referenceFromLink(userId: string, raw: string, o: FootageOpts): Promise<Video> {
+  const link = socialLink(raw);
+  if (!link) throw err("That is not a YouTube, TikTok or Instagram video link.");
+  if (o.projectId) await ownProject(userId, o.projectId);
+  const have = await prisma.video.findFirst({ where: { userId, linkUrl: link.url, deletedAt: null, status: { notIn: ["failed", "missing", "expired"] } }, orderBy: { createdAt: "desc" } });
+  if (have) {
+    if (o.projectId) await intoEdit(userId, o.projectId, have.id, o);
+    return have;
+  }
+  await assertMayAddFootage(userId, 0);
+  const libraryFolderId = await folderOf(userId, o.libraryFolder);
+  const site = LINK_SITE_NAMES[link.site];
+  const v = await prisma.video.create({ data: {
+    userId, name: nameOf(o.name, `${site} reference`), kind: "reference", libraryFolderId, source: "upload", status: "linking", step: 1, progress: 0,
+    linkUrl: link.url, linkExpiresAt: linkExpiry(), originalName: `${site} link`, art: ART[Math.floor(Math.random() * ART.length)],
+  } });
+  await enqueue<LinkJob>("test", { kind: "link", videoId: v.id, named: !!o.name?.trim() }, { attempts: 1, removeOnComplete: true, removeOnFail: 100 });
+  if (o.projectId) await intoEdit(userId, o.projectId, v.id, o);
+  return v;
+}
+/** The line the AI and the Library show about a reference from a link: kept private, reference only, deleted on a date. */
+export function linkNote(v: Pick<Video, "linkUrl" | "linkExpiresAt">): string {
+  if (!v.linkUrl) return "";
+  const when = v.linkExpiresAt ? v.linkExpiresAt.toISOString().slice(0, 10) : null;
+  return ` From a link: a private reference only (not footage for the edit), up to ${LINK_MAX_SECONDS / 60} minutes; deleted for good ${when ? `on ${when}` : `${LINK_KEEP_DAYS} days after it came in`}.`;
 }
 
 /**
@@ -190,10 +226,17 @@ export async function waitForFootage(id: string, ms: number): Promise<Video> {
 }
 
 /** What the AI is told about footage it brought in: ready (and how to place it), still being prepared, or why not. */
-export function footageText(v: Pick<Video, "id" | "name" | "status" | "error" | "still" | "seconds" | "width" | "height" | "source">, o: { projectId?: string | null } = {}) {
+export function footageText(v: Pick<Video, "id" | "name" | "status" | "error" | "still" | "seconds" | "width" | "height" | "source"> & Partial<Pick<Video, "kind" | "linkUrl" | "linkExpiresAt" | "sourceKey">>, o: { projectId?: string | null } = {}) {
   const what = v.still ? "picture" : "video";
   const size = v.width ? ` ${v.width}x${v.height}` : "";
   if (v.status === "failed" || v.status === "missing") return `Rendrr could not use the ${what} "${v.name}" (${v.id}): ${v.error || "the file could not be read"}.`;
+  // A reference from a YouTube, TikTok or Instagram link: downloading, being prepared, or ready to measure.
+  if (v.linkUrl) {
+    const where = o.projectId ? "In the library and this edit's Media panel" : "In the library";
+    const use = `analyze_reference {videoId: "${v.id}"} measures it; set_reference{videoId} shows it in the editor's Reference monitor; compare_to_reference checks an edit against it`;
+    if (v.status !== "ready") return `${where}: the reference "${v.name}" ${v.id}, ${v.sourceKey ? `downloaded, being prepared (${v.status})` : "being downloaded from the link by Rendrr's server"}. add_footage {videoId: "${v.id}", wait_seconds: 60} waits for it; then ${use}.${linkNote(v as Pick<Video, "linkUrl" | "linkExpiresAt">)}`;
+    return `${where}: the reference "${v.name}" ${v.id}${size}, ${v.seconds.toFixed(2)} s, ready. ${use}.${linkNote(v as Pick<Video, "linkUrl" | "linkExpiresAt">)}`;
+  }
   const place = v.still
     ? `add_broll{videoId: "${v.id}", start, end} over the picture (a still clip up to ${STILL_SECONDS} s; set_card and set_keyframes place and move it), add_clip{videoId} on V1, set_background{videoId}`
     : `add_broll{videoId: "${v.id}", start, end, sourceStart} over the picture, add_clip{videoId, from, to} on V1, multicam angles{videoId}`;
@@ -228,7 +271,14 @@ export async function resolveFootageRefs<T extends { op: string }>(userId: strin
   const known = new Map<string, string>();
   const brought: string[] = [];
   const conn = features().drive ? await prisma.driveConnection.findUnique({ where: { userId } }) : null;
-  const resolve = async (ref: string | undefined | null): Promise<string | undefined | null> => {
+  // A reference from a YouTube, TikTok or Instagram link is never footage: only match_look may read it (a colour grade).
+  const footageOnly = (op: string) => op !== "match_look";
+  const resolve = async (ref: string | undefined | null, op = ""): Promise<string | undefined | null> => {
+    if (ref && footageOnly(op) && isUrl(ref) && socialLink(ref)) throw new AppError(`Nothing was changed. ${LINK_REFERENCE_ONLY}`, 400, "link-reference-only");
+    if (ref && footageOnly(op)) {
+      const lib = await prisma.video.findFirst({ where: { id: ref, userId }, select: { linkUrl: true } });
+      if (lib?.linkUrl) throw new AppError(`Nothing was changed. ${LINK_REFERENCE_ONLY}`, 400, "link-reference-only");
+    }
     if (!ref || known.has(ref)) return ref ? known.get(ref) : ref;
     if (await prisma.video.findFirst({ where: { id: ref, userId }, select: { id: true } })) { known.set(ref, ref); return ref; }
     let v: Video | null = null;
@@ -246,9 +296,9 @@ export async function resolveFootageRefs<T extends { op: string }>(userId: strin
   const out: T[] = [];
   for (const e of edits) {
     const x = { ...e } as T & { videoId?: string | null; angles?: { videoId: string }[]; inside?: { videoId: string } | null };
-    if ((e.op === "add_broll" || e.op === "add_clip" || e.op === "set_background" || e.op === "match_look") && typeof x.videoId === "string") x.videoId = (await resolve(x.videoId)) as string;
-    if (e.op === "multicam" && Array.isArray(x.angles)) x.angles = await Promise.all(x.angles.map(async (a) => ({ ...a, videoId: (await resolve(a.videoId)) as string })));
-    if ((e.op === "add_text" || e.op === "set_text") && x.inside && typeof x.inside.videoId === "string") x.inside = { ...x.inside, videoId: (await resolve(x.inside.videoId)) as string };
+    if ((e.op === "add_broll" || e.op === "add_clip" || e.op === "set_background" || e.op === "match_look") && typeof x.videoId === "string") x.videoId = (await resolve(x.videoId, e.op)) as string;
+    if (e.op === "multicam" && Array.isArray(x.angles)) x.angles = await Promise.all(x.angles.map(async (a) => ({ ...a, videoId: (await resolve(a.videoId, e.op)) as string })));
+    if ((e.op === "add_text" || e.op === "set_text") && x.inside && typeof x.inside.videoId === "string") x.inside = { ...x.inside, videoId: (await resolve(x.inside.videoId, e.op)) as string };
     out.push(x);
   }
   if (!brought.length) return out;
