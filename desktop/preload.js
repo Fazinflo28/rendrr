@@ -5,7 +5,11 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 const arg = (name) => (process.argv.find((a) => a.startsWith("--" + name + "=")) || "").slice(name.length + 3);
-contextBridge.exposeInMainWorld("rendrrDesktop", Object.freeze({
+// Security: in the downloaded app only Rendrr's own pages (over https) are told this computer's name and id and get
+// the bridge; a sign-in page or another site the window reaches gets nothing.
+const RENDRR_HOST = /(^|\.)rendrr\.live$|^(web-production-9ef14|api-production-2428|mcp-production-7fa0)\.up\.railway\.app$/;
+const isRendrrPage = (() => { try { return location.protocol === "https:" && RENDRR_HOST.test(location.hostname); } catch { return false; } })();
+if (arg("rendrr-locked") !== "1" || isRendrrPage) contextBridge.exposeInMainWorld("rendrrDesktop", Object.freeze({
   app: process.platform === "win32" ? "windows" : "mac", platform: process.platform, version: arg("rendrr-version"),
   // This computer's name, so Rendrr can say which Mac or PC your AI's finals go to.
   device: (() => { try { return decodeURIComponent(arg("rendrr-device")); } catch { return ""; } })(),

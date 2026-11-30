@@ -59,6 +59,7 @@ describe("Mac and Windows download links", { skip: !ready && "needs Redis, stora
     assert.equal((await put("apple", token({ exp: Math.floor(Date.now() / 1000) - 120 }))).statusCode, 401, "expired");
     assert.equal((await put("apple", token({ repository: "someone/fork" }))).statusCode, 403, "another repository");
     assert.equal((await put("apple", token({ workflow_ref: "Fazinflo28/rendrr/.github/workflows/other.yml@refs/heads/main" }))).statusCode, 403, "another workflow");
+    assert.equal((await put("apple", token({ workflow_ref: "Fazinflo28/rendrr/.github/workflows/desktop-mac.yml@refs/heads/some-branch" }))).statusCode, 403, "a build of another branch");
     assert.equal((await put("apple", token({}), Buffer.alloc(10))).statusCode, 400, "not an installer");
     assert.equal((await put("windows", token({}))).statusCode, 404, "unknown chip");
   });

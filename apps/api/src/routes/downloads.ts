@@ -77,6 +77,10 @@ export async function checkBuildToken(header: unknown, platform: Platform = "mac
   if (typeof claims.exp !== "number" || claims.exp < now - 30 || (typeof claims.nbf === "number" && claims.nbf > now + 30)) throw deny("The build's sign-in has run out. Run the build again.");
   if (String(claims.repository || "").toLowerCase() !== repo) throw new AppError("That build is not from Rendrr's repository.", 403, "oidc-repo");
   if (!String(claims.workflow_ref || "").includes(`/${workflow}@`)) throw new AppError(`Only the ${platform === "mac" ? "Mac" : "Windows"} app workflow can put these installers here.`, 403, "oidc-workflow");
+  // Security: only a build of the live branch (or main) puts installers here, never one run from another branch.
+  const ref = String(claims.workflow_ref || "").split("@").pop() || "";
+  const refs = (process.env.DOWNLOADS_REFS || "refs/heads/claude/rendrr-backend-mcp-1vbkgg,refs/heads/main").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!refs.includes(ref)) throw new AppError("Only builds of Rendrr's live branch can put installers here.", 403, "oidc-ref");
   return claims;
 }
 

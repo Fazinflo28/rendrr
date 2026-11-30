@@ -7,8 +7,12 @@
 const { app, BrowserWindow, Menu, Notification, ipcMain, powerMonitor, powerSaveBlocker, screen, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
+// Security: the downloaded app never takes its start page or its FFmpeg from the environment (another program on the
+// computer could point it at a look-alike site or a fake FFmpeg). Running from source still reads them.
+if (app.isPackaged) { delete process.env.RENDRR_URL; delete process.env.RENDRR_FFMPEG; }
 const { START_URL, linkKind, cleanUserAgent, uniquePath, fitBounds, authGrant, browserMayOpen, macName, shouldKeepAwake, awakeKeeper, lockToRendrr } = require("./links");
-if (app.isPackaged && !process.env.RENDRR_URL) lockToRendrr();
+const LOCKED = app.isPackaged;
+if (LOCKED) lockToRendrr();
 const os = require("node:os");
 const { execFileSync } = require("node:child_process");
 const render = require("./render");
@@ -223,7 +227,7 @@ const appWindowOptions = (extra = {}) => ({
     spellcheck: true,
     // Uploads and the browser-side proxy keep going at full speed while the window is hidden or minimised.
     backgroundThrottling: false,
-    additionalArguments: ["--rendrr-version=" + app.getVersion(), "--rendrr-device=" + encodeURIComponent(deviceName), "--rendrr-device-id=" + deviceId],
+    additionalArguments: ["--rendrr-locked=" + (LOCKED ? "1" : "0"), "--rendrr-version=" + app.getVersion(), "--rendrr-device=" + encodeURIComponent(deviceName), "--rendrr-device-id=" + deviceId],
   },
   ...extra,
 });
@@ -340,7 +344,10 @@ function notify(title, body, onClick) {
   n.show();
 }
 function watchDownloads(ses) {
-  ses.on("will-download", (_e, item) => {
+  ses.on("will-download", (_e, item, wc) => {
+    // Security: only a Rendrr page (or a link it opened in this app) may save a file to Downloads; a sign-in page or
+    // any other site may not drop files there without asking.
+    if (wc && linkKind(wc.getURL()) !== "app") { item.cancel(); return; }
     const target = uniquePath(app.getPath("downloads"), item.getFilename(), fs.existsSync, path.sep);
     item.setSavePath(target);
     downloads.add(item);
