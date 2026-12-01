@@ -6,6 +6,7 @@ import "../rendrr/pins.css";
 import "../rendrr/breakdown.css";
 import "../rendrr/pages.css";
 import "../rendrr/templates.css";
+import "../rendrr/community.css";
 
 // Supabase Auth replaces Clerk once NEXT_PUBLIC_AUTH_PROVIDER=supabase (then Clerk's script is not loaded at all).
 const SUPABASE_AUTH = (process.env.NEXT_PUBLIC_AUTH_PROVIDER || "").toLowerCase() === "supabase" && !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

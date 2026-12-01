@@ -3,6 +3,8 @@
 // Screen paths:
 //   /explore (public)  /create/:cat (public, actions gated)  /styles (public)  /library  /library/:id  /projects  /projects/:id
 //   /my-templates (templates saved, bought or made)  /earnings (what templates earned)
+//   Community (public to read): /feed, /feed/c/:slug (a channel), /feed/dm/:id (a direct message), /creators, /academy,
+//   /u/:handle (a profile); /profile opens your own (asks to log in).
 //   /pricing (public: the plans)  /download (public: the Mac and Windows apps)  /editor/:id  /review/:token  /connect  /usage (Usage & billing)  /billing (its Billing tab)  /admin (team)  /settings
 //   Login is a modal over Explore (Higgsfield-style): browse free, act after logging in. /login opens that modal.
 import { usePathname, useRouter } from "next/navigation";
@@ -19,7 +21,10 @@ import { DownloadPage } from "./download";
 import { TemplatesPage, TemplatePage } from "./templates";
 import { MyTemplatesPage, EarningsPage } from "./market";
 import { EditorPage } from "./editor";
+import { FeedPage, CreatorsPage, AcademyPage } from "./community";
+import { ProfilePage, MyProfilePage } from "./profile";
 import { api } from "./api";
+const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } }; // a bad %-escape in a link stays as typed
 const ROUTES = [
   [/^\/(explore|home)?$/, () => html`<${HomePage} />`, { pub: true }],
   [/^\/create\/([^/]+)$/, (m) => html`<${CreatePage} cat=${m[1]} />`, { pub: true }],
@@ -30,6 +35,13 @@ const ROUTES = [
   [/^\/download$/, () => html`<${DownloadPage} />`, { pub: true }],
   [/^\/my-templates$/, () => html`<${MyTemplatesPage} />`],
   [/^\/earnings$/, () => html`<${EarningsPage} />`],
+  [/^\/feed$/, () => html`<${FeedPage} />`, { pub: true }],
+  [/^\/feed\/c\/([^/]+)$/, (m) => html`<${FeedPage} channel=${dec(m[1])} />`, { pub: true }],
+  [/^\/feed\/dm\/([^/]+)$/, (m) => html`<${FeedPage} dm=${dec(m[1])} />`, { pub: true }],
+  [/^\/creators$/, () => html`<${CreatorsPage} />`, { pub: true }],
+  [/^\/academy$/, () => html`<${AcademyPage} />`, { pub: true }],
+  [/^\/u\/([^/]+)$/, (m) => html`<${ProfilePage} key=${m[1]} handle=${dec(m[1])} />`, { pub: true }],
+  [/^\/profile$/, () => html`<${MyProfilePage} />`],
   [/^\/library$/, () => html`<${AssetsPage} section="videos" />`],
   [/^\/assets$/, () => html`<${AssetsPage} section="all" />`],
   [/^\/assets\/(videos|images|elements|audio|favorites|trash)$/, (m) => html`<${AssetsPage} key=${m[1]} section=${m[1]} />`],
