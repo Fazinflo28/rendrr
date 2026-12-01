@@ -27,8 +27,9 @@ for (const fit of [false, true]) {
   const ticks = await page.locator(".ruler span").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, r.left, r.top + r.height / 2]; }));
   for (const [label, x, y] of ticks.slice(1, 6)) {
     await page.mouse.click(x + 0.5, y); await page.waitForTimeout(250);
-    // The playhead's CSS left is px(time) - 1 and the label's is px(its time): the same place, in the same units.
-    const [ph, lab] = await page.evaluate((label) => [parseFloat(document.querySelector("#playhead").style.left) + 1, parseFloat([...document.querySelectorAll(".ruler span")].find((s) => s.textContent === label).style.left)], label);
+    // The playhead sits at px(time) - 1 (moved by a transform, so it moves without a repaint) and the label's CSS left
+    // is px(its time): the same place, in the same units.
+    const [ph, lab] = await page.evaluate((label) => [((e) => { const m = /translateX\(([-\d.]+)px\)/.exec(e.style.transform); return m ? Number(m[1]) : parseFloat(e.style.left); })(document.querySelector("#playhead")) + 1, parseFloat([...document.querySelectorAll(".ruler span")].find((s) => s.textContent === label).style.left)], label);
     const ok = Math.abs(ph - lab) <= 1.5;
     if (!ok) bad++;
     console.log(`${fit ? "fit " : ""}click on ${label}: playhead at ${ph.toFixed(1)}px, label at ${lab}px ${ok ? "ok" : "WRONG"}`);

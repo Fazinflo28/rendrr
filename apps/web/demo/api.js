@@ -368,7 +368,10 @@ Object.assign(api, {
     const q = brollMedia ? { ...q0, brollMedia: { ...(q0.brollMedia || {}), ...brollMedia } } : q0;
     // A check can mark the footage as measured sideways (the real API sends what the deeper measurements found).
     const side = globalThis.__rendrrDemoSideways ? { sideways: { [p.videoId]: globalThis.__rendrrDemoSideways } } : {};
-    return { ...(src ? { ...q, video: { ...q.video, proxyUrl: src } } : q), audioMedia: { ...sounds }, ...side, peaks: { [p.videoId]: demoPeaks(p) } };
+    const out = { ...(src ? { ...q, video: { ...q.video, proxyUrl: src } } : q), audioMedia: { ...sounds }, ...side, peaks: { [p.videoId]: demoPeaks(p) } };
+    // A check can make the project bigger or change it (globalThis.__rendrrDemoProjectHook: project -> project), e.g. a
+    // long edit with many cuts to measure the editor's speed (demo/speed.mjs).
+    return globalThis.__rendrrDemoProjectHook ? globalThis.__rendrrDemoProjectHook(out) : out;
   },
   // Recreate (reanimate's port): the attached reference's breakdown, measured on request (the real API measures it;
   // here a made-up style file run through the real spec code), and the edit checked against it.

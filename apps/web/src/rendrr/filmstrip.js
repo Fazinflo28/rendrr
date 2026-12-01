@@ -17,7 +17,9 @@ function grabberFor(url) {
   let g = grabbers.get(url);
   if (g) return g;
   const video = document.createElement("video");
-  Object.assign(video, { crossOrigin: "anonymous", muted: true, preload: "auto", playsInline: true, src: url });
+  // Only what each frame needs is fetched (seeks read byte ranges): "auto" downloaded the whole preview copy a second
+  // time, beside the player's own, as the editor opened.
+  Object.assign(video, { crossOrigin: "anonymous", muted: true, preload: "metadata", playsInline: true, src: url });
   const canvas = document.createElement("canvas"); canvas.width = TILE_W; canvas.height = TILE_H;
   g = { video, canvas, queue: [], busy: false, failed: false };
   video.addEventListener("error", () => { g.failed = true; for (const k of g.queue) settle(url, k, null); g.queue = []; });
@@ -31,6 +33,24 @@ function settle(url, k, data) {
   for (const r of list) r(data);
 }
 
+// Speed (Dec 1): the player comes first. Frames are grabbed only while the picture on screen has loaded and is not
+// playing, so the filmstrip's seeks never take the network or the decoder from the first frame or from playback.
+// A seek on the page (the playhead moved, a scrub) holds the filmstrip off a moment too, so its seeks never queue in
+// front of the one the user is waiting on. Media events do not bubble; a capturing listener still hears them.
+let lastSeek = 0;
+if (typeof document !== "undefined") document.addEventListener("seeking", () => { lastSeek = performance.now(); }, true);
+const playerBusy = () => {
+  if (typeof document === "undefined") return false;
+  if (performance.now() - lastSeek < 1500) return true;
+  for (const v of document.querySelectorAll("video[data-on='1']")) if ((!v.paused || v.readyState < 2) && getComputedStyle(v).visibility === "visible") return true;
+  return false;
+};
+const idle = () => new Promise((r) => {
+  const go = () => (typeof requestIdleCallback === "function" ? requestIdleCallback(() => r(), { timeout: 500 }) : setTimeout(r, 0));
+  const wait = (n) => (playerBusy() && n < 200 ? setTimeout(() => wait(n + 1), 300) : go()); // gives up waiting after a minute
+  wait(0);
+});
+
 async function pump(url) {
   const g = grabberFor(url);
   if (g.busy || g.failed) return;
@@ -38,6 +58,7 @@ async function pump(url) {
   while (g.queue.length) {
     const k = g.queue.shift();
     if (cache.get(url)?.has(k)) { settle(url, k, cache.get(url).get(k)); continue; }
+    await idle();
     const [at, rotS] = k.split("@"), t = Number(at), rot = Number(rotS) || 0;
     const data = await new Promise((resolve) => {
       const v = g.video, done = () => { v.removeEventListener("seeked", onSeek); clearTimeout(timer); };
