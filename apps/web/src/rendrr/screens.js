@@ -28,7 +28,7 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
   const browserLogin = async () => { setErr(null); setBl(null); try { setBl({ link: (await api.startBrowserLogin()).link }); } catch (e) { setBl(e.code === "desktop-old" ? { old: true } : { error: e.message }); } };
   useEffect(() => { const k = (e) => e.key === "Escape" && onClose?.(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   useEffect(() => { const t = setInterval(() => setSlide((i) => (i + 1) % SHOWCASE.length), 4000); return () => clearInterval(t); }, []);
-  // Reset is two steps with Clerk: the emailed code, then the code with a new password (which also logs you in).
+  // Reset: the email's link, or its code with a new password (which also logs you in).
   const to = (m) => { setMode(m); setErr(null); setSent(false); setCode(""); };
   const run = async (fn, done) => { setBusy(true); setErr(null); try { const u = await fn(); if ((mode === "reset" || mode === "code") && !done) setSent(true); else { setUser(u); if (after) after(u); else onClose?.(); } } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   const submit = (e) => { e.preventDefault(); if (mode === "reset") return sent ? run(() => api.completeReset(code, newPw), true) : run(() => api.sendReset(email));
@@ -66,7 +66,7 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
         ${sent && mode === "code" && html`<div class="card flat" id="code-sent"><b>Check your inbox.</b><p class="muted t-small">We sent a code to ${email}. Type it below, or open the link in the email on this device.</p></div>
         <${Field} label="Code" id="login-code"><input id="login-code" class="input" value=${code} onInput=${(e) => setCode(e.target.value)} placeholder="123456" autocomplete="one-time-code" inputmode="numeric" autoFocus /><//>
         <p class="t-small muted" style="padding-left:4px">No email? Check spam, or <a href="#" id="code-resend" onClick=${(e) => { e.preventDefault(); setSent(false); run(() => api.sendLoginCode(email)); }}>send a new code</a>.</p>`}
-        ${sent && mode === "reset" && html`<div class="card flat"><b>Check your inbox.</b><p class="muted t-small">${api.authProvider === "supabase" ? html`We sent an email to ${email}. Open its link to set a new password, or type its code below with your new password.` : html`We sent a reset code to ${email}. Type it below with your new password.`}</p></div>
+        ${sent && mode === "reset" && html`<div class="card flat"><b>Check your inbox.</b><p class="muted t-small">We sent an email to ${email}. Open its link to set a new password, or type its code below with your new password.</p></div>
         <${Field} label="Code" id="reset-code"><input id="reset-code" class="input" value=${code} onInput=${(e) => setCode(e.target.value)} placeholder="123456" autocomplete="one-time-code" inputmode="numeric" /><//>
         <${Field} label="New password" id="new-password"><input id="new-password" class="input" type="password" value=${newPw} onInput=${(e) => setNewPw(e.target.value)} placeholder="••••••••" autocomplete="new-password" /><//>`}
         <${Btn} type="submit" id="submit" disabled=${busy}>${busy ? "One moment…" : mode === "reset" ? (sent ? "Set new password" : "Send reset code") : mode === "code" ? (sent ? "Log in" : "Email me a code") : "Continue"}<//>

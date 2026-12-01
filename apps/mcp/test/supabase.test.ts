@@ -15,13 +15,13 @@ describe("connector login through Supabase", async () => {
     res.statusCode = 404; res.end();
   }).listen(0, () => ok()); });
   const base = `http://127.0.0.1:${(stub.address() as { port: number }).port}`;
-  process.env.SUPABASE_URL = base; process.env.AUTH_PROVIDER = "supabase";
+  process.env.SUPABASE_URL = base;
   const { authServerMetadata, issuer, protectedResource, supabaseLogin, verifySupabase } = await import("../src/supabase");
   after(() => stub.close());
   const sign = (c: Record<string, unknown>, key = keys.privateKey, iss = `${base}/auth/v1`) => new SignJWT({ role: "authenticated", ...c }).setProtectedHeader({ alg: "ES256", kid: "k1" }).setIssuer(iss).setIssuedAt().setExpirationTime("1h").sign(key);
   const fakeRes = () => { const r: { body?: unknown; code?: number; headers: Record<string, string> } = { headers: {} }; const res = { set(h: Record<string, string>) { Object.assign(r.headers, h); return res; }, json(b: unknown) { r.body = b; return res; }, status(c: number) { r.code = c; return res; } }; return { r, res: res as never }; };
 
-  it("is on with AUTH_PROVIDER=supabase and a project URL", () => { assert.equal(supabaseLogin(), true); assert.equal(issuer(), `${base}/auth/v1`); });
+  it("is on with a project URL (Supabase is the only login)", () => { assert.equal(supabaseLogin(), true); assert.equal(issuer(), `${base}/auth/v1`); });
 
   it("keeps only the project address when more was pasted after it", () => {
     process.env.SUPABASE_URL = `${base}/rest/v1/`;

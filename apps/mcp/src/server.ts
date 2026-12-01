@@ -1,9 +1,6 @@
-// Rendrr MCP server: one URL for everyone, OAuth login through Supabase Auth (AUTH_PROVIDER=supabase) or, until the
-// switch, Clerk (DCR/CIMD), Streamable HTTP. Every tool call is forwarded to the API server with the login it
+// Rendrr MCP server: one URL for everyone, OAuth login through Supabase Auth (its OAuth 2.1 server, dynamic client
+// registration), Streamable HTTP. Every tool call is forwarded to the API server with the login it
 // verified; the API does the work.
-import { clerkClient, clerkMiddleware, getAuth } from "@clerk/express";
-import { authServerMetadataHandlerClerk, protectedResourceHandlerClerk } from "@clerk/mcp-tools/express";
-import { verifyClerkToken } from "@clerk/mcp-tools/server";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { MCP_RATE_LIMIT_PER_MIN } from "@rendrr/shared";
@@ -18,31 +15,21 @@ import { authServerMetadata, protectedResource, supabaseLogin, verifySupabase } 
 const API = (process.env.API_INTERNAL_URL || process.env.PUBLIC_API_URL || "http://localhost:4000").replace(/\/$/, "");
 const SECRET = internalSecret();
 const WEB = (process.env.PUBLIC_WEB_URL || "").replace(/\/$/, "");
-if (!SECRET) console.warn("[mcp] neither INTERNAL_API_SECRET nor CLERK_SECRET_KEY is set: tool calls will be refused by the API");
+if (!SECRET) console.warn("[mcp] INTERNAL_API_SECRET is not set: tool calls will be refused by the API");
 const SUPABASE = supabaseLogin();
 if (SUPABASE) console.log(`[mcp] logins through Supabase Auth (${process.env.SUPABASE_URL})`);
-else if (!process.env.CLERK_SECRET_KEY || !process.env.CLERK_PUBLISHABLE_KEY) console.warn("[mcp] CLERK keys are not set: logins will fail");
+else console.warn("[mcp] SUPABASE_URL is not set: logins will fail");
 
 // ---------------- which AI is calling ----------------
+// Supabase: the client's own name from initialize, else its user agent.
 const clientNames = new Map<string, { name: string; at: number }>();
-async function oauthClientName(clientId: string): Promise<string | null> {
-  if (SUPABASE) return null; // Supabase: the client's own name from initialize, else its user agent
-  const hit = clientNames.get("oa:" + clientId);
-  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.name;
-  try {
-    const list = await clerkClient.oauthApplications.list({ limit: 200 } as never);
-    const apps = (list as unknown as { data: { clientId: string; name: string }[] }).data || [];
-    for (const a of apps) clientNames.set("oa:" + a.clientId, { name: a.name, at: Date.now() });
-    return apps.find((a) => a.clientId === clientId)?.name ?? null;
-  } catch { return null; }
-}
 async function who(req: Request): Promise<Who> {
   const auth = (req as Request & { auth?: AuthInfo }).auth!;
   const clerkId = String((auth.extra as { userId?: string })?.userId || "");
   const key = `${clerkId}:${auth.clientId}`;
   const body = req.body as { method?: string; params?: { clientInfo?: { name?: string } } } | undefined;
   if (body?.method === "initialize" && body.params?.clientInfo?.name) clientNames.set(key, { name: body.params.clientInfo.name, at: Date.now() });
-  const name = clientNames.get(key)?.name || (await oauthClientName(auth.clientId)) || String(req.headers["user-agent"] || "AI").slice(0, 60);
+  const name = clientNames.get(key)?.name || String(req.headers["user-agent"] || "AI").slice(0, 60);
   const kind = /openai|chatgpt|gpt/i.test(name) ? "chatgpt" : "claude";
   const display = /claude|anthropic/i.test(name) ? "Claude" : kind === "chatgpt" ? "ChatGPT" : name;
   return { clerkId, kind, name: display };
@@ -56,17 +43,9 @@ for (const [path, f] of Object.entries(ICON_FILES)) {
   app.get(path, (_req, res) => { res.set({ "Content-Type": f.type, "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*" }).send(iconBytes(f.file)); });
 }
 app.use(express.json({ limit: "8mb" })); // a create_graphic call carries up to 1 MB of code; a comment from the app up to 4 pictures
-if (SUPABASE) {
-  app.get("/.well-known/oauth-protected-resource", protectedResource);
-  app.get("/.well-known/oauth-protected-resource/mcp", protectedResource);
-  app.get("/.well-known/oauth-authorization-server", authServerMetadata);
-} else {
-  app.use(clerkMiddleware());
-  const prm = protectedResourceHandlerClerk({ scopes_supported: ["openid", "profile", "email"], resource_name: "Rendrr" });
-  app.get("/.well-known/oauth-protected-resource", prm);
-  app.get("/.well-known/oauth-protected-resource/mcp", prm);
-  app.get("/.well-known/oauth-authorization-server", authServerMetadataHandlerClerk);
-}
+app.get("/.well-known/oauth-protected-resource", protectedResource);
+app.get("/.well-known/oauth-protected-resource/mcp", protectedResource);
+app.get("/.well-known/oauth-authorization-server", authServerMetadata);
 app.get("/health", (_req, res) => { res.json({ ok: true, service: "rendrr-mcp", api: API.replace(/\/\/.*@/, "//") }); });
 app.get("/", (req, res) => {
   // Security: the Host header is the caller's to write, so only a plain host name goes into the page.
@@ -102,8 +81,7 @@ setInterval(() => {
   for (const [k, v] of clientNames) if (now - v.at > 24 * 3600_000) clientNames.delete(k);
 }, 60_000).unref();
 
-// Same checks as Clerk's mcpAuthClerk, but every failure is a 401. (mcpAuthClerk does not await its own work, so a
-// malformed "Authorization: Bearer" header became an unhandled rejection that stopped the whole server.)
+// The Supabase token is checked; every failure is a 401.
 async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const deny = () => {
     res.status(401).set({ "WWW-Authenticate": `Bearer resource_metadata=${req.protocol}://${req.get("host")}/.well-known/oauth-protected-resource${req.originalUrl}` }).json({ error: "Unauthorized" });
@@ -111,7 +89,7 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
   try {
     const m = /^Bearer ([A-Za-z0-9._~+/=-]+)$/.exec(String(req.headers.authorization || ""));
     if (!m) return deny();
-    const info = SUPABASE ? await verifySupabase(m[1]) : verifyClerkToken(getAuth(req, { acceptsToken: "oauth_token" }), m[1]);
+    const info = SUPABASE ? await verifySupabase(m[1]) : null;
     if (!info) return deny();
     (req as Request & { auth?: AuthInfo }).auth = info;
     next();

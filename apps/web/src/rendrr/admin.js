@@ -388,7 +388,7 @@ function Health() {
   return html`<div class="col" style="gap:16px"><div class="row"><${RefreshBtn} q=${q} /></div>
     <${Async} q=${q} skeleton=${html`<${Skeleton} rows=${5} />`}>${(h) => {
       const workerAgo = h.live.worker.lastSeen ? Date.now() - new Date(h.live.worker.lastSeen).getTime() : null;
-      const keys = [["storage", "File storage"], ["signIn", "Sign-in (Clerk)"], ["transcription", "Transcription (AssemblyAI)"], ["google", "Google (Drive, Photos)"], ["encryption", "Encryption key"], ["payments", "Payments (Stripe)"], ["webhook", "Stripe webhook"]];
+      const keys = [["storage", "File storage"], ["signIn", "Sign-in (Supabase)"], ["transcription", "Transcription (AssemblyAI)"], ["google", "Google (Drive, Photos)"], ["encryption", "Encryption key"], ["payments", "Payments (Stripe)"], ["webhook", "Stripe webhook"]];
       return html`
       <div class="three adm-checks" id="adm-health-live">
         <${Check} ok=${h.live.db.ok} warn=${h.live.db.ms > 400} label="Database" value=${h.live.db.ok ? `${h.live.db.ms} ms` : "Down"} sub="Time to answer a check" />

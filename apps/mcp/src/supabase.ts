@@ -1,4 +1,4 @@
-// The AI connector's login through Supabase Auth (replacing Clerk) once AUTH_PROVIDER=supabase: Supabase's OAuth 2.1
+// The AI connector's login through Supabase Auth (the only login; it replaced Clerk): Supabase's OAuth 2.1
 // server registers Claude and ChatGPT (dynamic client registration), shows the consent page on the Rendrr web app
 // (/oauth/consent) and issues the token; this server only publishes where to log in and checks the token.
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
@@ -8,7 +8,7 @@ import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify } from 
 // The project's address alone: anything pasted after it (".../rest/v1/", a trailing slash) is dropped.
 const base = () => { const t = (process.env.SUPABASE_URL || "").trim(); if (!t) return ""; try { return new URL(t).origin; } catch { return t.replace(/\/+$/, ""); } };
 /** Supabase is the connector's login. */
-export const supabaseLogin = () => !!base() && (process.env.AUTH_PROVIDER || "").toLowerCase() === "supabase";
+export const supabaseLogin = () => !!base();
 /** Supabase Auth's issuer: the authorization server the connector logs in with. */
 export const issuer = () => `${base()}/auth/v1`;
 

@@ -33,7 +33,7 @@ async function ownedVideo(userId: string, id: string): Promise<Video> {
 const DRIVE_OFF = "Google Drive is not set up on Rendrr yet. Add videos from your computer for now.";
 
 // OAuth state: who started the flow, which web page to report back to, when. Signed, valid 15 minutes.
-const stateSecret = () => env().ENCRYPTION_KEY || env().CLERK_SECRET_KEY || "dev";
+const stateSecret = () => env().ENCRYPTION_KEY || "dev";
 const stateSig = (body: string) => createHmac("sha256", stateSecret()).update(body).digest("base64url").slice(0, 22);
 const signState = (userId: string, origin: string) => {
   const body = `${userId}.${Date.now().toString(36)}.${Buffer.from(origin).toString("base64url")}`;

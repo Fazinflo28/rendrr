@@ -5,13 +5,15 @@ const assert = require("node:assert/strict");
 const { linkKind, isDownload, cleanUserAgent, uniquePath, fitBounds, authGrant, browserMayOpen, macName } = require("../links");
 
 test("Rendrr pages stay in the app", () => {
-  for (const u of ["https://app.rendrr.live/projects", "https://app.rendrr.live/editor/p1?x=1", "https://api.rendrr.live/drive/callback?code=1", "https://api-production-2428.up.railway.app/drive/callback", "https://clerk.rendrr.live/v1/oauth_callback", "http://localhost:3000/login"])
+  for (const u of ["https://app.rendrr.live/projects", "https://app.rendrr.live/editor/p1?x=1", "https://api.rendrr.live/drive/callback?code=1", "https://api-production-2428.up.railway.app/drive/callback", "http://localhost:3000/login"])
     assert.equal(linkKind(u), "app", u);
 });
 
 test("sign-in pages stay in the app so the login comes back to it", () => {
-  for (const u of ["https://accounts.google.com/o/oauth2/v2/auth?client_id=x", "https://accounts.google.com/v3/signin/identifier", "https://quiet-owl-12.clerk.accounts.dev/v1/client"])
+  for (const u of ["https://accounts.google.com/o/oauth2/v2/auth?client_id=x", "https://accounts.google.com/v3/signin/identifier"])
     assert.equal(linkKind(u), "auth", u);
+  // Clerk is gone: its pages are just other websites now.
+  assert.equal(linkKind("https://quiet-owl-12.clerk.accounts.dev/v1/client"), "web");
 });
 
 test("finals, invoices and other files are saved, not opened", () => {

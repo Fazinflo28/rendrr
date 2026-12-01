@@ -1,7 +1,8 @@
-# Login through Supabase (replacing Clerk)
+# Login through Supabase (Clerk is gone)
 
-The code understands both Clerk and Supabase logins. Clerk stays the login until you flip one switch
-(`AUTH_PROVIDER=supabase`). Your edits are safe: a Supabase login opens the account that has the same email.
+Supabase Auth is the only login (1 December 2026): the web app, the AI connector, the Mac and Windows apps. Clerk's
+code, keys and `AUTH_PROVIDER` switch are no longer used. Your edits are safe: a Supabase login opens the account that
+has the same email, and accounts made through Clerk (their login id starts `user_`) are still found that way.
 
 ## What changes for people
 
@@ -71,9 +72,10 @@ Supabase's built-in email only delivers to members of your Supabase team (anyone
    `Your code: {{ .Token }}`. The login window's "Log in with a code from email" and the reset code use it; the link in
    the email still works too (in the same browser).
 
-### 8. Flip the switch
+### 8. No switch any more
 
-Railway > Shared Variables > add `AUTH_PROVIDER` = `supabase`. Deploy when Railway asks.
+Supabase is the login as soon as its keys are set. `AUTH_PROVIDER`, `NEXT_PUBLIC_AUTH_PROVIDER` and the Clerk keys
+(`CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`) can be deleted from Railway.
 
 ### 9. Check
 
@@ -82,7 +84,7 @@ Railway > Shared Variables > add `AUTH_PROVIDER` = `supabase`. Deploy when Railw
 - app.rendrr.live > Log in > Continue with Google: you land in your account with your edits.
 - Claude > Settings > Connectors > Rendrr > Connect: a Rendrr page asks "Connect Claude to Rendrr?" > Allow.
 
-**Going back**: delete `AUTH_PROVIDER` in the Shared Variables and deploy. Clerk is the login again.
+**Going back** to Clerk means reverting the code change that removed it.
 
 ## How it works (for the code)
 

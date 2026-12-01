@@ -3,7 +3,7 @@
 import { AppError, redis, isSupabaseLogin, supabaseLoginById } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import { randomInt } from "node:crypto";
-import { clerk, forgetUser, verifiedEmail } from "../auth";
+import { forgetUser } from "../auth";
 
 const CODE_SECONDS = 15 * 60;
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I
@@ -66,8 +66,9 @@ export async function listLogins(userId: string) {
   const u = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { clerkId: true, email: true } });
   const extra = await prisma.userLogin.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
   const emailOf = async (id: string) => {
+    // An old Clerk login (before the move to Supabase) shows the account's email.
     if (isSupabaseLogin(id)) return (await supabaseLoginById(id).catch(() => null))?.email || "";
-    try { const cu = await clerk().users.getUser(id); return cu.primaryEmailAddress?.emailAddress || cu.emailAddresses[0]?.emailAddress || ""; } catch { return ""; }
+    return "";
   };
   return [
     { id: u.clerkId, email: (await emailOf(u.clerkId)) || u.email, main: true, at: null as number | null },
@@ -86,7 +87,7 @@ export async function unlinkLogin(userId: string, clerkId: string) {
  * One account per email: accounts that share an email are merged into one. Only an EMPTY account is ever removed
  * (nothing made in it, see hasOwnData); its logins move to the account that is kept, so they open the same edits.
  * Kept: the one account with anything in it, else the oldest. Two accounts that both hold data are left alone and
- * reported. A login is only moved when its email is verified (`isVerified`, Clerk by default). Safe to run again.
+ * reported. A login is only moved when its email is verified (`isVerified`, by Supabase by default). Safe to run again.
  */
 export async function mergeDuplicateAccounts(isVerified: (clerkId: string, email: string) => Promise<boolean> = clerkVerified) {
   const dup = await prisma.$queryRaw<{ email: string }[]>`SELECT lower(email) AS email FROM "User" WHERE email <> '' GROUP BY lower(email) HAVING count(*) > 1`;
@@ -115,6 +116,8 @@ export async function mergeDuplicateAccounts(isVerified: (clerkId: string, email
 }
 
 async function clerkVerified(clerkId: string, email: string) {
-  if (isSupabaseLogin(clerkId)) { const p = await supabaseLoginById(clerkId).catch(() => null); return !!p?.emailVerified && p.email === email.toLowerCase(); }
-  try { return verifiedEmail(await clerk().users.getUser(clerkId)) === email.toLowerCase(); } catch { return false; }
+  // Only a Supabase login can be checked now; an old Clerk login is never moved.
+  if (!isSupabaseLogin(clerkId)) return false;
+  const p = await supabaseLoginById(clerkId).catch(() => null);
+  return !!p?.emailVerified && p.email === email.toLowerCase();
 }
