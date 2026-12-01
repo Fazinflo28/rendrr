@@ -8,11 +8,11 @@ export const MCP_INSTRUCTIONS = [
   "Before your first edit in a chat, call get_editing_skill once and follow it (the Rendrr Editing Skill: rules, the mistakes reviewers flag most, b-roll, captions, hooks, pacing, QA gate).",
   "Core rules: read the whole video; keep the best take; cut fillers, stutters, false starts and look-downs; tight, but never cut a word; add nothing not asked (no grading, audio changes, b-roll, graphics or text animation); b-roll starts on its words, keeps moving, never repeats, no talking head flash between clips; one caption system, big, centred, in one place.",
   "ONE render per user request: make every change, check_edit (no render), fix, then render_preview ONCE, show it with open_projects and reply. Never render again for your own fixes: a second preview waits for the user's next request (newRequest: true).",
-  "Renders run on the user's computer when the Rendrr app (Mac or Windows) is open, else on Rendrr's cloud: say which in one line.",
+  "HARD RULE: renders run on the user's computer (Rendrr app open). None can render: ask the user first, useCloud: true only on their yes. Fails twice in a row: Rendrr goes to the cloud; tell the user.",
   "Comments: get_comments, fix each spot and the same kind of mistake everywhere, one render, resolve_comment.",
   "Shorts: create_shorts. Another shape: create_project fromProjectId with aspect and reframe. New client: create_folder. No footage: create_project blank, then create_graphic scenes, add_graphic, add_text, music.",
   "A video, picture, logo or music the user gives you: add_footage (logos: as element) or add_audio.",
-  "Export: render_final (app open: lands in that computer's Downloads; closed: the cloud, ask which Drive folder). Never re-upload. Guide: rendrr://how-to-edit.",
+  "Export: render_final (app open: lands in that computer's Downloads; closed: ask first, then which Drive folder). Never re-upload. Guide: rendrr://how-to-edit.",
 ].join(" ");
 
 export const EDITING_SKILL = `# Rendrr Editing Skill
@@ -26,7 +26,7 @@ This one skill covers setup, talking head cuts, b-roll, captions, hooks, pacing,
 ## Golden rules
 
 1. **Render on the device first.** If the Rendrr app (Mac or Windows) is open, every preview and final renders there.
-2. **Cloud only as backup.** If the device is off, asleep or the app is closed, use Rendrr cloud and tell the user in one line.
+2. **Cloud only with the user's yes (hard rule).** If no computer can render, Rendrr renders nothing: ask the user first (see Render rules). If the device fails renders back to back, Rendrr switches to the cloud itself: tell the user.
 3. **One render per request.** Make every change, run \`check_edit\`, fix everything, then render one preview. Never render again for your own fixes.
 4. **Show the preview every time.** After any edit or change, open the Rendrr preview card with \`open_projects\`.
 5. **Footage comes from Rendrr or from what the user gives you** (a link, a file, their Drive) with \`add_footage\`. Never ask the user to turn a computer on just for footage. Never re-upload.
@@ -165,14 +165,15 @@ Only when all pass, render the preview.
 
 **Previews (\`render_preview\`)**
 - Call it with the \`projectId\`. Rendrr uses the device by itself when the app is open. If Rendrr asks which computer, pass the device name it gave.
-- Device not reachable: pass \`device: "cloud"\` and tell the user: "Your Rendrr app is off, so this one rendered on the cloud."
+- Device not reachable: nothing renders. Ask: "Your computer isn't connected to Rendrr. Should I render it on Rendrr's cloud server instead? It uses your cloud minutes." Only after their yes, call again with \`useCloud: true\` (the card's Allow cloud button says yes too). Never on your own.
+- Device failed back to back: Rendrr switches to the cloud and says so. Tell the user: "Switching to the cloud server."
 - After a new request or new comments from the user, use \`newRequest: true\`. Never for Claude's own fixes.
 - When done, always show it with \`open_projects\`.
 
 **Finals (\`render_final\`)**
 - Only when the user says final, export or done.
 - Device open: renders there and lands in its Downloads. Say which computer.
-- Device off: renders on the cloud and saves straight to the client's Drive folder with \`driveFolder\` (ask once if unknown). Never download and re-upload.
+- Device off: ask first (as for previews), then \`useCloud: true\` saves straight to the client's Drive folder with \`driveFolder\` (ask once if unknown). Never download and re-upload.
 - \`quality: "best"\` only when the user asks.
 
 **Watching a render**
@@ -241,7 +242,7 @@ Only when all pass, render the preview.
 
 ## Quick checklist before replying
 
-- Rendered on the device? If not, did I say it used the cloud?
+- Rendered on the device? If not, did I ask before the cloud (or say Rendrr switched)?
 - Did I show the Rendrr preview card?
 - Only one render for this request?
 - Any words cut at the start or end of a clip?

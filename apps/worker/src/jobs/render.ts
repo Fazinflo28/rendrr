@@ -1,4 +1,4 @@
-import { billableMinutes, cloudRenderCheck, deleteObject, deleteObjects, downloadFile, drive, driveSaveOf, enqueue, forgetOrigins, getBytes, getText, headObject, listPrefix, macExportsKey, macForRender, noteCost, publishRender, queueDriveSave, recordUsage, redis, signGet, transcriber, uploadFile, usage, type HeardJob, type RenderJob } from "@rendrr/core";
+import { billableMinutes, cloudRenderCheck, deleteObject, deleteObjects, downloadFile, drive, driveSaveOf, enqueue, forgetOrigins, getBytes, getText, headObject, listPrefix, macExportsKey, macForRender, noteCost, noteMacOutcome, publishRender, queueDriveSave, recordUsage, redis, signGet, transcriber, uploadFile, usage, type HeardJob, type RenderJob } from "@rendrr/core";
 import { fitFfmpegThreads, threadUse, waitForThreads } from "../lib/threads";
 import { prisma, type Prisma } from "@rendrr/db";
 import { bestResolution, desktopAppName, pieceCachePrefix, fmtClock, formatFile, isBestQuality, isSoundFormat, lengthTolerance, SOUND_QUALITY, withExportFormat, type ExportFormat, machineWord, macOriginalOf, renderLimitMs, sampleWindow, type MacOriginal, type SampleDone, type SamplePlan } from "@rendrr/shared";
@@ -516,8 +516,11 @@ export async function renderJob(ctx: Ctx) {
           onUpload: () => { if (steps[at] !== was) steps[at] = was; },
         }).catch((e) => { if (signal.aborted) throw e; return { ok: false as const, why: `the hand-off to your ${W} broke (${(e as Error).message.slice(0, 120)})` }; });
         steps[at] = was;
+        // Back to back failures on the user's computer send the next renders to the cloud (api pickTarget); one it
+        // makes starts the count again.
+        const inRow = await noteMacOutcome(video.userId, res.ok).catch(() => 0);
         if (res.ok) { console.log(`[render] ${r.id}: made on the user's Mac${res.device ? ` "${res.device}"` : ""}`); return res; }
-        console.error(`[render] ${r.id}: the Mac did not make it (${res.why}): making it on the cloud`);
+        console.error(`[render] ${r.id}: the Mac did not make it (${res.why}, ${inRow} in a row): making it on the cloud`);
         where.on = "cloud"; where.device = null; where.platform = undefined; where.why = res.why; where.next = null;
         plan.operations.push(`Made on Rendrr's cloud server: ${res.why}`);
         await send(at, 0);

@@ -25,8 +25,9 @@ export async function originalOnMac(userId: string, video: { macOriginal?: unkno
 /** Where the web app asks a render to be made (its Export window's "Render on"): a computer's id or name, or "cloud";
  *  nothing: the computer picked earlier, the only one, else the best one free. A computer not there is refused. */
 export async function targetFromApp(userId: string, device: unknown): Promise<string | null> {
-  if (typeof device !== "string" || !device.trim()) { const p = await pickTarget(userId, null, { tool: "the export" }); return p.ask ? null : p.target; }
-  const pick = await pickTarget(userId, device, { tool: "the export" });
+  // The user pressed Render in Rendrr itself (its Export window shows where it renders): their press is the yes.
+  if (typeof device !== "string" || !device.trim()) { const p = await pickTarget(userId, null, { tool: "the export", cloudOk: true }); return p.ask ? null : p.target; }
+  const pick = await pickTarget(userId, device, { tool: "the export", cloudOk: true });
   if (pick.ask) throw new AppError(pick.ask.replace(/ Nothing was rendered.*$/, ""), 409, "device");
   return pick.target;
 }

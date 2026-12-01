@@ -66,19 +66,19 @@ describe("samples in Rendrr", { skip: !ready && "needs DATABASE_URL, REDIS_URL a
   });
 
   it("render_samples makes a sample render holding what was asked; the same ask joins it; a bad ask renders nothing", async () => {
-    const out = await tool("render_samples", { projectId, frames: [{ at: 2, note: "hook" }], clips: [{ start: 5 }] });
+    const out = await tool("render_samples", { useCloud: true, projectId, frames: [{ at: 2, note: "hook" }], clips: [{ start: 5 }] });
     const r = await prisma.render.findFirstOrThrow({ where: { projectId, kind: "sample" } });
     assert.deepEqual((r.plan as { samples: { items: unknown[] } }).samples.items, [{ kind: "frame", at: 2, note: "hook" }, { kind: "clip", at: 5, end: 9 }]);
     assert.equal(r.status === "queued" || r.status === "running", true);
     assert.equal((out.data as { samples: { renderId: string } }).samples.renderId, r.id);
-    await tool("render_samples", { projectId, frames: [{ at: 2, note: "the hook, bigger" }], clips: [{ start: 5 }] });
+    await tool("render_samples", { useCloud: true, projectId, frames: [{ at: 2, note: "the hook, bigger" }], clips: [{ start: 5 }] });
     assert.equal(await prisma.render.count({ where: { projectId, kind: "sample" } }), 1, "the same ask joins it");
     assert.equal(((await prisma.render.findUniqueOrThrow({ where: { id: r.id } })).plan as { samples: { items: { note?: string }[] } }).samples.items[0].note, "the hook, bigger");
-    const bad = await tool("render_samples", { projectId, clips: [{ start: 1, end: 9 }] });
+    const bad = await tool("render_samples", { useCloud: true, projectId, clips: [{ start: 1, end: 9 }] });
     assert.match(bad.text, /at most 6 s/);
     assert.equal(await prisma.render.count({ where: { projectId, kind: "sample" } }), 1);
     // Two asks for new samples at the same moment: one render.
-    const [x, y] = await Promise.all([1, 2].map(() => tool("render_samples", { projectId, frames: [{ at: 11 }] })));
+    const [x, y] = await Promise.all([1, 2].map(() => tool("render_samples", { useCloud: true, projectId, frames: [{ at: 11 }] })));
     assert.equal((x.data as { samples: { renderId: string } }).samples.renderId, (y.data as { samples: { renderId: string } }).samples.renderId);
     assert.equal(await prisma.render.count({ where: { projectId, kind: "sample" } }), 2);
   });

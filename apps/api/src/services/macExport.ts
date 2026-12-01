@@ -1,4 +1,4 @@
-import { deviceWhy, driveSaveOf, finalType, MAC_RENDER_PROTOCOL, macDevices, macExportsKey, macLastSeen, noteMacDevice, redis, renderChoice, setRenderChoice, signGet, type MacRenderInfo, type RenderProgress } from "@rendrr/core";
+import { deviceWhy, driveSaveOf, finalType, MAC_FAILS_TO_CLOUD, MAC_RENDER_PROTOCOL, macDevices, macFailStreak, setCloudAsk, macExportsKey, macLastSeen, noteMacDevice, redis, renderChoice, setRenderChoice, signGet, type MacRenderInfo, type RenderProgress } from "@rendrr/core";
 import { prisma, type Render } from "@rendrr/db";
 import { CLOUD, CLOUD_REGION, deviceLabel, deviceName, devicesText, lastSeenText, platformOf, type Delivery, type DesktopPlatform, type DeviceStatus, type MacStatus, type RenderWhere } from "@rendrr/shared";
 
@@ -50,15 +50,19 @@ export async function macStatus(userId: string): Promise<MacStatus> {
 /** Which computer a render goes to. target: a computer's id, "cloud", or null (none online: the cloud); device: that
  *  computer; ask: Rendrr cannot tell (several can render and none was picked, or the one named is not there): say this
  *  to the AI instead of rendering; note: a line for the answer. */
-export type TargetPick = { target: string | null; device: DeviceStatus | null; ask: string | null; note: string | null };
+export type TargetPick = { target: string | null; device: DeviceStatus | null; ask: string | null; note: string | null; /** the ask is the cloud one (no computer can render) */ cloud?: boolean };
 const CLOUD_WORDS = /^(the )?(rendrr('s)? )?cloud( server)?$|^server$|^rendrr$/i;
 
 /**
  * Picks where a render is made. asked: what the user said (a computer's name or id, or "cloud"), remembered for the
  * next few hours; prefer: the computer that must make it (it keeps the original). With nothing asked: the computer
  * picked earlier, the only one that can render, or (several) a question for the AI to put to the user.
+ * Hard rule: with no computer able to render, nothing goes to Rendrr's cloud unless the user said yes (cloudOk: the
+ * AI's useCloud after the user's yes, or the user's own press in Rendrr): else a question for the AI to ask the user
+ * (kept for the Rendrr card's Allow button, projectId). When the user's computer could not make the last renders back
+ * to back (MAC_FAILS_TO_CLOUD), renders go to the cloud by themselves and the note tells the AI to tell the user.
  */
-export async function pickTarget(userId: string, asked: string | null | undefined, o: { tool: string; prefer?: string | null }): Promise<TargetPick> {
+export async function pickTarget(userId: string, asked: string | null | undefined, o: { tool: string; prefer?: string | null; cloudOk?: boolean; projectId?: string | null }): Promise<TargetPick> {
   const st = await macStatus(userId);
   const all = st.devices || [], able = all.filter((d) => d.renders);
   const choices = () => (able.length ? `Computers that can render now: ${devicesText(able)}, or ${CLOUD}.` : `No computer can render now: only ${CLOUD}.`);
@@ -77,11 +81,23 @@ export async function pickTarget(userId: string, asked: string | null | undefine
     await setRenderChoice(userId, d.id);
     return { target: d.id, device: d, ask: null, note: say(d) };
   }
-  // None can render: Rendrr's cloud. None open at all, though one was today: when Rendrr last heard from it, so the AI
-  // can tell a user who expected their computer to render what to check.
-  if (!able.length) return { target: null, device: null, ask: null, note: !all.length && st.lastSeen ? `Rendering on ${CLOUD}: no Rendrr app is open now. ${lastSeenText(st.lastSeen)}` : null };
+  // None can render: Rendrr's cloud, only with the user's yes. None open at all, though one was today: when Rendrr last
+  // heard from it, so the AI can tell a user who expected their computer to render what to check.
+  if (!able.length) {
+    const seen = !all.length && st.lastSeen ? ` ${lastSeenText(st.lastSeen)}` : "";
+    if (o.cloudOk) return { target: null, device: null, ask: null, note: `Rendering on ${CLOUD} (the user said yes): no computer of theirs can render now.${seen}` };
+    const why = all.length
+      ? `The Rendrr app is open on ${devicesText(all)} but cannot render now${all[0].why ? ` (${all[0].why})` : ""}`
+      : "No Rendrr app (Mac or Windows) is open and connected on the user's computer";
+    await setCloudAsk(userId, { projectId: o.projectId ?? null, tool: o.tool, why: all.length ? `Your computer can't render right now${all[0].why ? ` (${all[0].why})` : ""}.` : "The Rendrr app isn't open on your computer." }).catch(() => {});
+    return { target: null, device: null, note: null, cloud: true, ask: `${why}, so nothing was rendered. Hard rule: Rendrr never renders on its cloud server without the user's yes. Ask the user in one short line, in words like: "Your computer isn't connected to Rendrr. Should I render it on Rendrr's cloud server instead? It uses your cloud minutes." The Rendrr card in the chat (open_projects with this edit) also shows an Allow cloud button for this. Only after the user says yes in this chat, call ${o.tool} again with useCloud: true. Never pass useCloud (or device "cloud") on your own. If they say no, wait: they can open the Rendrr app on their computer, then you render again.${seen}` };
+  }
   const must = o.prefer ? able.find((d) => d.id === o.prefer) : undefined;
   if (must) return { target: must.id, device: must, ask: null, note: several ? `Rendering on ${deviceLabel(must)}: it keeps this footage's original.` : null };
+  // The user's computer could not make the last renders back to back: Rendrr's cloud makes the next ones by itself
+  // for a while (the user can still pass device to try the computer again). The AI says so.
+  const streak = await macFailStreak(userId).catch(() => 0);
+  if (streak >= MAC_FAILS_TO_CLOUD) return { target: "cloud", device: null, ask: null, note: `Switching to ${CLOUD}: the user's computer (${devicesText(able)}) could not make the last ${streak} renders back to back. Tell the user in one line, in words like: "Switching to the cloud server: your computer failed the last ${streak} renders." Cloud renders use their cloud minutes. To try the computer again, call ${o.tool} with device set to its name.` };
   // A cloud pick counts only while several computers can render (see above): the one computer open renders.
   if (st.choice === "cloud" && several) return { target: "cloud", device: null, ask: null, note: `Rendering on ${CLOUD} (the user's pick: pass device to switch).` };
   const picked = able.find((d) => d.id === st.choice);

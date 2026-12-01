@@ -61,7 +61,7 @@ describe("long tool calls answer at once", { skip: !ready && "needs DATABASE_URL
   it("render_preview and render_final return the render id in under 10 s; get_render says where it is", async () => {
     const p = await createProject(userId, { videoId });
     for (const tool of ["render_preview", "render_final"] as const) {
-      const { v, ms } = await timed(TOOL_HANDLERS[tool](c(), { projectId: p.id }));
+      const { v, ms } = await timed(TOOL_HANDLERS[tool](c(), { projectId: p.id, useCloud: true }));
       console.log(`${tool} answered in ${ms} ms: ${v.text}`);
       assert.ok(ms < 10_000, `${tool} took ${ms} ms`);
       const id = /render id (\w+)/.exec(v.text)?.[1];
