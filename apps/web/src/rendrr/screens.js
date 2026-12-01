@@ -78,7 +78,7 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
 
 /* ---------- app shell: one top bar (Higgsfield-style), no side rail ---------- */
 const TOP = [["/explore", "Explore"], ["/projects", "Projects"], ["/assets", "Assets"]];
-const MENU = [["/assets", "Assets", "library"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "Connect AI", "connect"]];
+const MENU = [["/assets", "Assets", "library"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "MCP", "connect"]];
 // Rendrr's team also sees the admin panel.
 const menuFor = (user) => (user?.admin ? [...MENU, ["/admin", "Admin", "key"]] : MENU);
 function Shell({ children }) {
@@ -1211,7 +1211,7 @@ function ConnectPage() {
   const disc = async () => { setBusy(true); try { const d = await api.disconnect(tab); q.setData(d); toast("Disconnected"); } catch (e) { toast(e.message); } finally { setBusy(false); } };
   // The logins card and the activity list load beside the connector card (each on its own), not after it.
   return html`<div class="page">
-    <div class="page-head"><div><h1 class="t-title">Connect AI</h1><p class="muted">Your own AI edits your videos through Rendrr. Rendrr charges nothing for it.</p></div></div>
+    <div class="page-head"><div><h1 class="t-title">MCP</h1><p class="muted">Your own AI edits your videos through Rendrr. Rendrr charges nothing for it.</p></div></div>
     <div class="two" style="align-items:start">
       <div class="col" style="gap:24px">
         <${Async} q=${q} skeleton=${html`<div class="col" style="gap:24px"><div class="card col" style="gap:16px"><div class="skeleton sk-line" style="width:40%" /><div class="skeleton" style="height:56px;border-radius:12px" /><div class="skeleton sk-line" style="width:70%" /></div><div class="card col" style="gap:16px"><div class="skeleton sk-pill" style="width:180px;height:36px" />${[0, 1, 2].map((i) => html`<div key=${i} class="skeleton" style="height:52px;border-radius:12px" />`)}<div class="skeleton sk-pill" style="width:130px;height:36px" /></div></div>`}>${(c) => { const on = c[tab] === "connected"; return html`

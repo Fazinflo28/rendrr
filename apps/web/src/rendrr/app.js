@@ -165,7 +165,7 @@ function OAuthConsent() {
     ${host && html`<p class="dl-note" id="oauth-where">It sends you back to <b>${host}</b>.</p>`}
     ${host && !known && html`<p role="alert" id="oauth-warn" style="color:#ff6b6b"><b>Careful:</b> this is not Claude or ChatGPT. Only click Allow if you set up this app yourself.</p>`}
     <div class="dl-row"><${Btn} id="oauth-allow" disabled=${busy} onClick=${() => decide(true)}>${busy ? "One moment…" : "Allow"}<//><${Btn} kind="secondary" id="oauth-deny" disabled=${busy} onClick=${() => decide(false)}>Deny<//></div>
-    <p class="dl-note">You can turn it off any time in Rendrr › Connect AI.</p>`);
+    <p class="dl-note">You can turn it off any time in Rendrr › MCP.</p>`);
 }
 
 // Google Drive consent without a popup comes back here; finish it with this browser's own login.
