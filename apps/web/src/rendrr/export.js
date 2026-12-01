@@ -1,7 +1,7 @@
 // Phase 7: the Export window before a final. Shape, resolution, codec and (for HDR footage) HDR; the frame rate is the
 // footage's and is shown, not chosen. Every control sends the connector's own op (set_aspect, set_export), so the
 // choice is part of the edit, undoable, and what the AI sees in get_project.
-import { html, Btn, Modal, useState, useEffect } from "./ui";
+import { html, Btn, Icon, Modal, useState, useEffect } from "./ui";
 import { api } from "./api";
 import { outputRate, outputSize, rateText } from "@rendrr/shared/renderPlan";
 import { ASPECT_RATIO, chapterProblems, chaptersText, srtText, vttText } from "@rendrr/shared";
@@ -115,4 +115,44 @@ export function timeLeft(sec) {
   if (sec < 60) return `About ${Math.max(5, Math.round(sec / 5) * 5)} s left`;
   if (sec < 3600) return `About ${Math.round(sec / 60)} min left`;
   return `About ${Math.floor(sec / 3600)} h ${String(Math.round((sec % 3600) / 60)).padStart(2, "0")} min left`;
+}
+
+/** Where a render runs, as the popup says it while it runs (the same words the Export window used). */
+export function renderWhere(p) {
+  const M = (x) => (x?.platform === "windows" ? "PC" : "Mac");
+  if (p.on === "mac") return `Rendering on ${p.device || `your ${M(p)}`} by the Rendrr ${p.platform === "windows" ? "Windows" : "Mac"} app`;
+  if (p.next) return `Getting it ready on Rendrr's server; ${p.next.device || `your ${M(p.next)}`} makes the video next`;
+  if (p.on === "cloud") return "Rendering on Rendrr's cloud server, not on this computer";
+  return "Starting the export…";
+}
+
+/** Design system 2.0: a render the user starts here in Rendrr shows as a small card at the bottom right (its name, a
+ *  bar with a moving shine, where it runs and the percent, Stop export), then its done state. A render the user's AI
+ *  starts through MCP never opens it. Errors and the original file ask stay in their window (the editor's Modal).
+ *  render: the editor's render state ({ kind, status: running | done, progress, result, stopping }). */
+export function RenderPop({ render, name, onStop, onClose, onWatch, onSaveFile, onSaveDrive }) {
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => { if (render.status !== "running") setHidden(false); }, [render.status]);
+  const p = render.progress || {};
+  const pct = Math.max(0, Math.min(100, Math.round(p.percent || 0)));
+  const preview = render.kind === "preview";
+  if (render.status === "running" && hidden) return html`<button class="rpop-mini" id="render-pop-show" aria-label="Show the export" onClick=${() => setHidden(false)}><i class="rpop-dot" />${preview ? "Exporting preview" : "Exporting final"} · ${pct}%</button>`;
+  if (render.status === "running") return html`<div class="rpop" id="render-pop" role="status" aria-live="polite">
+    <div class="rpop-h"><span class="rpop-ico"><${Icon} name="film" size="16" /></span><div class="t"><b>${preview ? "Exporting preview" : "Exporting final"}</b><small>${name}</small></div><button class="rpop-x" type="button" id="render-pop-hide" aria-label="Hide" title="Hide (the export keeps going)" onClick=${() => setHidden(true)}><${Icon} name="x" size="14" /></button></div>
+    <div class="export-run" id="export-run">
+      <div class="rpop-bar"><i style=${{ width: pct + "%" }} /></div>
+      <div class="rpop-m"><span class="w" id="render-where"><i class="rpop-dot" />${renderWhere(p)}</span><span class="pct" id="render-pct">${pct}%</span></div>
+      <div class="rpop-f"><span class="t-small mono muted" id="render-eta">${render.stopping ? "Stopping…" : p.ahead > 0 && !p.percent ? `Waiting its turn: ${p.ahead} ${p.ahead === 1 ? "render" : "renders"} ahead` : timeLeft(p.etaSec)}</span><${Btn} kind="secondary" size="xs" id="stop-export" disabled=${!!render.stopping} onClick=${onStop}>${render.stopping ? "Stopping…" : "Stop export"}<//></div>
+    </div>
+  </div>`;
+  const r = render.result || {};
+  const onMac = r.where?.renders === "mac";
+  const comp = r.where?.device || `your ${r.where?.platform === "windows" ? "PC" : "Mac"}`;
+  return html`<div class="rpop done" id="render-pop" role="status" aria-live="polite">
+    <div class="rpop-h"><span class="rpop-ico ok"><${Icon} name="check" size="16" /></span><div class="t"><b id="render-done">${preview ? "Your preview is ready" : "Final is ready"}</b><small id="render-note">${preview ? name : [r.note, r.quality || "1080p", r.size].filter(Boolean).join(" · ")}</small></div><button class="rpop-x" type="button" aria-label="Close" onClick=${onClose}><${Icon} name="x" size="14" /></button></div>
+    <div class="rpop-bar"><i style=${{ width: "100%" }} /></div>
+    <div class="rpop-m"><span class="w" id="render-made"><i class="rpop-dot" />${preview ? (onMac ? `Rendered on ${comp}` : "Rendered on Rendrr's cloud server") : onMac ? `Made on ${comp} · saved to Downloads` : "Made on Rendrr's cloud server"}</span><span class="pct">100%</span></div>
+    ${preview ? html`<div class="rpop-done"><${Btn} icon="play" id="render-watch" onClick=${onWatch}>Watch preview<//><${Btn} kind="secondary" id="render-close" onClick=${onClose}>Done<//></div>`
+      : html`<div class="rpop-done col"><${Btn} icon="laptop" id="download" onClick=${onSaveFile}>Save to this computer<//><div class="row"><${Btn} kind="secondary" icon="drive" id="save-drive" onClick=${onSaveDrive}>Save to Google Drive<//><${Btn} kind="secondary" id="render-close" onClick=${onClose}>Done<//></div></div>`}
+  </div>`;
 }

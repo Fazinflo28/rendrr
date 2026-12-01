@@ -140,7 +140,14 @@ export async function resolveReference(userId: string, ref: { kind: ReferenceRef
     if (v && v.userId === userId) return { kind: "video", id: v.id, name: v.name };
   } else {
     const g = await prisma.galleryItem.findUnique({ where: { id: ref.id } });
-    if (g && (g.userId === userId || g.allowRecreate)) return { kind: "recipe", id: g.id, name: g.title };
+    if (g && (g.userId === userId || g.allowRecreate)) {
+      // A paid template is used once it is in the user's library (bought); until then checkout opens soon.
+      if (g.priceCents > 0 && g.userId !== userId) {
+        const owned = await prisma.templateSave.findUnique({ where: { userId_galleryItemId: { userId, galleryItemId: g.id } } });
+        if (!owned) throw new AppError("Premium templates open soon. Free templates work today, and we'll tell you the day Premium opens.", 402, "premium-soon");
+      }
+      return { kind: "recipe", id: g.id, name: g.title };
+    }
     const r = await prisma.reference.findUnique({ where: { id: ref.id } });
     if (r && r.userId === userId) return { kind: "recipe", id: r.id, name: r.name };
   }

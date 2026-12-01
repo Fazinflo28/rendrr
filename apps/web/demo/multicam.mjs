@@ -29,7 +29,7 @@ await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(50
 const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
-await page.locator("#tab-multicam").click(); await page.locator("#multicam-panel").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-multicam").click()); await page.locator("#multicam-panel").waitFor();
 check((await page.locator("#multicam-angles").textContent()).includes("No other cameras yet"), "no cameras yet");
 const opts = await page.locator("#multicam-add-select option").evaluateAll((os) => os.map((o) => [o.value, o.textContent]).filter(([v]) => v));
 check(opts.length > 0, `the library's other videos are offered (${opts.length})`);

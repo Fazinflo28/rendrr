@@ -2,6 +2,7 @@
 // Ported from ui/rendrr-ui-v2.html (app script). The route is the real URL (Next.js); `go` pushes it.
 // Screen paths:
 //   /explore (public)  /create/:cat (public, actions gated)  /styles (public)  /library  /library/:id  /projects  /projects/:id
+//   /my-templates (templates saved, bought or made)  /earnings (what templates earned)
 //   /pricing (public: the plans)  /download (public: the Mac and Windows apps)  /editor/:id  /review/:token  /connect  /usage (Usage & billing)  /billing (its Billing tab)  /admin (team)  /settings
 //   Login is a modal over Explore (Higgsfield-style): browse free, act after logging in. /login opens that modal.
 import { usePathname, useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ import { AdminPage } from "./admin";
 import { PricingPage } from "./pricing";
 import { DownloadPage } from "./download";
 import { TemplatesPage, TemplatePage } from "./templates";
+import { MyTemplatesPage, EarningsPage } from "./market";
 import { EditorPage } from "./editor";
 import { api } from "./api";
 const ROUTES = [
@@ -26,6 +28,8 @@ const ROUTES = [
   [/^\/templates\/([^/]+)$/, (m) => html`<${TemplatePage} key=${m[1]} id=${m[1]} />`, { pub: true }],
   [/^\/pricing$/, () => html`<${PricingPage} />`, { pub: true }],
   [/^\/download$/, () => html`<${DownloadPage} />`, { pub: true }],
+  [/^\/my-templates$/, () => html`<${MyTemplatesPage} />`],
+  [/^\/earnings$/, () => html`<${EarningsPage} />`],
   [/^\/library$/, () => html`<${AssetsPage} section="videos" />`],
   [/^\/assets$/, () => html`<${AssetsPage} section="all" />`],
   [/^\/assets\/(videos|images|elements|audio|favorites|trash)$/, (m) => html`<${AssetsPage} key=${m[1]} section=${m[1]} />`],
@@ -165,7 +169,7 @@ function OAuthConsent() {
     ${host && html`<p class="dl-note" id="oauth-where">It sends you back to <b>${host}</b>.</p>`}
     ${host && !known && html`<p role="alert" id="oauth-warn" style="color:#ff6b6b"><b>Careful:</b> this is not Claude or ChatGPT. Only click Allow if you set up this app yourself.</p>`}
     <div class="dl-row"><${Btn} id="oauth-allow" disabled=${busy} onClick=${() => decide(true)}>${busy ? "One moment…" : "Allow"}<//><${Btn} kind="secondary" id="oauth-deny" disabled=${busy} onClick=${() => decide(false)}>Deny<//></div>
-    <p class="dl-note">You can turn it off any time in Rendrr › Connect AI.</p>`);
+    <p class="dl-note">You can turn it off any time in Rendrr › MCP.</p>`);
 }
 
 // Google Drive consent without a popup comes back here; finish it with this browser's own login.

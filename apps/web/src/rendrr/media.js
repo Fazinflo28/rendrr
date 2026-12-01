@@ -8,7 +8,8 @@ import { api } from "./api";
 const byName = (a, b) => a.name.localeCompare(b.name);
 
 /** The monitor: the reference (a reference video or a gallery video plays here; a style is named) or, when one is
- *  picked in the bin, that video (Source), with Insert and Append. The reference is picked in the Reference tab. */
+ *  picked in the bin, that video (Source), with Insert and Append. The reference is picked with Change on the editor's
+ *  Reference card (editor/footageSide.js); the monitor shows here for a reference video (its Breakdown) or a bin video. */
 export function SourceMonitor({ projectId, reference, source, onCloseSource, onInsert, onAppend }) {
   const showing = source ? { id: source.id, name: source.name } : reference?.kind === "video" ? { id: reference.id, name: reference.name } : null;
   // Breakdown (recreate, as reanimate does): the reference video's timeline spec, a row per thing that happens; a row
@@ -92,15 +93,18 @@ function Breakdown({ projectId, onSeek }) {
   </div>`;
 }
 
-/** The project bin: every video the edit uses or keeps (add_media), the library to add from, Import for new footage. */
+/** The project bin: every video the edit uses or keeps (add_media), the library to add from, Import for new footage.
+ *  Design system 2.0: "In this edit", a list (a still, the name, its length, In edit), then the elements (assets). */
 export function MediaBin({ library, used, bin, mainId, onPreview, onAppend, onAddToBin, onRemoveFromBin, onImport, onAddClips, previewing, elements, onAddElement }) {
   const [adding, setAdding] = useState(false); const [q, setQ] = useState("");
   const all = library || [];
   const ids = useMemo(() => Array.from(new Set([mainId, ...used, ...bin])), [mainId, used, bin]);
   const items = ids.map((id) => all.find((v) => v.id === id)).filter(Boolean);
   const rest = all.filter((v) => !ids.includes(v.id) && v.status !== "expired" && (!q || v.name.toLowerCase().includes(q.toLowerCase()))).sort(byName);
+  const els = (elements || []).filter((e) => e.status === "ready").slice(0, 24);
+  const count = [library != null ? `${items.length} ${items.length === 1 ? "video" : "videos"}` : "", els.length ? `${els.length} ${els.length === 1 ? "asset" : "assets"}` : ""].filter(Boolean).join(" · ");
   return html`<section class="bin" id="media-bin" aria-label="Project media">
-    <header class="bin-head"><b>Project</b>${library != null && html`<span class="muted t-small" id="bin-count">${items.length} ${items.length === 1 ? "video" : "videos"}</span>`}<div class="grow" />
+    <header class="bin-head"><b>In this edit</b>${count && html`<span class="muted t-small" id="bin-count">${count}</span>`}<div class="grow" />
       <button class="tool icon" id="bin-library" aria-pressed=${adding} title="Add from your library" aria-label="Add from your library" onClick=${() => setAdding((a) => !a)}><${Icon} name="library" size="15" /></button>
       <button class="tool icon" id="bin-import" title="Import footage (computer or Google Drive)" aria-label="Import footage" onClick=${onImport}><${Icon} name="upload" size="15" /></button></header>
     ${adding && html`<div class="bin-add" id="bin-add">
@@ -109,14 +113,16 @@ export function MediaBin({ library, used, bin, mainId, onPreview, onAppend, onAd
           <div class="bin-thumb sm"><${Thumb} src=${v.thumb} art=${v.art} /></div><div class="grow" style="min-width:0"><b class="t-small ell">${v.name}</b><span class="muted t-small">${fmtTime(v.seconds)}${v.kind === "reference" ? " · reference" : ""}</span></div>
           <button class="tool icon" aria-label=${"Add " + v.name + " to the project"} title="Add to the project" onClick=${() => onAddToBin(v)}><${Icon} name="plus" size="14" /></button></div>`)
         : html`<span class="t-small muted">${q ? "Nothing in your library matches." : "Everything in your library is in this project."}</span>`}</div></div>`}
-    <div class="bin-grid">${library == null ? ids.map((id) => html`<div key=${id} class="bin-item" aria-busy="true"><div class="bin-thumb skeleton" /><div class="skeleton sk-line" style="width:70%" /></div>`) : items.map((v) => { const inEdit = v.id === mainId || used.includes(v.id); return html`<div key=${v.id} class=${"bin-item" + (previewing === v.id ? " on" : "")} data-media=${v.id} title=${v.name}>
-        <button class="bin-thumb" aria-label=${"Play " + v.name + " in the monitor"} onClick=${() => onPreview(v)}><${Thumb} src=${v.thumb} art=${v.art} /><span class="len">${fmtTime(v.seconds)}</span>${inEdit && html`<span class="badge-in">In edit</span>`}</button>
-        <div class="row" style="gap:4px;min-width:0"><span class="t-small ell grow">${v.name}</span>
-          <button class="tool icon xs" aria-label=${"Add " + v.name + " at the end of the edit"} title="Add at the end of the edit" onClick=${() => onAppend(v)}><${Icon} name="plus" size="13" /></button>
-          ${!inEdit && bin.includes(v.id) && html`<button class="tool icon xs" aria-label=${"Take " + v.name + " out of the project"} title="Take out of the project" onClick=${() => onRemoveFromBin(v)}><${Icon} name="x" size="13" /></button>`}</div>
+    <div class="fl" id="bin-files">${library == null ? ids.map((id) => html`<div key=${id} class="fi" aria-busy="true"><div class="fi-thumb skeleton" /><div class="grow"><div class="skeleton sk-line" style="width:70%" /></div></div>`) : items.map((v) => { const inEdit = v.id === mainId || used.includes(v.id); return html`<div key=${v.id} class=${"fi" + (previewing === v.id ? " on" : "")} data-media=${v.id} title=${v.name}>
+        <button class="fi-thumb" aria-label=${"Play " + v.name + " in the monitor"} onClick=${() => onPreview(v)}><${Thumb} src=${v.thumb} art=${v.art} /></button>
+        <button class="t" tabindex="-1" onClick=${() => onPreview(v)}><b>${v.name}</b><small>${fmtTime(v.seconds)}${v.status && v.status !== "ready" ? " · preparing" : ""}</small></button>
+        ${inEdit && html`<span class="ine">In edit</span>`}
+        <span class="fi-acts"><button class="tool icon xs" aria-label=${"Add " + v.name + " at the end of the edit"} title="Add at the end of the edit" onClick=${() => onAppend(v)}><${Icon} name="plus" size="13" /></button>
+          ${!inEdit && bin.includes(v.id) && html`<button class="tool icon xs" aria-label=${"Take " + v.name + " out of the project"} title="Take out of the project" onClick=${() => onRemoveFromBin(v)}><${Icon} name="x" size="13" /></button>`}</span>
       </div>`; })}</div>
-    ${elements && elements.length > 0 && html`<div class="bin-els" id="bin-elements"><b class="t-small">Elements</b>
-      <div class="bin-el-grid">${elements.filter((e) => e.status === "ready").slice(0, 24).map((e) => html`<button key=${e.id} class="bin-el checker" data-element=${e.id} title=${"Add " + e.name + " (top right, 5 s)"} aria-label=${"Add the element " + e.name + " to the edit"} onClick=${() => onAddElement(e)}>${e.thumb ? html`<img src=${e.thumb} alt="" />` : html`<${Icon} name="spark" size="16" />`}</button>`)}</div></div>`}
+    ${els.length > 0 && html`<div class="bin-els" id="bin-elements"><span class="t-small muted bin-sub">Assets</span>
+      <div class="fl">${els.map((e) => html`<button key=${e.id} class="fi fi-el" data-element=${e.id} title=${"Add " + e.name + " (top right, 5 s)"} aria-label=${"Add the element " + e.name + " to the edit"} onClick=${() => onAddElement(e)}>
+        <span class="ic2 checker">${e.thumb ? html`<img src=${e.thumb} alt="" />` : html`<${Icon} name="spark" size="16" />`}</span><span class="t"><b>${e.name}</b><small>Element · click to add</small></span><span class="fi-acts"><${Icon} name="plus" size="13" /></span></button>`)}</div></div>`}
     ${onAddClips && html`<div class="bin-foot"><button class="bin-add-clips" id="bin-add-clips" onClick=${onAddClips}><${Icon} name="plus" size="18" />Add clips</button></div>`}
   </section>`;
 }

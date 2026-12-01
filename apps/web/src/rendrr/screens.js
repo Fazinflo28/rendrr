@@ -3,8 +3,10 @@
 import {
   React, useState, useEffect, useRef, useMemo, useCallback, html, fmtTime, fmtLen, fmtAgo, initials, Icon, Btn, Toggle, Seg, Chip, Field, StatusChip,
   useToast, Modal, useAsync, Skeleton, GridSkeleton, EmptyState, ErrorState, Async, usePlayback, Player, Art, Thumb, OriIcon, ThemeBtn, copyText,
-  Masonry, MasonrySkeleton, MoreMenu, Dropdown, useNav, useApp,
+  Masonry, MasonrySkeleton, MoreMenu, Dropdown, useNav, useApp, Live,
 } from "./ui";
+import { PinLayer, openPin, isPinned } from "./pins";
+import { PriceTag, PremiumSoonModal, PriceField, ViewerPrice, isPaid, canUse, priceLabel } from "./market";
 import { api } from "./api";
 import { BrandLogo } from "./brandLogos";
 import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
@@ -12,7 +14,8 @@ import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
 const IS_PROD = process.env.NODE_ENV === "production";
 
-/* ---------- login: a centred modal over Explore (Higgsfield layout: showcase left, form right) ---------- */
+/* ---------- login: a centred box over Explore (a tall 9:16 sample video on the left with just its title and one line,
+   the form on the right). Phones: the form alone, in the middle of the screen. ---------- */
 const SHOWCASE = [["s1", "TALKING HEAD", "Punchy cuts, big captions, zero dead air", "Talking"], ["s3", "LUXURY REEL", "Slow, cinematic, lets the footage breathe", "Luxury"], ["s6", "KINETIC TYPE", "Words that move with the voice", "Kinetic"], ["s17", "BRAINROT", "Stacked, fast, built for the scroll", "Brainrot"]];
 const SOCIAL_ICON = { google: "M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.4Z M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z M6.4 14a6 6 0 0 1 0-3.9V7.5H3.1a10 10 0 0 0 0 9L6.4 14Z M12 5.9c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 0 0 3.1 7.5L6.4 10c.8-2.3 3-4.1 5.6-4.1Z", apple: "M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8 2.1-1.2 2.9-2.4c.9-1.3 1.3-2.6 1.3-2.7 0 0-2.5-1-2.5-3.9ZM14 5.6c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.2-.5 2.8-1.3Z", ms: "M3 3h8.5v8.5H3z M12.5 3H21v8.5h-8.5z M3 12.5h8.5V21H3z M12.5 12.5H21V21h-8.5z" };
 function LoginPage({ onClose, after, initialMode = "login" }) {
@@ -28,6 +31,17 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
   const browserLogin = async () => { setErr(null); setBl(null); try { setBl({ link: (await api.startBrowserLogin()).link }); } catch (e) { setBl(e.code === "desktop-old" ? { old: true } : { error: e.message }); } };
   useEffect(() => { const k = (e) => e.key === "Escape" && onClose?.(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   useEffect(() => { const t = setInterval(() => setSlide((i) => (i + 1) % SHOWCASE.length), 4000); return () => clearInterval(t); }, []);
+  // The box sits in the middle of the real screen: the scrim is inside #root's 80% zoom, so it is measured from the
+  // visible viewport (the keyboard's room on a phone) into top, height and --vvh, as Modal does.
+  const scrim = useRef(null);
+  useEffect(() => {
+    const vv = window.visualViewport, el = scrim.current;
+    if (!vv || !el) return;
+    const z = parseFloat(getComputedStyle(el.parentElement || el).zoom) || 1;
+    const fit = () => { const hgt = vv.height / z; el.style.top = vv.offsetTop / z + "px"; el.style.height = hgt + "px"; el.style.bottom = "auto"; el.style.setProperty("--vvh", hgt + "px"); };
+    fit(); vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
+    return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
+  }, []);
   // Reset is two steps with Clerk: the emailed code, then the code with a new password (which also logs you in).
   const to = (m) => { setMode(m); setErr(null); setSent(false); setCode(""); };
   const run = async (fn, done) => { setBusy(true); setErr(null); try { const u = await fn(); if ((mode === "reset" || mode === "code") && !done) setSent(true); else { setUser(u); if (after) after(u); else onClose?.(); } } catch (e) { setErr(e.message); } finally { setBusy(false); } };
@@ -37,13 +51,12 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
   const inForm = mode === "login" || mode === "signup"; // Google, the app's browser login and the password
   const social = (label, icon) => html`<${Btn} kind="secondary" type="button" id=${icon === "google" ? "google" : undefined} disabled=${busy} onClick=${() => run(() => api.loginWithGoogle())}><svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d=${SOCIAL_ICON[icon]} /></svg>${label}<//>`;
   const sc = SHOWCASE[slide]; const st = sq.data?.find((x) => x.id === sc[0]);
-  return html`<div class="scrim login-scrim" onMouseDown=${(e) => e.target === e.currentTarget && onClose?.()}>
+  return html`<div class="scrim login-scrim" ref=${scrim} onMouseDown=${(e) => e.target === e.currentTarget && onClose?.()}>
     <div class="hmodal login" role="dialog" aria-modal="true" aria-label=${title}>
       <div class="hshow" aria-hidden="true">
         ${st && html`<${StyleVideo} key=${st.id} s=${st} ori="9:16" className="fill" />`}
         <div class="hshade" />
-        <div class="htext"><span class="tag accent"><${Icon} name="film" size="12" /> 1080p export</span><h2>${sc[1]}</h2><p>${sc[2]}</p>
-          <div class="hdots">${SHOWCASE.map((x, i) => html`<button key=${x[0]} type="button" class=${i === slide ? "on" : ""} aria-label=${x[1]} onClick=${() => setSlide(i)}><i /><span>${x[3]}</span></button>`)}</div></div>
+        <div class="htext" key=${sc[0]}><h2>${sc[1]}</h2><p>${sc[2]}</p></div>
       </div>
       <form class="hform" onSubmit=${submit} novalidate>
         <${Btn} kind="quiet" icon="x" id="login-close" aria-label="Close" type="button" onClick=${onClose} style="position:absolute;top:14px;right:14px;width:36px" />
@@ -77,8 +90,40 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
 }
 
 /* ---------- app shell: one top bar (Higgsfield-style), no side rail ---------- */
-const TOP = [["/explore", "Explore"], ["/projects", "Projects"], ["/assets", "Assets"]];
-const MENU = [["/assets", "Assets", "library"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "Connect AI", "connect"]];
+// The header holds Explore and the categories only (Higgsfield's layout). Projects and Assets moved to icon buttons
+// beside Add footage (and stay in the phone tab bar and the profile menu).
+const TOP = [["/explore", "Explore"]];
+const RIGHT_ICONS = [["/projects", "Projects", "projects"], ["/assets", "Assets", "library"]];
+const CAT_ORDER = ["talking-head", "ads", "podcast", "clipping", "motion-graphics", "ugc", "documentary", "screen-tutorials", "brainrot"];
+const catRank = (c) => { const i = CAT_ORDER.indexOf(c.slug); return i < 0 ? CAT_ORDER.length : i; };
+// Explore's side (Rendrr presets or community) changes in place when a menu link asks for it on the same page.
+const exploreSide = (go, side) => { go(side === "community" ? "/explore?side=community" : "/explore"); window.dispatchEvent(new CustomEvent("rendrr:explore-side", { detail: side })); };
+// Community menu next to the logo: picture tiles, a link list and a banner. Hover opens it on a mouse, a click anywhere.
+const CM_TILES = [["community", "Community", "fan"], ["/templates", "Templates", "fan2"], ["presets", "Rendrr presets", "mark"], ["/connect", "MCP", "claude"]];
+const CM_LINKS = [["community", "Explore community", "globe"], ["/templates", "Templates", "film"], ["presets", "Rendrr presets", "styles"], ["/download", "Download app", "download"], ["/connect", "MCP", "connect"], ["/pricing", "Plans", "zap"]];
+function CommunityMenu() {
+  const { go } = useNav(); const [open, setOpen] = useState(false); const wrap = useRef(null); const t = useRef(0);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") { setOpen(false); wrap.current?.querySelector(".cm-btn")?.focus(); } };
+    document.addEventListener("pointerdown", out); window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", out); window.removeEventListener("keydown", esc); };
+  }, [open]);
+  useEffect(() => () => clearTimeout(t.current), []);
+  const hover = () => window.matchMedia?.("(hover: hover)").matches;
+  const pick = (to) => { setOpen(false); if (to === "community" || to === "presets") exploreSide(go, to); else go(to); };
+  const art = (k) => k === "mark" ? html`<div class="cm-art mark"><${AppIcon} size=${40} /></div>` : k === "claude" ? html`<div class="cm-art mark"><${BrandLogo} brand="claude" size=${40} bare /></div>` : html`<div class=${"cm-art " + k}><i /><i /><i /></div>`;
+  return html`<div ref=${wrap} class=${"cm-wrap" + (open ? " open" : "")} onMouseEnter=${() => { if (hover()) { clearTimeout(t.current); setOpen(true); } }} onMouseLeave=${() => { if (hover()) { clearTimeout(t.current); t.current = setTimeout(() => setOpen(false), 180); } }} onClick=${(e) => e.stopPropagation()}>
+    <button type="button" class="cm-btn" id="community-btn" aria-expanded=${open} aria-haspopup="true" aria-controls="community-menu" onClick=${() => setOpen((o) => !o)}>Community<${Icon} name="down" size="14" /></button>
+    <div class="cm-drop" id="community-menu" role="menu" aria-label="Community" aria-hidden=${!open}>
+      <div class="cm-tiles">${CM_TILES.map(([to, l, k]) => html`<button key=${l} type="button" role="menuitem" class="cm-tile" data-cm=${l} onClick=${() => pick(to)}>${art(k)}<b>${l}</b></button>`)}</div>
+      <div class="cm-links">${CM_LINKS.map(([to, l, i]) => html`<button key=${l} type="button" role="menuitem" data-cm=${l} onClick=${() => pick(to)}><${Icon} name=${i} size="17" />${l}</button>`)}</div>
+      <button type="button" role="menuitem" class="cm-ban" data-cm="Trending" onClick=${() => pick("community")}><${Icon} name="spark" size="16" /><b>Trending</b><span>Edits the community loves most right now</span><em>Watch<${Icon} name="chev" size="14" /></em></button>
+    </div>
+  </div>`;
+}
+const MENU = [["/assets", "Assets", "library"], ["/my-templates", "My templates", "layers"], ["/earnings", "Earnings", "gauge"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "MCP", "connect"]];
 // Rendrr's team also sees the admin panel.
 const menuFor = (user) => (user?.admin ? [...MENU, ["/admin", "Admin", "key"]] : MENU);
 function Shell({ children }) {
@@ -97,10 +142,10 @@ function Shell({ children }) {
   return html`<div class=${"shell" + (looksIn ? " in" : "")}>
     <header class="top">
       <button class="logo" aria-label="Rendrr home" title="Rendrr" onClick=${() => go("/explore")}><${AppIcon} size=${36} /></button>
+      <${CommunityMenu} />
       <nav class="topnav" aria-label="Main">
         ${TOP.map(([p, l]) => html`<button key=${p} class=${"nav" + (isOn(p) ? " on" : "")} data-tip=${l} onClick=${() => go(p)}>${l}</button>`)}
-        <span class="navsep" aria-hidden="true" />
-        ${(cq.data || api.CATEGORIES).map((c) => html`<button key=${c.slug} class=${"nav" + (route === "/create/" + c.slug ? " on" : "")} data-tip=${c.label} data-cat=${c.slug} onClick=${() => go("/create/" + c.slug)}>${c.label}</button>`)}
+        ${[...(cq.data || api.CATEGORIES)].sort((a, b) => catRank(a) - catRank(b)).map((c) => html`<button key=${c.slug} class=${"nav" + (route === "/create/" + c.slug ? " on" : "")} data-tip=${c.label} data-cat=${c.slug} onClick=${() => go("/create/" + c.slug)}>${c.label}</button>`)}
       </nav>
       <div class="grow" />
       <div class="search-wrap" onClick=${(e) => e.stopPropagation()}>
@@ -109,6 +154,7 @@ function Shell({ children }) {
           ${hits && html`<div class="search-pop">${hits.length === 0 ? html`<p class="muted t-small" style="padding:8px 16px">Nothing matches "${q}"</p>` : hits.map((h) => html`<button key=${h.kind + h.id} onClick=${() => { requireUser(() => go(h.path)); setQ(""); setSOpen(false); }}><${Icon} name=${h.kind === "Footage" ? "film" : h.kind === "Project" ? "projects" : h.kind === "Edit" ? "scissors" : "styles"} size="16" />${h.name}<span class="kind">${h.kind}</span></button>`)}</div>`}</div>`}
       </div>
       ${user ? html`
+        ${RIGHT_ICONS.map(([p, l, i]) => html`<button key=${p} class=${"nav icon hide-phone" + (isOn(p) ? " on" : "")} data-tip=${l} aria-label=${l} title=${l} onClick=${() => go(p)}><${Icon} name=${i} size="18" /></button>`)}
         <${Btn} size="sm" icon="plus" id="upload" onClick=${openAdd}>Add footage<//>
         <div style="position:relative" onClick=${(e) => e.stopPropagation()}>
           <button class="avatar" id="profile" aria-label="Profile menu" onClick=${() => setMenu((m) => !m)}>${user?.photo ? html`<img src=${user.photo} alt="" />` : initials(user?.name)}</button>
@@ -812,7 +858,10 @@ function StylePacks({ fixedTypes, hideFilters, onPick, cols = 4, wall, rendrrOnl
       const shown = list.filter((s) => (!fixedTypes || fixedTypes.includes(s.type)) && (ori === "All" || s.ori.includes(ori)) && (plat === "all" || s.platforms.includes(plat)) && (types.length === 0 || types.includes(s.type)) && (s.name + " " + s.vibe + " " + label(s.type)).toLowerCase().includes(search.toLowerCase()));
       return html`<div class="col" style="gap:16px">
         ${!fixedTypes && !rendrrOnly && html`<span class="t-small muted" id="style-count">${shown.length} of ${list.length} styles</span>`}
-        ${shown.length === 0 && rendrrOnly ? html`<${EmptyState} icon="styles" title="No Rendrr presets here yet" text="Try Community presets, or another category." />` : shown.length === 0 ? html`<${EmptyState} icon="search" title="No style matches those filters" text="Try another shape or platform, or clear the filters." action=${html`<${Btn} kind="secondary" size="sm" onClick=${clear}>Clear filters<//>`} />` : rendrrOnly ? html`<div class="rp-wall" id="style-wall"><${Masonry} items=${shown.map((s) => ({ s, o: ori !== "All" && s.ori.includes(ori) ? ori : s.ori[0] }))} oriOf=${(x) => x.o} render=${({ s, o }) => html`<div key=${s.id} class="gcard" role="button" tabindex="0" data-id=${s.id} data-type=${s.type} data-ori=${o} aria-label=${s.name} onClick=${() => { setMOri(o); setOpen(s); }} onKeyDown=${(e) => e.key === "Enter" && (setMOri(o), setOpen(s))}><${StyleVideo} s=${s} ori=${o} className="fill" /><span class="by-rendrr"><${AppIcon} size=${14} />Rendrr</span><span class="wname">${s.name}</span></div>`} /></div>` : wall ? html`<div class="masonry wall" id="style-wall">
+        ${shown.length === 0 && rendrrOnly ? html`<${EmptyState} icon="styles" title="No Rendrr presets here yet" text="Try Community presets, or another category." />` : shown.length === 0 ? html`<${EmptyState} icon="search" title="No style matches those filters" text="Try another shape or platform, or clear the filters." action=${html`<${Btn} kind="secondary" size="sm" onClick=${clear}>Clear filters<//>`} />` : rendrrOnly ? html`<div class="rp-wall" id="style-wall"><${Masonry} items=${shown.map((s) => ({ s, o: ori !== "All" && s.ori.includes(ori) ? ori : s.ori[0] }))} oriOf=${(x) => x.o} render=${({ s, o }) => html`<div key=${s.id} class="gcard vc" role="button" tabindex="0" data-id=${s.id} data-type=${s.type} data-ori=${o} aria-label=${s.name} onClick=${() => { setMOri(o); setOpen(s); }} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && (setMOri(o), setOpen(s))}><${StyleVideo} s=${s} ori=${o} className="fill" /><i class="vc-sh" aria-hidden="true" />
+            <div class="gtop"><span class="gauthor by-rendrr"><${AppIcon} size=${20} /><b>Rendrr</b></span></div>
+            <div class="gbot vc-bot"><b class="vc-ti">${s.name}</b>
+              <div class="vc-row"><button type="button" class="grec vc-rec" data-use-style=${s.id} onClick=${(e) => { e.stopPropagation(); requireUser(() => setNp(s.id)); }}><${Icon} name="spark" size="16" />Recreate</button><span class="vc-th" aria-hidden="true"><${StyleVideo} s=${s} ori=${o} className="fill" /></span></div></div></div>`} /></div>` : wall ? html`<div class="masonry wall" id="style-wall">
           ${shown.flatMap((s) => s.ori.map((o) => ({ s, o }))).sort((a, b) => (a.o === b.o ? 0 : a.o === "9:16" ? -1 : 1) * ((a.s.id + b.s.id).length % 2 ? 1 : -1)).map(({ s, o }) => html`<div key=${s.id + o} class="gcard" role="button" tabindex="0" data-id=${s.id} data-type=${s.type} data-ori=${o} aria-label=${s.name} onClick=${() => { setMOri(o); setOpen(s); }} onKeyDown=${(e) => e.key === "Enter" && setOpen(s)}><${StyleVideo} s=${s} ori=${o} className="fill" /><span class="wname">${s.name} · ${ORI_LABEL[o]}</span></div>`)}
         </div>` : html`<div class="grid" style=${{ gridTemplateColumns: "repeat(" + cols + ",1fr)" }}>
           ${shown.map((s) => html`<div key=${s.id} class="card tight click" role="button" tabindex="0" data-id=${s.id} data-type=${s.type} onClick=${() => { setMOri(null); setOpen(s); }} onKeyDown=${(e) => e.key === "Enter" && setOpen(s)}>
@@ -845,7 +894,8 @@ function GalleryVideo({ g, big }) {
   const src = g.poster ? g.video : g.video + "#t=0.1";
   // The window starts playing with sound; where the browser refuses sound without a tap, it plays muted instead.
   const start = (v) => { if (!v || v.dataset.started) return; v.dataset.started = "1"; v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); };
-  if (big) return html`<video class="gvid big" ref=${start} src=${src} poster=${g.poster || undefined} controls playsinline style=${{ aspectRatio: ar }} />`;
+  // No play button on any video in Rendrr: it plays on its own and a tap pauses it.
+  if (big) return html`<video class="gvid big" ref=${start} src=${src} poster=${g.poster || undefined} playsinline loop onClick=${(e) => { const v = e.currentTarget; if (v.paused) v.play().catch(() => {}); else v.pause(); }} style=${{ aspectRatio: ar }} />`;
   const play = () => { const v = ref.current; if (v) { v.muted = true; v.play().catch(() => {}); } };
   const stop = () => { const v = ref.current; if (v) { v.pause(); v.currentTime = 0; } };
   return html`<video ref=${ref} class="gvid" src=${src} poster=${g.poster || undefined} muted loop playsinline preload=${g.poster ? "none" : "metadata"} style=${{ aspectRatio: ar }} onMouseEnter=${play} onMouseLeave=${stop} />`;
@@ -896,9 +946,7 @@ function ViewerPlayer({ g }) {
   });
   return html`<div ref=${wrap} class=${"gv-player" + (paused ? " paused" : "")} style=${{ "--ar": ar }}>
     <video ref=${vid} class="gvid big" src=${src} poster=${g.poster || undefined} playsinline loop onClick=${toggle} onPlay=${() => setPaused(false)} onPause=${() => setPaused(true)} onVolumeChange=${(e) => setMuted(e.currentTarget.muted)} />
-    ${pop && html`<span class="gv-pop" key=${pop.n} aria-hidden="true"><${Icon} name=${pop.icon} size="26" /></span>`}
     <div class="gv-bar" onClick=${(e) => e.stopPropagation()}>
-      <button class="gv-b" aria-label=${paused ? "Play" : "Pause"} onClick=${toggle}><${Icon} name=${paused ? "play" : "pause"} size="16" /></button>
       <div ref=${scrub} class="gv-scrub" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
         onPointerDown=${(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); seekAt(e); }} onPointerMove=${(e) => (e.buttons & 1) && seekAt(e)}
         onKeyDown=${(e) => { const v = vid.current; if (!v?.duration || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return; e.preventDefault(); e.stopPropagation(); seekTo((v.currentTime + (e.key === "ArrowRight" ? 5 : -5)) / v.duration); }}><i class="gv-buf" /><i class="gv-fill" /><i class="gv-knob" /></div>
@@ -926,7 +974,7 @@ const gvFlip = (el, from) => {
 // Full-screen viewer for a gallery video: the video big over a blurred copy of itself, details on a glass panel,
 // the arrow keys for the next or last one, Esc or Back to close. The address carries ?v=<id>, so a link opens it.
 // Opened from a card, the video grows out of that card, and shrinks back into it on close.
-function GalleryViewer({ g, list, onPick, onClose, like, recreate, unpublish, recreating }) {
+function GalleryViewer({ g, list, onPick, onClose, like, recreate, unpublish, recreating, buy, save, forget, setPrice, saving }) {
   const i = list.findIndex((x) => x.id === g.id);
   const step = (d) => { if (i < 0 || list.length < 2) return; onPick(list[(i + d + list.length) % list.length]); };
   const root = useRef(null), media = useRef(null), closing = useRef(false), alive = useRef(true);
@@ -960,9 +1008,9 @@ function GalleryViewer({ g, list, onPick, onClose, like, recreate, unpublish, re
       <div class="gv-head"><span class="gava">${initials(g.author)}</span><div class="gv-who"><b>${g.author}</b><span>${fmtAgo(g.at)}</span></div><button class="gv-x" aria-label="Close" onClick=${exit}><${Icon} name="x" size="18" /></button></div>
       <h2 class="gv-title">${g.title}</h2>
       <div class="gv-stats"><span><${Icon} name="heart" size="14" /><${Roll} n=${g.likes} /> likes</span><span><${Icon} name="refresh" size="14" /><${Roll} n=${g.recreates || 0} /> recreates</span></div>
-      ${!g.allowRecreate && html`<p class="t-small muted">The creator turned off recreate for this video.</p>`}
+      ${!g.allowRecreate && html`<p class="t-small muted">The creator turned off using this one as a template.</p>`}
       <div class="gv-actions">
-        <${Btn} id="recreate-open" icon="refresh" disabled=${!g.allowRecreate || recreating} onClick=${(e) => recreate(e, g)}>${recreating ? "Opening…" : "Recreate this"}<//>
+        <${ViewerPrice} key=${"p" + g.id} g=${g} busy=${recreating || saving} onUse=${recreate} onBuy=${buy} onSave=${save} onForget=${forget} onPrice=${(c) => setPrice(g, c)} />
         <div class="row" style="gap:8px"><${Btn} kind="secondary" icon="heart" className="grow" aria-pressed=${!!g.liked} onClick=${(e) => like(e, g)}>${g.liked ? "Liked" : "Like"} · <${Roll} n=${g.likes} /><//>${g.mine && html`<${Btn} kind="ghost" onClick=${() => unpublish(g)}>Remove from gallery<//>`}</div>
       </div>
       <${Breakdown} key=${"b" + g.id} g=${g} />
@@ -1002,7 +1050,7 @@ function HomePage() { return html`<${ExploreFeed} />`; }
 // and Community presets (right: videos people published, ready to recreate). The lime thumb slides to the side that is on.
 const EXPLORE_SIDES = [
   { value: "presets", label: "Rendrr presets", sub: "Made by Rendrr. Anyone can use them." },
-  { value: "community", label: "Community presets", sub: "Videos people published. Recreate any of them." },
+  { value: "community", label: "Community presets", sub: "Templates people published. Most are free; Premium ones are the creators' best." },
 ];
 function ExploreSwitch({ value, onChange }) {
   const at = Math.max(0, EXPLORE_SIDES.findIndex((o) => o.value === value));
@@ -1016,78 +1064,122 @@ function ExploreSwitch({ value, onChange }) {
     <p class="t-small muted ex-sub" aria-live="polite">${EXPLORE_SIDES[at].sub}</p>
   </div>`;
 }
+// Explore: "Make edits in one click", three animated steps. Add footage opens the same flow as the header button.
+function OneClick() {
+  const { openAdd } = useApp();
+  const toWall = () => document.querySelector("#style-wall, #explore-wall")?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  const step = (id, art, t, p, onClick) => html`<button type="button" class="oc-c" id=${id} onClick=${onClick}>${art}<h3>${t}</h3><p>${p}</p></button>`;
+  return html`<section class="oc" aria-labelledby="oc-title"><h2 class="t-title" id="oc-title">Make edits in one click</h2><p>Pick a style from Rendrr or the community, add your footage, and get the edit.</p>
+    <div class="oc-3">
+      ${step("oc-add", html`<div class="oc-art a1" aria-hidden="true"><div class="dz"><${Icon} name="upload" size="26" /><b>ADD FOOTAGE</b><small>from Drive or your computer</small></div><i class="fly" /></div>`, "Add footage", "Upload it, or bring it in from Google Drive.", () => openAdd())}
+      ${step("oc-style", html`<div class="oc-art a2" aria-hidden="true"><i class="c1" /><i class="c2 mid" /><i class="c3" /><span class="cur"><${Icon} name="hand" size="30" /></span></div>`, "Choose a style", "Pick a Rendrr preset or a community video below.", toWall)}
+      ${step("oc-get", html`<div class="oc-art a3" aria-hidden="true"><div class="ocf"><${StyleVideo} s=${OC_LOOK} ori="16:9" className="fill" /><div class="capline"><span>GET</span> <span>THE</span> <span>EDIT</span></div></div></div>`, "Get the edit", "Your AI edits it. Rendrr renders it on your computer.", toWall)}
+    </div></section>`;
+}
+const OC_LOOK = { ori: ["16:9"], type: "raw", captionLook: "clean" };
+// Explore: what people ask their AI to do with Rendrr (examples, not anyone's data). Every card leads to the MCP page.
+const CW_CARDS = [["Cut a 40 minute podcast into 10 shorts", "clipping", ["Shorts", "monitor"], ["Podcast", "mic"]], ["Add captions that pop on every word", "talking-head", ["Captions", "cc"], ["Talking head", "user"]], ["Put b-roll on the exact words", "documentary", ["B-roll", "film"], ["Ads", "zap"]], ["Match the look of a photo you love", "cinematic", ["Color", "spark"], ["Any video", "image"]], ["Remove every um and long pause", "listicle", ["Editing", "scissors"], ["Talking head", "user"]], ["Recreate a reference ad with my footage", "ugc-ad", ["Reference", "copy"], ["Ads", "zap"]], ["Motion graphics titles for a product demo", "motion-graphics", ["Graphics", "layers"], ["Motion", "layers"]], ["Reframe a wide video to vertical", "split-screen", ["Reframe", "monitor"], ["Shorts", "monitor"]]];
+function ClaudeShowcase() {
+  const { go } = useNav();
+  return html`<section class="cw" id="claude-showcase" aria-labelledby="cw-title">
+    <h2 class="cw-t" id="cw-title"><span>Claude</span><span class="cw-logo"><${BrandLogo} brand="claude" size=${64} bare /></span><span>Rendrr</span></h2>
+    <p class="cw-s">Edit with your AI, render on your computer</p>
+    <div class="row cw-btns"><${Btn} icon="connect" id="cw-connect" onClick=${() => go("/connect")}>Connect Rendrr<//><${Btn} kind="secondary" id="cw-cases" onClick=${() => go("/connect")}>Explore use cases<//></div>
+    <div class="cw-grid">${CW_CARDS.map(([t, type, a, b]) => html`<button type="button" key=${t} class="cw-c" onClick=${() => go("/connect")}><${StyleVideo} s=${{ ori: ["16:9"], type, captionLook: "bold" }} ori="16:9" className="fill" /><div class="t"><b>${t}</b><span class="tg"><span><${Icon} name=${a[1]} size="13" />${a[0]}</span><span><${Icon} name=${b[1]} size="13" />${b[0]}</span></span></div></button>`)}</div>
+    <${Btn} kind="secondary" size="sm" className="cw-all" id="cw-all" onClick=${() => go("/connect")}>See all<${Icon} name="chev" size="14" /><//>
+  </section>`;
+}
 function ExploreFeed({ types, embedded, title = "Explore", sub }) {
   const { go } = useNav(); const toast = useToast(); const { requireUser, user } = useApp();
   // The switch shows on Explore and on every category page from the header (Clipping, Talking head, Ads...): the
   // header is how the videos are split, so a category page shows that category's presets or community videos.
   // Rendrr presets is the default; a link to a published video (?v=) or ?side=community opens the community side.
   const hasSwitch = !embedded;
+  const home = !embedded && !types; // Explore itself, not a category page
   const [side, setSide] = useState(() => { if (!hasSwitch || typeof window === "undefined") return "community"; const p = new URL(window.location.href).searchParams; return p.get("v") || p.get("side") === "community" ? "community" : "presets"; });
+  useEffect(() => { if (!hasSwitch) return; const on = (e) => (e.detail === "community" || e.detail === "presets") && setSide(e.detail); window.addEventListener("rendrr:explore-side", on); return () => window.removeEventListener("rendrr:explore-side", on); }, [hasSwitch]);
   useEffect(() => { if (!hasSwitch) return; const u = new URL(window.location.href); const want = side === "community" ? "community" : null; if (u.searchParams.get("side") === want) return; if (want) u.searchParams.set("side", want); else u.searchParams.delete("side"); window.history.replaceState(null, "", u); }, [side]);
   const onCommunity = !hasSwitch || side === "community";
   const q = useAsync(() => api.listGallery(), []); const fq = useAsync(() => api.getStyleFilters(), []);
   const [ori, setOri] = useState("All"); const [plat, setPlat] = useState("all"); const [sort, setSort] = useState("trending"); const [mine, setMine] = useState(false);
   const [open, setOpen] = useState(null); const [publish, setPublish] = useState(false); const [recreate, setRecreate] = useState(null); const [limit, setLimit] = useState(60);
+  const [price, setPrice] = useState("all"); const [soon, setSoon] = useState(null); const [saving, setSaving] = useState(null);
   // The open video lives in the address (?v=<id>): Back closes it and a shared link opens it. shownRef = the videos on screen, for the arrow keys.
   const shownRef = useRef([]); const pushed = useRef(false);
   useEffect(() => { const u = new URL(window.location.href); const cur = u.searchParams.get("v"); const want = open?.id || null; if (cur === want) return; if (want) u.searchParams.set("v", want); else u.searchParams.delete("v"); if (want && !cur) { window.history.pushState(null, "", u); pushed.current = true; } else window.history.replaceState(null, "", u); }, [open?.id]);
   useEffect(() => { const onPop = () => { const id = new URL(window.location.href).searchParams.get("v"); pushed.current = false; setOpen(id ? (shownRef.current.find((x) => x.id === id) || null) : null); }; window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop); }, []);
   useEffect(() => { const id = new URL(window.location.href).searchParams.get("v"); if (id && q.data && !open) { const g = q.data.find((x) => x.id === id); if (g) setOpen(g); } }, [q.data]);
   const closeOpen = () => { if (pushed.current) { pushed.current = false; window.history.back(); } else setOpen(null); };
-  useEffect(() => { setLimit(60); }, [sort, mine, types]);
+  useEffect(() => { setLimit(60); }, [sort, mine, types, price]);
   const plats = fq.data?.platforms || []; const pl = (k) => (plats.find(([x]) => x === k) || [])[1] || k;
   const like = (e, g) => { e.stopPropagation(); requireUser(async () => { try { const u = await api.likeGalleryItem(g.id); q.setData((d) => d.map((i) => (i.id === g.id ? { ...i, ...u } : i))); if (open?.id === g.id) setOpen((o) => ({ ...o, ...u })); } catch (er) { toast(er.message); } }); };
   // Recreate: straight into the editor on an edit that waits for your footage, this video attached as its reference.
   const startRecreate = (e, g) => {
-    e?.stopPropagation(); if (!g.allowRecreate) { toast("The creator turned off recreate for this one."); return; }
+    e?.stopPropagation(); if (!g.allowRecreate) { toast("The creator turned off using this one as a template."); return; }
+    if (!canUse(g)) { buy(e, g); return; }
     requireUser(async () => {
       if (recreate) return; setRecreate(g.id); setOpen(null);
+      // A free template goes into the library as it is used, so it is there next time.
+      if (!g.mine && !g.saved) api.getMarketTemplate(g.id).then((r) => r?.item && patchItem(r.item)).catch(() => {});
       try { const p = await api.createProject({ waiting: true, reference: { kind: "recipe", id: g.id, name: g.title }, aspect: g.ori, name: "Recreate: " + g.title }); api.countRecreate(g.id); go("/editor/" + p.id); }
       catch (err) { toast(err.message); setRecreate(null); }
     });
   };
+  const patchItem = (u) => { q.setData((d) => (d || []).map((i) => (i.id === u.id ? { ...i, ...u } : i))); setOpen((o) => (o?.id === u.id ? { ...o, ...u } : o)); };
+  // Buy: checkout opens once a payment provider is connected; until then the server says premium-soon and nothing is charged.
+  const buy = (e, g) => { e?.stopPropagation(); requireUser(async () => { try { const r = await api.getMarketTemplate(g.id); if (r?.item) patchItem(r.item); toast("In your library", { icon: "check", tone: "brand" }); } catch (er) { if (er.code === "premium-soon" || er.status === 402) setSoon(g); else toast(er.message); } }); };
+  const save = (e, g) => { e?.stopPropagation(); requireUser(async () => { setSaving(g.id); try { const r = await api.getMarketTemplate(g.id); if (r?.item) patchItem(r.item); toast("Saved to your templates", { icon: "check", tone: "brand" }); } catch (er) { if (er.code === "premium-soon" || er.status === 402) setSoon(g); else toast(er.message); } finally { setSaving(null); } }); };
+  const forget = async (g) => { setSaving(g.id); try { await api.forgetTemplate(g.id); patchItem({ id: g.id, saved: false, gets: Math.max(0, (g.gets || 1) - 1) }); toast("Taken out of your templates"); } catch (er) { toast(er.message); } finally { setSaving(null); } };
+  const setItemPrice = async (g, cents) => { setSaving(g.id); try { const u = await api.setTemplatePrice(g.id, cents); patchItem(u); toast(cents ? "Price set to " + priceLabel(u) : "It is free now", { icon: "check", tone: "brand" }); } catch (er) { toast(er.message); } finally { setSaving(null); } };
   const unpublish = async (g) => { try { await api.unpublishFromGallery(g.id); q.setData((d) => d.filter((i) => i.id !== g.id)); setOpen(null); toast("Removed from the gallery"); } catch (er) { toast(er.message); } };
   const actions = html`<div class="row"><${Btn} kind=${mine ? "primary" : "secondary"} size="sm" icon="user" id="gallery-mine" aria-pressed=${mine} onClick=${() => requireUser(() => setMine((m) => !m))}>My videos<//><${Btn} size="sm" icon="globe" id="publish-video" onClick=${() => requireUser(() => setPublish(true))}>Publish a video<//></div>`;
   const sortSeg = html`<${Dropdown} id="sort-dd" left value=${sort} options=${[{ value: "trending", label: "Trending" }, { value: "newest", label: "Newest" }, { value: "recreated", label: "Most recreated" }]} onChange=${setSort} />`;
   return html`<div class=${embedded ? "col" : "page wide"} style=${embedded ? "gap:16px" : ""}>
     ${embedded ? html`<div class="row between">${sortSeg}${actions}</div>` : html`<div class="page-head"><div><h1 class="t-title">${title}</h1>${sub && html`<p class="muted">${sub}</p>`}</div>${!types && onCommunity && actions}</div>
     ${hasSwitch && html`<${ExploreSwitch} value=${side} onChange=${setSide} />`}
-    ${onCommunity && html`<div class="row">${sortSeg}</div>`}`}
+    ${onCommunity && html`<div class="row wrap" style="gap:8px">${sortSeg}<div id="price-filter"><${Seg} size="sm" value=${price} options=${[{ value: "all", label: "All" }, { value: "free", label: "Free" }, { value: "premium", label: "Premium" }]} onChange=${setPrice} /></div></div>`}`}
+    ${!onCommunity && home && html`<${OneClick} />`}
     ${!onCommunity && html`<div id="rendrr-presets"><${StylePacks} rendrrOnly wall hideFilters fixedTypes=${types} /></div>`}
     ${onCommunity && html`<${Async} q=${q} skeleton=${html`<${MasonrySkeleton} />`} whenEmpty=${html`<${EmptyState} icon="globe" title="The gallery is empty" text="Be the first. Publish a finished project and others can recreate it." action=${html`<${Btn} onClick=${() => setPublish(true)}>Publish a video<//>`} />`}>${(list) => {
-      let shown = list.filter((g) => (!types || types.includes(g.style?.type)) && (ori === "All" || g.ori === ori) && (plat === "all" || g.platforms.includes(plat)) && (!mine || g.mine));
+      let shown = list.filter((g) => (!types || types.includes(g.style?.type)) && (ori === "All" || g.ori === ori) && (plat === "all" || g.platforms.includes(plat)) && (!mine || g.mine) && (price === "all" || (price === "premium") === isPaid(g)));
       shown = [...shown].sort((a, b) => sort === "newest" ? b.at - a.at : sort === "recreated" ? b.recreates - a.recreates : (b.likes * 3 + b.views / 100) - (a.likes * 3 + a.views / 100));
       const all = shown; shown = shown.slice(0, limit); shownRef.current = all;
       // Featured: the three most liked videos with a real export (any, when fewer have one).
-      const score = (g) => g.likes * 3 + g.views / 100; const ranked = [...list].sort((x, y) => score(y) - score(x));
+      // On Explore itself (no category) only horizontal (16:9) videos are featured; category pages mix shapes.
+      const score = (g) => g.likes * 3 + g.views / 100; const ranked = [...list].filter((g) => types || g.ori === "16:9").sort((x, y) => score(y) - score(x));
       const feat = (ranked.filter((g) => g.video).length >= 3 ? ranked.filter((g) => g.video) : ranked).slice(0, 3);
       return html`<div class="col" style="gap:12px">
         ${!embedded && !mine && html`<${FeaturedSlider} items=${feat} onOpen=${setOpen} /><${CreatorTicker} list=${list} />`}
-        ${shown.length === 0 ? html`<${EmptyState} icon="search" title="Nothing here yet" text=${mine ? "You have not published a video yet." : "Try another shape or platform."} action=${mine ? html`<${Btn} size="sm" onClick=${() => setPublish(true)}>Publish a video<//>` : null} />` : html`<${Masonry} items=${shown} oriOf=${(g) => g.ori} render=${(g) => html`<div key=${g.id} class="gcard" role="button" tabindex="0" data-g=${g.id} data-ori=${g.ori} onClick=${() => setOpen(g)} onKeyDown=${(e) => e.key === "Enter" && setOpen(g)}>
-            <${GalleryVideo} g=${g} />
-            <div class="gtop"><span class="gauthor" title=${g.title}><span class="gava">${initials(g.author)}</span><b>${g.mine && user ? "You" : g.author}</b></span></div>
-            <div class="gbot"><button class=${"glike" + (g.liked ? " on" : "")} aria-pressed=${g.liked} aria-label="Like" onClick=${(e) => like(e, g)}><${Icon} name="heart" size="14" /><${Roll} n=${g.likes} /></button>
-              <button class="grec" data-recreate=${g.id} disabled=${recreate === g.id} onClick=${(e) => startRecreate(e, g)}><${Icon} name="refresh" size="14" />${recreate === g.id ? "Opening…" : "Recreate"}</button></div>
-          </div>`} />`}
+        ${home && !mine && html`<${OneClick} />`}
+        ${shown.length === 0 ? html`<${EmptyState} icon="search" title="Nothing here yet" text=${mine ? "You have not published a video yet." : "Try another shape or platform."} action=${mine ? html`<${Btn} size="sm" onClick=${() => setPublish(true)}>Publish a video<//>` : null} />` : html`<div id="explore-wall"><${Masonry} items=${shown} oriOf=${(g) => g.ori} render=${(g) => html`<div key=${g.id} class="gcard vc" role="button" tabindex="0" data-g=${g.id} data-ori=${g.ori} aria-label=${g.title} onClick=${() => setOpen(g)} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && setOpen(g)}>
+            <${GalleryVideo} g=${g} /><i class="vc-sh" aria-hidden="true" />${isPaid(g) && html`<span class="vc-price"><${PriceTag} g=${g} /></span>`}
+            <div class="gtop"><span class="gauthor" title=${g.author}><span class="gava">${initials(g.author)}</span><b>${g.mine && user ? "You" : g.author}</b></span><${PriceTag} g=${g} /></div>
+            <div class="gbot vc-bot"><b class="vc-ti">${g.title}</b>
+              <div class="vc-st"><span class="vc-views" title="Views"><${Icon} name="eye" size="16" />${fmtK(g.views || 0)}</span><button class=${"glike vc-lk" + (g.liked ? " on" : "")} aria-pressed=${!!g.liked} aria-label="Like" onClick=${(e) => like(e, g)}><${Icon} name=${g.liked ? "heartFill" : "heart"} size="16" /><${Roll} n=${g.likes} /></button></div>
+              <div class="vc-row">${canUse(g) ? html`<button type="button" class="grec vc-rec" data-recreate=${g.id} disabled=${recreate === g.id} onClick=${(e) => startRecreate(e, g)}><${Icon} name="spark" size="16" />${recreate === g.id ? "Opening…" : "Use"}</button>` : html`<button type="button" class="grec vc-rec buy" data-buy=${g.id} onClick=${(e) => buy(e, g)}><${Icon} name="zap" size="16" />Buy · ${priceLabel(g)}</button>`}<span class="vc-th" aria-hidden="true">${g.poster ? html`<img src=${g.poster} alt="" loading="lazy" />` : html`<${StyleVideo} s=${g.style} ori=${g.ori} className="fill" />`}</span></div></div>
+          </div>`} /></div>`}
         ${all.length > shown.length && html`<div class="row" style="justify-content:center;padding:8px 0"><${Btn} kind="secondary" id="show-more" onClick=${() => setLimit((l) => l + 60)}>Show more (${all.length - shown.length} left)<//></div>`}
       </div>`; }}<//>`}
-    ${open && html`<${GalleryViewer} g=${open} list=${shownRef.current} onPick=${setOpen} onClose=${closeOpen} like=${like} recreate=${startRecreate} unpublish=${unpublish} recreating=${recreate === open.id} />`}
+    ${home && html`<${ClaudeShowcase} />`}
+    ${open && html`<${GalleryViewer} g=${open} list=${shownRef.current} onPick=${setOpen} onClose=${closeOpen} like=${like} recreate=${startRecreate} unpublish=${unpublish} recreating=${recreate === open.id} buy=${buy} save=${save} forget=${forget} setPrice=${setItemPrice} saving=${saving === open.id} />`}
+    ${soon && html`<${PremiumSoonModal} g=${soon} onClose=${() => setSoon(null)} />`}
 
     ${publish && html`<${PublishModal} plats=${plats} onClose=${() => setPublish(false)} onPublished=${(g) => { q.setData((d) => [g, ...(d || [])]); setPublish(false); setMine(true); }} />`}
   </div>`;
 }
 function PublishModal({ plats, onClose, onPublished }) {
   const toast = useToast(); const pq = useAsync(() => api.listProjects(), []);
-  const [projectId, setProjectId] = useState(""); const [title, setTitle] = useState(""); const [chosen, setChosen] = useState(["instagram"]); const [allow, setAllow] = useState(true); const [busy, setBusy] = useState(false); const [err, setErr] = useState(null);
+  const [projectId, setProjectId] = useState(""); const [title, setTitle] = useState(""); const [chosen, setChosen] = useState(["instagram"]); const [allow, setAllow] = useState(true); const [busy, setBusy] = useState(false); const [err, setErr] = useState(null); const [cents, setCents] = useState(0);
   const proj = (pq.data || []).find((p) => p.id === projectId);
   const toggle = (k) => setChosen((x) => (x.includes(k) ? x.filter((i) => i !== k) : [...x, k]));
-  const go_ = async () => { setBusy(true); setErr(null); try { const g = await api.publishToGallery({ projectId, title: title || proj?.name, platforms: chosen, allowRecreate: allow }); toast("Published to the gallery", { icon: "check", tone: "brand" }); onPublished(g); } catch (e) { setErr(e.message); setBusy(false); } };
-  return html`<${Modal} title="Publish a video" sub="Share a project with the community. Others can like it and recreate the style with their footage." onClose=${onClose} footer=${html`<${Btn} kind="ghost" onClick=${onClose}>Cancel<//><${Btn} id="publish-go" icon="globe" disabled=${busy || !projectId} onClick=${go_}>${busy ? "Publishing…" : "Publish"}<//>`}>
+  const go_ = async () => { setBusy(true); setErr(null); try { const g = await api.publishToGallery({ projectId, title: title || proj?.name, platforms: chosen, allowRecreate: allow, priceCents: allow ? cents : 0 }); toast("Published to the gallery", { icon: "check", tone: "brand" }); onPublished(g); } catch (e) { setErr(e.message); setBusy(false); } };
+  return html`<${Modal} title="Publish a video" sub="Share a project as a template. Others can like it and use the style with their own footage. Make it free, or set a price." onClose=${onClose} footer=${html`<${Btn} kind="ghost" onClick=${onClose}>Cancel<//><${Btn} id="publish-go" icon="globe" disabled=${busy || !projectId} onClick=${go_}>${busy ? "Publishing…" : "Publish"}<//>`}>
     <${Field} label="Project" id="pb-project"><select id="pb-project" class="input" value=${projectId} onChange=${(e) => { setProjectId(e.target.value); const p = (pq.data || []).find((x) => x.id === e.target.value); if (p && !title) setTitle(p.name); }}><option value="">Choose a project…</option>${(pq.data || []).map((p) => html`<option key=${p.id} value=${p.id}>${p.name} · ${p.status}</option>`)}</select><//>
     ${proj && html`<div class="row" style="gap:12px"><div style="width:160px"><${StyleVideo} s=${proj.style} ori=${proj.aspect} className="fill" /></div><div class="col" style="gap:4px"><b class="t-label">${proj.style?.name || "No style"}</b><span class="t-small muted">${ORI_LABEL[proj.aspect]} · v${proj.version}</span></div></div>`}
     <${Field} label="Title" id="pb-title"><input id="pb-title" class="input" value=${title} onInput=${(e) => setTitle(e.target.value)} placeholder="Give it a catchy title" /><//>
     <div class="col" style="gap:8px"><span class="t-small muted" style="padding-left:16px">Made for</span><div class="row wrap" style="gap:8px">${plats.map(([k, l]) => html`<button key=${k} type="button" class=${"chip sm " + (chosen.includes(k) ? "ink" : "neutral")} aria-pressed=${chosen.includes(k)} onClick=${() => toggle(k)}>${l}</button>`)}</div></div>
     <div class="row between"><div><b class="t-label">Let others recreate it</b><p class="t-small muted">They get the style, not your footage.</p></div><${Toggle} id="pb-allow" on=${allow} onChange=${setAllow} label="Allow recreate" /></div>
+    ${allow && html`<${PriceField} cents=${cents} onChange=${setCents} id="pb-price" />`}
     ${err && html`<p role="alert" class="t-small">${err}</p>`}
   <//>`;
 }
@@ -1128,6 +1220,10 @@ function ClientReviewPage({ token }) {
   // Who is commenting: one link can go to several people, so each one types their full name once, before their first
   // comment; it is kept on this device for this link (and offered on their next link). A signed-in user is not asked.
   const nameKey = "rendrr:review-name:" + token;
+  // Layout (Frame.io style): the panel's tab and filter, the comment picked from the seek bar, sound and full screen.
+  const [tab, setTab] = useState("c"); const [filter, setFilter] = useState("all"); const [hl, setHl] = useState(null);
+  const [vol, setVol] = useState(1); const [mute, setMute] = useState(false); const [full, setFull] = useState(false);
+  const stageRef = useRef(null); const listRef = useRef(null);
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ""; localStorage.setItem(k, v); } catch { /* private mode */ } return ""; };
   const [who, setWho] = useState(() => store(nameKey) || (user?.name || "").trim());
   const [nameEdit, setNameEdit] = useState(false); const [nameDraft, setNameDraft] = useState(() => store(nameKey) || store("rendrr:reviewer-name"));
@@ -1156,48 +1252,132 @@ function ClientReviewPage({ token }) {
     const t = setInterval(() => { if (++n > 60) clearInterval(t); else tick(); }, 5000);
     return () => { on = false; clearInterval(t); };
   }, [r?.token, r?.locked, itemId, version, !!clip]);
+  // Sound: the review's <video> (inside the Player) takes the volume; muted goes through the Player too.
+  useEffect(() => { const el = stageRef.current?.querySelector("video"); if (el) { el.volume = vol; el.muted = mute || vol === 0; } }, [vol, mute, clip?.url, itemId, version]);
+  useEffect(() => { const on = () => setFull(!!(document.fullscreenElement || document.webkitFullscreenElement)); document.addEventListener("fullscreenchange", on); document.addEventListener("webkitfullscreenchange", on); return () => { document.removeEventListener("fullscreenchange", on); document.removeEventListener("webkitfullscreenchange", on); }; }, []);
+  const toggleFull = () => {
+    const el = stageRef.current; if (!el) return;
+    if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); return; }
+    const go = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (go) { Promise.resolve(go.call(el)).catch(() => {}); return; }
+    el.querySelector("video")?.webkitEnterFullscreen?.(); // iPhone: only the video itself goes full screen
+  };
+  // A comment from the list or the seek bar: go to its moment, show it in the list, open its pin on the picture.
+  const showComment = (c, fromBar) => {
+    pb.setPlaying(false); pb.seek(c.time); setHl(c.id);
+    if (isPinned(c)) openPin(c);
+    if (fromBar) {
+      setTab("c"); if (filter !== "all" && (filter === "done") !== !!c.resolved) setFilter("all");
+      setTimeout(() => listRef.current?.querySelector(`[data-c="${c.id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 0);
+    }
+  };
   const unlock = async (e) => { e.preventDefault(); setPwBusy(true); setPwErr(null); try { await api.checkReviewPassword(token, pw); setUnlocked(true); q.reload(); } catch (er) { setPwErr(er.message); } finally { setPwBusy(false); } };
   // The comment box is always there under the comments (as Frame.io's): it takes the moment the video is paused at.
-  // Clicking the video pauses it there and puts the cursor in the box (on a phone, scrolls to it).
+  // Clicking the video drops a pin on that spot instead (pins.js), with its own box over the picture.
   const boxRef = useRef(null);
-  const openCompose = () => { pb.setPlaying(false); setCompose(pb.time); setTimeout(() => { const el = boxRef.current; if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }, 0); };
   const at = compose ?? pb.time;
-  const send = async () => { if (!text.trim() || needName()) return; const t = at, name = nameNow(); setBusy("comment"); try { const c = await api.addReviewComment(token, { time: t, text, name, projectId: r?.folder ? itemId : undefined }); keepName(name); q.setData((d) => ({ ...d, comments: [...d.comments, c] })); setCompose(null); setText(""); toast("Comment added at " + fmtTime(t), { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } finally { setBusy(""); } };
+  const send = async () => { if (!text.trim() || needName()) return; setTab("c"); const t = at, name = nameNow(); setBusy("comment"); try { const c = await api.addReviewComment(token, { time: t, text, name, projectId: r?.folder ? itemId : undefined }); keepName(name); q.setData((d) => ({ ...d, comments: [...d.comments, c] })); setCompose(null); setText(""); toast("Comment added at " + fmtTime(t), { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } finally { setBusy(""); } };
+  // Pins (pins.js): a click on the picture opens a box at that spot; the comment keeps the moment and the spot.
+  const addPin = async ({ time, x, y, text: words }) => {
+    const name = nameNow();
+    if (name.length < 2) { setTimeout(() => nameRef.current?.focus(), 0); throw new Error("Add your full name first, so the editor knows who wrote it."); }
+    const c = await api.addReviewComment(token, { time, x, y, text: words, name, projectId: r?.folder ? itemId : undefined });
+    keepName(name); q.setData((d) => ({ ...d, comments: [...d.comments, c] }));
+  };
   const approve = async () => { setBusy("approve"); try { const d = await api.approveReview(token); q.setData(d); toast("Approved. Nice work.", { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } finally { setBusy(""); } };
   const request = async () => { if (needName()) return; const name = nameNow(); setBusy("changes"); try { const d = await api.requestChanges(token, note, name); keepName(name); q.setData(d); setChanges(false); setNote(""); toast("Sent. The editor will see your note.", { icon: "check" }); } catch (e) { toast(e.message); } finally { setBusy(""); } };
-  return html`<div class="rv">
-    <${Async} q=${q} errorBack=${user ? { label: "Back to app", onClick: () => go("/projects") } : null} skeleton=${html`<div class="rv-top"><div class="skeleton sk-pill" style="width:200px;height:32px" /></div><div class="rv-body"><div class="skeleton" style="height:68vh;border-radius:20px" /><div class="skeleton" style="height:68vh;border-radius:20px" /></div>`}>${(r) => r.locked && !unlocked ? html`<div class="rv-pw" style="position:relative">${backBtn && html`<div class="rv-pw-back">${backBtn}</div>`}<form class="card lg col" style="width:100%;max-width:420px;gap:16px" onSubmit=${unlock}>
+  const aspectOf = (r) => (r.folder ? (r.items.find((it) => it.id === pick) || r.items[0])?.aspect : r.project.aspect) || "16:9";
+  const ratio = (a) => { const [w, h] = String(a).split(":").map(Number); return w > 0 && h > 0 ? w / h : 16 / 9; };
+  const here = (r) => r.comments.filter((c) => !r.folder || !c.projectId || c.projectId === itemId); // this video's comments
+  return html`<div class="rv rv2">
+    <${Async} q=${q} errorBack=${user ? { label: "Back to app", onClick: () => go("/projects") } : null} skeleton=${html`<div class="rv2-skel"><div class="rv-top rv2-top"><div class="skeleton sk-pill" style="width:220px;height:32px" /></div><div class="rv2-body"><div class="rv2-stage"><div class="skeleton" style="flex:1;border-radius:14px" /></div><div class="rv2-side"><div class="skeleton" style="flex:1;margin:16px;border-radius:14px" /></div></div></div>`}>${(r) => r.locked && !unlocked ? html`<div class="rv-pw" style="position:relative">${backBtn && html`<div class="rv-pw-back">${backBtn}</div>`}<form class="card lg col" style="width:100%;max-width:420px;gap:16px" onSubmit=${unlock}>
         <div class="state" style="padding:0;box-shadow:none;background:none"><div class="ico"><${Icon} name="lock" /></div><h2 class="t-title">This review is locked</h2><p>Enter the password ${r.brand} sent you.</p></div>
         <input id="rv-pw" class="input" type="password" placeholder="Password" value=${pw} onInput=${(e) => setPw(e.target.value)} aria-label="Password" />
         ${pwErr && html`<p role="alert" class="t-small" style="padding-left:16px">${pwErr}</p>`}
         <${Btn} type="submit" disabled=${pwBusy}>${pwBusy ? "Checking…" : "Watch the video"}<//>
-      </form></div>` : html`
-      <div class="rv-top"><div class="row" style="gap:16px">${r.showLogo && r.logo ? html`<img src=${r.logo} alt="Logo" style="height:36px;max-width:140px;object-fit:contain" />` : html`<div class="logo" style="padding:0;margin:0"><${AppIcon} size=${34} />${r.showLogo ? r.brand : "Review"}</div>`}<span class="muted">${r.folder ? r.folder.name + " · " + r.items.length + (r.items.length === 1 ? " video" : " videos") : r.project.name}</span></div>
-        <div class="row">${r.folder || r.version < 2 ? null : r.version > 5
-          ? html`<select id="rv-version" class="input sm" aria-label="Version" value=${version} onChange=${(e) => setVer(Number(e.target.value))}>${Array.from({ length: r.version }, (_, i) => r.version - i).map((v) => html`<option key=${v} value=${v}>${"Version " + v + (v === r.version ? " (latest)" : "")}</option>`)}</select>`
-          : html`<${Seg} size="sm" value=${version} options=${Array.from({ length: r.version }).map((_, i) => ({ value: i + 1, label: "v" + (i + 1) }))} onChange=${setVer} />`}${r.allowDownload && html`<${Btn} kind="secondary" size="sm" icon="download" onClick=${() => (clip?.download ? window.open(clip.download, "_blank", "noopener") : toast("This version is still rendering. Try again in a minute."))}>Download<//>`}${backBtn}</div></div>
-      ${r.folder && html`<div class="rv-items" id="rv-items">${r.items.length ? r.items.map((it) => { const m = r.media?.[it.id]; const lt = m?.latest; const on = (pick || r.items[0].id) === it.id; const [aw, ah] = String(it.aspect || "16:9").split(":"); return html`<button key=${it.id} class=${"rv-item" + (on ? " on" : "")} data-item=${it.id} aria-pressed=${on} aria-label=${"Watch " + it.name} onClick=${() => { setPick(it.id); pb.seek(0); }}><span class="rv-thumb" style=${{ aspectRatio: aw + " / " + ah }}>${lt?.poster ? html`<img src=${lt.poster} alt="" loading="lazy" decoding="async" onError=${(e) => e.target.remove()} />` : html`<span class="rv-wait">${m?.rendering || !lt ? "Rendering…" : ""}</span>`}${lt?.seconds ? html`<span class="rv-dur mono">${fmtTime(lt.seconds)}</span>` : null}</span><span class="rv-name">${it.name}</span></button>`; }) : html`<p class="muted">No videos in this project yet.</p>`}</div>`}
-      <div class="rv-body">
-        <div class="col" style="gap:16px">
-          <div class="rv-stage" style="height:68vh;display:flex;justify-content:center">${!clip ? html`<div class="state" style="width:100%"><div class="ico"><${Icon} name="clock" /></div><h3 class="t-heading">Rendering the preview…</h3><p>It plays here as soon as it is ready.</p></div>` : html`<${Player} key=${itemId + ":" + version} style=${{ height: "100%", maxWidth: "100%" }} pb=${pb} duration=${dur} src=${clip.url} onVideoError=${refreshMedia} aspect=${(r.folder ? (r.items.find((it) => it.id === pick) || r.items[0]).aspect : r.project.aspect)} marks=${r.comments.filter((c) => c.time > 0 && !c.resolved && (!r.folder || !c.projectId || c.projectId === itemId))} onMark=${(c) => pb.seek(c.time)} onClickVideo=${openCompose} />`}</div>
-          <div class="card lg rv-decide">
-            <div><h2 class="t-title">${r.approved ? "You approved this edit" : "Happy with this version?"}</h2>${r.approved ? html`<p class="muted">The editor will send the final file.</p>` : null}</div>
-            ${r.approved ? html`<${Chip}><${Icon} name="check" />Approved v${r.version}<//>` : html`<div class="row rv-acts"><${Btn} kind="secondary" id="rv-changes" onClick=${() => setChanges(true)}>Request changes<//><${Btn} id="rv-approve" icon="check" disabled=${busy === "approve"} onClick=${approve}>${busy === "approve" ? "Saving…" : "Approve"}<//></div>`}
-          </div>
-          ${changes && html`<div class="card col" style="gap:12px"><b class="t-heading">What should change?</b>${askName && nameField("rv-note-name")}<textarea id="rv-note" class="input" placeholder="Tell the editor in a few lines" value=${note} onInput=${(e) => setNote(e.target.value)} /><div class="row" style="justify-content:flex-end"><${Btn} kind="ghost" onClick=${() => setChanges(false)}>Cancel<//><${Btn} id="rv-send-changes" disabled=${busy === "changes" || !note.trim()} onClick=${request}>Send<//></div></div>`}
+      </form></div>` : (() => {
+        const cur = r.folder ? r.items.find((it) => it.id === (pick || r.items[0]?.id)) : null;
+        const title = r.folder ? cur?.name || r.folder.name : r.project.name;
+        const marks = here(r).filter((c) => c.time > 0 && !c.resolved);
+        const counts = { all: r.comments.length, open: r.comments.filter((c) => !c.resolved).length, done: r.comments.filter((c) => c.resolved).length };
+        const shown = r.comments.filter((c) => filter === "all" || (filter === "done" ? c.resolved : !c.resolved));
+        const versionPicker = r.folder || r.version < 2 ? null : html`<label class="rv2-ver" title="Version"><select id="rv-version" aria-label="Version" value=${version} onChange=${(e) => { setVer(Number(e.target.value)); pb.seek(0); }}>${Array.from({ length: r.version }, (_, i) => r.version - i).map((v) => html`<option key=${v} value=${v}>${"V" + v + (v === r.version ? " (latest)" : "")}</option>`)}</select><${Icon} name="down" size="12" /></label>`;
+        const download = () => (clip?.download ? window.open(clip.download, "_blank", "noopener") : toast("This version is still rendering. Try again in a minute."));
+        return html`
+      <div class="rv-top rv2-top">
+        <div class="rv2-brand">${r.showLogo && r.logo ? html`<img src=${r.logo} alt="Logo" class="rv2-logo" />` : html`<div class="logo" style="padding:0;margin:0"><${AppIcon} size=${30} /><span class="rv2-bn">${r.showLogo ? r.brand : "Review"}</span></div>`}</div>
+        <div class="rv2-crumb">${r.showLogo && r.logo && r.brand ? html`<span class="hs">${r.brand}</span><${Icon} name="chev" size="12" />` : null}<span class="muted">${r.folder ? r.folder.name + " · " + r.items.length + (r.items.length === 1 ? " video" : " videos") : r.project.name}</span>${r.folder && cur ? html`<${Icon} name="chev" size="12" /><b>${cur.name}</b>` : null}</div>
+        ${versionPicker}
+        <span class="rv2-sp" />
+        ${r.allowDownload && html`<${Btn} kind="secondary" size="sm" icon="download" id="rv-download" onClick=${download}>Download<//>`}
+        ${backBtn}
+        <div class="rv-decide rv-acts rv2-acts">${r.approved ? html`<span class="rv2-appr done" id="rv-approved"><${Icon} name="check" size="14" />Approved v${r.version}</span>` : html`<${Btn} kind="secondary" size="sm" id="rv-changes" onClick=${() => setChanges(true)}>Request changes<//><${Btn} size="sm" id="rv-approve" icon="check" disabled=${busy === "approve"} onClick=${approve}>${busy === "approve" ? "Saving…" : "Approve"}<//>`}</div>
+      </div>
+      <div class="rv-body rv2-body">
+        <div class="rv-stage rv2-stage" ref=${stageRef}>
+          ${r.folder && html`<div class="rv-items" id="rv-items">${r.items.length ? r.items.map((it) => { const m = r.media?.[it.id]; const lt = m?.latest; const on = (pick || r.items[0].id) === it.id; const [aw, ah] = String(it.aspect || "16:9").split(":"); return html`<button key=${it.id} class=${"rv-item" + (on ? " on" : "")} data-item=${it.id} aria-pressed=${on} aria-label=${"Watch " + it.name} onClick=${() => { setPick(it.id); pb.seek(0); }}><span class="rv-thumb" style=${{ aspectRatio: aw + " / " + ah }}>${lt?.poster ? html`<img src=${lt.poster} alt="" loading="lazy" decoding="async" onError=${(e) => e.target.remove()} />` : html`<span class="rv-wait">${m?.rendering || !lt ? "Rendering…" : ""}</span>`}${lt?.seconds ? html`<span class="rv-dur mono">${fmtTime(lt.seconds)}</span>` : null}</span><span class="rv-name">${it.name}</span></button>`; }) : html`<p class="muted">No videos in this project yet.</p>`}</div>`}
+          <div class="rv2-vid" style=${{ "--rv-ar": ratio(aspectOf(r)) }}>${!clip ? html`<div class="state rv2-wait"><div class="ico"><${Icon} name="clock" /></div><h3 class="t-heading">Rendering the preview…</h3><p>It plays here as soon as it is ready.</p></div>` : html`<${Player} key=${itemId + ":" + version} pb=${pb} duration=${dur} src=${clip.url} onVideoError=${refreshMedia} aspect=${aspectOf(r)} showControls=${false} muted=${mute || vol === 0}>
+            <${PinLayer} comments=${here(r)} pb=${pb} me=${nameNow() || "You"} onAdd=${addPin} label="Comment on this spot" placeholder="Comment on this spot…" />
+          <//>`}</div>
+          <${Live} pb=${pb}>${(t) => { const pct = dur ? Math.min(100, Math.max(0, (t / dur) * 100)) : 0; return html`<div class="rv2-ctrl" id="rv-ctrl">
+            <button type="button" class="rv2-ppb" id="rv-play" aria-label=${pb.playing ? "Pause" : "Play"} disabled=${!clip} onClick=${pb.toggle}><${Icon} name=${pb.playing ? "pause" : "play"} size="15" /></button>
+            <span class="mono rv2-t">${fmtTime(t)}</span>
+            <div class="rv2-scr" role="slider" aria-label="Seek" aria-valuenow=${Math.round(t)} aria-valuemin="0" aria-valuemax=${Math.round(dur)} tabindex="0"
+              onKeyDown=${(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); pb.seek(t + (e.key === "ArrowRight" ? 5 : -5)); } }}
+              onPointerDown=${(e) => { if (e.target.closest(".rv2-mk")) return; const bar = e.currentTarget; const at = (ev) => { const b = bar.getBoundingClientRect(); pb.seek(((ev.clientX - b.left) / b.width) * dur); }; at(e); const up = () => { window.removeEventListener("pointermove", at); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); }; window.addEventListener("pointermove", at); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up); }}>
+              <i class="rv2-fill" style=${{ width: pct + "%" }} /><span class="rv2-knob" style=${{ left: pct + "%" }} />
+              ${marks.map((c) => html`<button key=${c.id} type="button" class=${"rv2-mk" + (hl === c.id ? " on" : "")} data-mark=${c.id} style=${{ left: Math.min(100, (c.time / dur) * 100) + "%", "--av": avColor(c.author) }} title=${(c.author ? c.author + ": " : "") + c.text} aria-label=${"Comment by " + (c.author || "someone") + " at " + fmtTime(c.time)} onClick=${(e) => { e.stopPropagation(); showComment(c, true); }} />`)}
+            </div>
+            <span class="mono rv2-t muted">${fmtTime(dur)}</span>
+            <span class="rv2-vol"><button type="button" class="rv2-ib" id="rv-mute" aria-label=${mute || vol === 0 ? "Sound on" : "Mute"} onClick=${() => { if (vol === 0) { setVol(1); setMute(false); } else setMute((m) => !m); }}>${RvIcon(mute || vol === 0 ? "mute" : "vol")}</button><input type="range" class="rv2-volr" min="0" max="1" step="0.05" aria-label="Volume" value=${mute ? 0 : vol} onInput=${(e) => { const v = Number(e.target.value); setVol(v); setMute(v === 0); }} /></span>
+            <button type="button" class="rv2-ib" id="rv-full" aria-label=${full ? "Exit full screen" : "Full screen"} onClick=${toggleFull}>${RvIcon(full ? "fullExit" : "full")}</button>
+          </div>`; }}<//>
         </div>
-        <div class="panel" style="max-height:calc(100vh - 140px)"><div class="ph"><b class="t-heading">Comments</b><${Chip} tone="neutral" size="sm">${r.comments.length}<//></div>
-          <div class="pb list">${r.comments.length === 0 ? html`<div class="state" style="padding:40px 16px;box-shadow:none;background:var(--raised)"><div class="ico"><${Icon} name="comment" /></div><b class="t-label">No comments yet</b><p class="t-small">Write the first one below.</p></div>` : r.comments.map((c) => html`<div key=${c.id} class=${"li click" + (c.resolved ? " done" : "")} onClick=${() => pb.seek(c.time)}>${c.time > 0 && html`<${Chip} tone="brand" size="sm" class="mono">${fmtTime(c.time)}<//>`}<div class="grow"><div class="t">${c.text}</div><div class="sub">${c.author} · ${fmtAgo(c.at)}${c.resolved ? " · Resolved" : ""}</div></div></div>`)}</div>
-          <div class="rv-compose" id="rv-compose">
+        <aside class="panel rv2-side" aria-label="Comments">
+          <div class="rv2-tabs" role="tablist"><button type="button" role="tab" id="rv-tab-c" aria-selected=${tab === "c"} class=${tab === "c" ? "on" : ""} onClick=${() => setTab("c")}>Comments <span class="rv2-n">${r.comments.length}</span></button><button type="button" role="tab" id="rv-tab-d" aria-selected=${tab === "d"} class=${tab === "d" ? "on" : ""} onClick=${() => setTab("d")}>Details</button></div>
+          ${tab === "d" ? html`<div class="rv2-det" id="rv-details">
+            <div class="rv2-kv"><span>${r.folder ? "Video" : "Edit"}</span><b>${title}</b></div>
+            ${r.folder && html`<div class="rv2-kv"><span>Project</span><b>${r.folder.name}</b></div>`}
+            <div class="rv2-kv"><span>Length</span><b class="mono">${clip?.seconds ? fmtTime(clip.seconds) : "Rendering…"}</b></div>
+            <div class="rv2-kv"><span>Format</span><b>${aspectOf(r)}</b></div>
+            ${!r.folder && html`<div class="rv2-kv"><span>Version</span><b>V${version}${version === r.version ? " (latest)" : ""}</b></div>`}
+            ${r.brand && html`<div class="rv2-kv"><span>Shared by</span><b>${r.brand}</b></div>`}
+            <div class="rv2-kv"><span>Status</span><b>${r.approved ? "Approved. The editor will send the final file." : "Waiting for your review"}</b></div>
+            ${r.allowDownload && html`<${Btn} kind="secondary" size="sm" icon="download" onClick=${download}>Download<//>`}
+          </div>` : html`
+          <div class="rv2-fh" role="group" aria-label="Show">${[["all", "All"], ["open", "Open"], ["done", "Resolved"]].map(([k, l]) => html`<button key=${k} type="button" data-filter=${k} class=${filter === k ? "on" : ""} aria-pressed=${filter === k} onClick=${() => setFilter(k)}>${l}<span>${counts[k]}</span></button>`)}</div>
+          <div class="pb list rv2-list" ref=${listRef}>${shown.length === 0 ? html`<div class="rv2-empty"><span class="ico"><${Icon} name="bubble" size="20" /></span><b>${r.comments.length ? "Nothing here" : "No comments yet"}</b><p class="t-small muted">${r.comments.length ? "Try another filter." : "Click the video to pin one on the picture, or write below."}</p></div>` : shown.map((c) => html`<div key=${c.id} data-c=${c.id} class=${"li click rv2-c" + (c.resolved ? " done" : "") + (hl === c.id ? " hl" : "")} role="button" tabindex="0" onClick=${() => showComment(c)} onKeyDown=${(e) => { if (e.key === "Enter") showComment(c); }}>
+            <div class="rv2-ch"><span class="rv2-av" style=${{ "--av": avColor(c.author) }}>${initials(nameLetters(c.author))}</span><b>${c.author || "Someone"}</b><small>${fmtAgo(c.at)}</small>${c.resolved ? html`<span class="rv2-rs"><${Icon} name="check" size="12" />Resolved</span>` : null}</div>
+            <p class="t">${c.time > 0 ? html`<span class="rv2-tc mono">${isPinned(c) ? html`<${Icon} name="flag" size="11" />` : html`<${Icon} name="clock" size="11" />`}${fmtTime(c.time)}</span>` : null}${c.text}</p>
+          </div>`)}</div>
+          <div class="rv-compose rv2-in" id="rv-compose">
             ${askName ? html`<div class="col" style="gap:4px" id="rv-name-ask">${!changes && nameField("rv-name")}<span class="t-small muted">${changes ? "Add your full name in the Request changes box" : "Your full name, so the editor knows who wrote each comment"}${who && nameEdit ? html` · <button class="dlink t-small" onClick=${() => { setNameDraft(who); setNameEdit(false); }}>Cancel</button>` : null}</span></div>`
               : html`<div class="t-small muted" id="rv-as">Commenting as <b style="color:var(--ink)">${who}</b> · <button class="dlink t-small" id="rv-name-change" onClick=${() => { setNameDraft(who); setNameEdit(true); setTimeout(() => nameRef.current?.focus(), 0); }}>Change</button></div>`}
-            <div class="row" style="gap:8px"><${Chip} tone="neutral" size="sm" class="mono" id="rv-at"><${Icon} name="clock" size="12" />${fmtTime(at)}<//><span class="grow" />${compose !== null && html`<button class="dlink t-small" title="Use where the video is now" onClick=${() => setCompose(null)}>Now</button>`}</div>
-            <textarea id="rv-comment" ref=${boxRef} class="input" rows="2" placeholder="What should change here?" value=${text} onFocus=${() => { if (compose === null) { pb.setPlaying(false); setCompose(pb.time); } }} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label="Your comment" />
-            <div class="row" style="justify-content:flex-end"><${Btn} size="sm" id="rv-send" icon="send" disabled=${busy === "comment" || !text.trim()} onClick=${send}>${busy === "comment" ? "Adding…" : "Add comment"}<//></div>
-          </div></div>
-      </div>`}<//>
+            <div class="rv2-box">
+              <textarea id="rv-comment" ref=${boxRef} rows="2" placeholder="Leave your comment…" value=${text} onFocus=${() => { if (compose === null) { pb.setPlaying(false); setCompose(pb.time); } }} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label="Your comment" />
+              <div class="rv2-row"><span class="rv2-tc mono" id="rv-at"><${Icon} name="clock" size="11" />${fmtTime(at)}</span>${compose !== null && html`<button class="dlink t-small" title="Use where the video is now" onClick=${() => setCompose(null)}>Now</button>`}<span class="rv2-hint t-small muted">Click the video to pin a spot</span><button type="button" class="rv2-snd" id="rv-send" aria-label=${busy === "comment" ? "Adding…" : "Add comment"} title="Add comment (Enter)" disabled=${busy === "comment" || !text.trim()} onClick=${send}><${Icon} name="send" size="15" /></button></div>
+            </div>
+          </div>`}
+        </aside>
+      </div>
+      ${changes && html`<${Modal} title="What should change?" sub="Tell the editor in a few lines. They see it with your comments." onClose=${() => setChanges(false)} footer=${html`<${Btn} kind="ghost" onClick=${() => setChanges(false)}>Cancel<//><${Btn} id="rv-send-changes" disabled=${busy === "changes" || !note.trim()} onClick=${request}>${busy === "changes" ? "Sending…" : "Send"}<//>`}>
+        <div class="col" style="gap:12px">${askName && nameField("rv-note-name")}<textarea id="rv-note" class="input" rows="4" placeholder="Tell the editor in a few lines" value=${note} onInput=${(e) => setNote(e.target.value)} /></div>
+      <//>`}`; })()}<//>
   </div>`;
 }
+
+// Review page: a colour per person for their avatar and their seek bar marker (never the like pink).
+const AV_COLORS = ["var(--purple)", "var(--blue)", "var(--teal)", "var(--accent)"];
+const nameLetters = (n) => String(n || "").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim() || "?"; // "Maya (client)": MC
+const avColor = (n) => { let h = 0; for (const ch of String(n || "?")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
+// The player's sound and full screen icons (Phosphor Bold), kept here so the shared icon file is not regenerated.
+const RV_ICONS = {
+  vol: "M157.27,21.22a12,12,0,0,0-12.64,1.31L75.88,76H32A20,20,0,0,0,12,96v64a20,20,0,0,0,20,20H75.88l68.75,53.47A12,12,0,0,0,164,224V32A12,12,0,0,0,157.27,21.22ZM36,100H68v56H36Zm104,99.46L92,162.13V93.87l48-37.33ZM212,128a44,44,0,0,1-11,29.11,12,12,0,1,1-18-15.88,20,20,0,0,0,0-26.43,12,12,0,0,1,18-15.86A43.94,43.94,0,0,1,212,128Zm40,0a83.87,83.87,0,0,1-21.39,56,12,12,0,0,1-17.89-16,60,60,0,0,0,0-80,12,12,0,1,1,17.88-16A83.87,83.87,0,0,1,252,128Z",
+  mute: "M56.88,31.93A12,12,0,1,0,39.12,48.07L64.51,76H32A20,20,0,0,0,12,96v64a20,20,0,0,0,20,20H75.88l68.75,53.47A12,12,0,0,0,164,224V185.44l35.12,38.63a12,12,0,0,0,17.76-16.14ZM36,100H68v56H36Zm104,99.46L92,162.13V106.24L140,159Zm-31-134a12,12,0,0,1,2.11-16.84l33.51-26.07A12,12,0,0,1,164,32V94.94a12,12,0,0,1-24,0V56.54l-14.15,11A12,12,0,0,1,109,65.44Zm74,49.35a12,12,0,0,1,18-15.85,44,44,0,0,1,5.55,50.21,12,12,0,0,1-21-11.55A19.67,19.67,0,0,0,188,128,20,20,0,0,0,183,114.79ZM252,128a84.18,84.18,0,0,1-19.11,53.35,12,12,0,1,1-18.53-15.25A60,60,0,0,0,212.73,88a12,12,0,1,1,17.88-16A83.87,83.87,0,0,1,252,128Z",
+  full: "M220,48V88a12,12,0,0,1-24,0V60H168a12,12,0,0,1,0-24h40A12,12,0,0,1,220,48ZM88,196H60V168a12,12,0,0,0-24,0v40a12,12,0,0,0,12,12H88a12,12,0,0,0,0-24Zm120-40a12,12,0,0,0-12,12v28H168a12,12,0,0,0,0,24h40a12,12,0,0,0,12-12V168A12,12,0,0,0,208,156ZM88,36H48A12,12,0,0,0,36,48V88a12,12,0,0,0,24,0V60H88a12,12,0,0,0,0-24Z",
+  fullExit: "M148,96V48a12,12,0,0,1,24,0V84h36a12,12,0,0,1,0,24H160A12,12,0,0,1,148,96ZM96,148H48a12,12,0,0,0,0,24H84v36a12,12,0,0,0,24,0V160A12,12,0,0,0,96,148Zm112,0H160a12,12,0,0,0-12,12v48a12,12,0,0,0,24,0V172h36a12,12,0,0,0,0-24ZM96,36A12,12,0,0,0,84,48V84H48a12,12,0,0,0,0,24H96a12,12,0,0,0,12-12V48A12,12,0,0,0,96,36Z",
+};
+const RvIcon = (n) => html`<svg viewBox="0 0 256 256" width="17" height="17" aria-hidden="true" fill="currentColor"><path d=${RV_ICONS[n]} /></svg>`;
 
 /* ---------- /connect ---------- */
 // The AI apps that edit through Rendrr's connector, each with its real logo. Gemini cannot add a custom connector yet.
@@ -1211,7 +1391,7 @@ function ConnectPage() {
   const disc = async () => { setBusy(true); try { const d = await api.disconnect(tab); q.setData(d); toast("Disconnected"); } catch (e) { toast(e.message); } finally { setBusy(false); } };
   // The logins card and the activity list load beside the connector card (each on its own), not after it.
   return html`<div class="page">
-    <div class="page-head"><div><h1 class="t-title">Connect AI</h1><p class="muted">Your own AI edits your videos through Rendrr. Rendrr charges nothing for it.</p></div></div>
+    <div class="page-head"><div><h1 class="t-title">MCP</h1><p class="muted">Your own AI edits your videos through Rendrr. Rendrr charges nothing for it.</p></div></div>
     <div class="two" style="align-items:start">
       <div class="col" style="gap:24px">
         <${Async} q=${q} skeleton=${html`<div class="col" style="gap:24px"><div class="card col" style="gap:16px"><div class="skeleton sk-line" style="width:40%" /><div class="skeleton" style="height:56px;border-radius:12px" /><div class="skeleton sk-line" style="width:70%" /></div><div class="card col" style="gap:16px"><div class="skeleton sk-pill" style="width:180px;height:36px" />${[0, 1, 2].map((i) => html`<div key=${i} class="skeleton" style="height:52px;border-radius:12px" />`)}<div class="skeleton sk-pill" style="width:130px;height:36px" /></div></div>`}>${(c) => { const on = c[tab] === "connected"; return html`

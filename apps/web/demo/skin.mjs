@@ -28,7 +28,7 @@ await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(50
 const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
-await page.locator("#tab-color").click(); await page.locator("#skin-panel").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#skin-panel").waitFor();
 check(!(await page.locator("#skin-on").isChecked()) && (await page.locator("#skin-smooth").count()) === 0, "Color has a Skin retouch section, off");
 
 await page.locator("#skin-on").click(); await page.locator("#skin-smooth").waitFor({ timeout: 5000 }); await sleep(800);
@@ -45,7 +45,7 @@ await page.locator("#skin-on").click(); await sleep(500);
 check((await page.locator("#skin-smooth").count()) === 0, "Off removes it");
 // One clip: select it on the timeline; its Color page has its own Skin section.
 await page.locator("#tool-back").click({ timeout: 800 }).catch(() => {}); await page.locator(".clip.video").first().click(); await sleep(300);
-await page.locator("#tab-color").click(); await page.locator("#skin-panel").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#skin-panel").waitFor();
 await page.locator("#skin-on").click(); await page.locator("#skin-smooth").waitFor({ timeout: 5000 });
 check(/^On 1 of \d+ clips|^Done before/.test(await page.locator("#skin-note").textContent()), "a clip gets its own retouch");
 check(errors.length === 0, `no page errors${errors.length ? ": " + errors.join(" | ") : ""}`);

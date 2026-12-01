@@ -26,7 +26,7 @@ await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(40
 const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
-await page.locator("#tab-text").click(); await sleep(300);
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-text").click()); await sleep(300);
 await page.locator("#add-text-title").click(); await sleep(500);
 check(await page.locator("#text-behind").count() === 1, "a new text layer has a Behind the person switch");
 check(!(await page.locator("#text-behind").isChecked()), "it starts in front");
@@ -39,7 +39,7 @@ check(await page.locator("#clip-behind").isChecked(), "and it is ticked there to
 await page.locator("#clip-behind").uncheck(); await sleep(500);
 check(!(await page.locator("#clip-behind").isChecked()), "unticked: in front again");
 await page.locator("#tool-back").click({ timeout: 800 }).catch(() => {}); await sleep(200);
-await page.locator("#tab-text").click(); await sleep(300);
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-text").click()); await sleep(300);
 check(!(await page.locator("#text-behind").isChecked()), "the Text tab agrees");
 check(errors.length === 0, `no page errors${errors.length ? ": " + errors.join(" | ") : ""}`);
 await browser.close(); server.close();

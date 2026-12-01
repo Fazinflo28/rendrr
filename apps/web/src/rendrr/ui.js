@@ -5,6 +5,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallba
 import htm from "htm";
 import { createPortal } from "react-dom";
 import { ASPECT_RATIO, aspectSize } from "@rendrr/shared";
+import { PH_ICONS } from "./phIcons.js";
 // htm gives us HTML-style props; turn string styles into objects and plain attribute names into React's.
 const parseStyle = (s) => Object.fromEntries(s.split(";").filter((d) => d.includes(":")).map((d) => { const i = d.indexOf(":"); return [d.slice(0, i).trim().replace(/-([a-z])/g, (_, c) => c.toUpperCase()), d.slice(i + 1).trim()]; }));
 const PROP_MAP = { class: "className", for: "htmlFor", tabindex: "tabIndex", novalidate: "noValidate", autofocus: "autoFocus", readonly: "readOnly", autocomplete: "autoComplete" };
@@ -112,8 +113,10 @@ const ICONS = {
   drop: { s: "M12 3.5s6.5 7 6.5 11a6.5 6.5 0 0 1-13 0c0-4 6.5-11 6.5-11z", f: "M8.6 14.2h2.2a1.6 1.6 0 0 0 1.2 1.5v2.2a3.6 3.6 0 0 1-3.4-3.7z" },
 };
 function Icon({ name, size }) {
+  // Phosphor Bold for every icon (soft, thick, one set). The older drawn set stays as a fallback for any name it lacks.
+  const ph = PH_ICONS[name];
+  if (ph) return html`<svg viewBox="0 0 256 256" width=${size} height=${size} aria-hidden="true" class="gi" fill="currentColor" dangerouslySetInnerHTML=${{ __html: ph }} />`;
   const ic = ICONS[name] || ICONS.more;
-  // t: a glyph drawn as text (the editor rail's "Aa" and "CC"), in the app's own font.
   return html`<svg viewBox="0 0 24 24" width=${size} height=${size} aria-hidden="true" class="gi">${ic.s && html`<path d=${ic.s} fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />`}${ic.f && html`<path d=${ic.f} fill="currentColor" stroke="none" />`}${ic.t && html`<text x="12" y="17.2" text-anchor="middle" font-size=${ic.ts || 14} font-weight="700" letter-spacing="-0.4" fill="currentColor" style="font-family: var(--font-display, inherit)">${ic.t}</text>`}</svg>`;
 }
 
@@ -411,8 +414,7 @@ function Player({ pb, duration, caption, captionDrawn = false, captionLook = "cl
       ${caption && !captionDrawn && html`<div class=${"cap " + captionLook}>${caption}</div>`}
       ${tools && html`<div class="tc mono">${fmtTime(pb.time, true)}<span class="q-badge">${effective}</span></div>`}
       ${switching && html`<div class="q-switch"><span class="dot brand pulse" />Switching to ${effective}</div>`}
-      ${!pb.playing && !switching && html`<div class="big"><button aria-label="Play" onClick=${(e) => { e.stopPropagation(); pb.toggle(); }}><${Icon} name="play" /></button></div>`}
-      ${children}
+            ${children}
     </div></div>
     ${showControls && html`<div class="controls">
       <button class="btn icon sm quiet" aria-label=${pb.playing ? "Pause" : "Play"} onClick=${pb.toggle}><${Icon} name=${pb.playing ? "pause" : "play"} /></button>

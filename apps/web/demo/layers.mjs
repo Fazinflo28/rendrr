@@ -47,15 +47,15 @@ check(await page.locator('#timeline .clip.voice').count() === 0 && !(await page.
 
 // 2. The background behind the picture, and the fx badge on a clip with effects.
 await page.locator('#timeline .clip[data-track="v1"]').first().click(); await sleep(200);
-await page.locator("#tab-color").click(); await sleep(300);
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await sleep(300);
 await page.locator("#bg-on").check(); await sleep(500);
 const first = await page.locator('#timeline .clip[data-track="v1"]').first().getAttribute("data-clip");
 const fx = page.locator(`#timeline .fxb[data-fx="${first}"]`);
 check(await until(async () => (await fx.count()) === 1), "a clip with an effect shows an fx badge");
 check(/no background/.test(await fx.getAttribute("title")), `it names the effect (${await fx.getAttribute("title")})`);
-await page.locator("#tab-media").click(); await sleep(200);
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-media").click()); await sleep(200);
 await fx.click(); await sleep(300);
-check(await page.locator("#tab-color").getAttribute("aria-selected") === "true", "clicking fx opens Color for that clip");
+check((await page.locator("#tool-head b").innerText()).trim() === "Color", "clicking fx opens Color for that clip");
 await page.locator("#bg-behind").selectOption("gradient"); await sleep(500);
 const bg = page.locator('#timeline .clip[data-track="bg"]');
 check(await until(async () => (await bg.count()) === 1), "the background is a layer on its own BG row");

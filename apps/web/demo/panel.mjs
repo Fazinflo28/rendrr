@@ -1,5 +1,5 @@
-// The editor laid out like Instagram Edits' desktop app: a rail of tools (two groups) opens each tool in the panel
-// beside it, under its icon and name, with an X that closes it (the player gets the room); the inspector on the
+// The editor laid out like Instagram Edits' desktop app, design system 2.0: no icon rail; Tools in the top bar opens each
+// tool in the left panel, under its icon and name, with an X that closes it (the player gets the room); the inspector on the
 // right shows the selected clip's settings (a clip: speed, motion and its sound; a text: its style) and "Select a clip"
 // with nothing selected; the top bar has the aspect ratio and quality menus and Search tools; the timeline's tools sit
 // in one bar above it, with undo and redo; a comment pin opens Comments. Nothing in a panel is wider than the panel,
@@ -43,38 +43,35 @@ const overflow = (page, sel) => page.evaluate((sel) => {
 
 for (const [tag, w, h] of [["desktop", 1440, 900], ["phone", 390, 844]]) {
   const { page, errors } = await open(w, h);
-  const groups = await page.$$eval("#edit-tools .rail-group", (gs) => gs.map((g) => [...g.querySelectorAll(".rail-l")].map((x) => x.textContent.trim())));
-  check(groups.length === 1 && groups[0].join("|") === RAIL.join("|"), `${tag}: the rail has the tools only (${groups.map((g) => g.join(", ")).join(" / ")})`);
+  // Design system 2.0: no icon rail. The left panel opens on the Reference card, Add footage and what is in the edit;
+  // every other tool opens in the same panel from Tools in the top bar.
+  check(await page.locator("#edit-tools, .ed-rail, .rail-btn").count() === 0, `${tag}: there is no icon rail`);
   check(await page.locator("#side-comments").getAttribute("aria-selected") === "true" && await page.locator("#inspector #comments-panel").count() === 1, `${tag}: the right panel opens on Comments`);
   check(await page.locator("#side-ai").count() === 1, `${tag}: Your AI is a tab of the right panel`);
-  check((await page.locator("#tool-head b").innerText()).trim() === "Media" && await page.locator("#tab-media").getAttribute("aria-selected") === "true", `${tag}: it opens on Media`);
-  if (tag === "phone") {
-    const tops = await page.$$eval("#edit-tools .rail-btn", (bs) => [...new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top)))]);
-    check(tops.length === 1, `${tag}: the rail is one row that scrolls (${tops.length} rows)`);
-  }
-  for (const label of RAIL) {
-    const k = await page.locator(`#edit-tools .rail-btn[aria-label="${label}"]`).getAttribute("id");
-    if ((await page.locator("#" + k).getAttribute("aria-selected")) !== "true") await page.locator("#" + k).click();
+  check((await page.locator("#tool-head b").innerText()).trim().toLowerCase() === "reference" && await page.locator("#lib-panel #ref-card").count() === 1 && await page.locator("#lib-panel #bin-add-clips").count() === 1 && await page.locator("#lib-panel #media-bin").count() === 1, `${tag}: it opens on the Reference card, Add footage and what is in the edit`);
+  await page.locator("#tools-btn").click(); await sleep(200);
+  const listed = await page.$$eval("#tools-menu [role=menuitemradio]", (bs) => bs.map((b) => b.getAttribute("aria-label")));
+  check(listed.join("|") === RAIL.join("|"), `${tag}: Tools lists every tool (${listed.join(", ")})`);
+  await page.locator("#tools-btn").click(); await sleep(150);
+  for (const label of RAIL.filter((l) => l !== "Media")) {
+    await page.locator("#tools-btn").click(); await sleep(150);
+    await page.locator(`#tools-menu [aria-label="${label}"]`).click();
     await sleep(250);
     const headTxt = (await page.locator("#tool-head b").innerText()).trim();
     const wide = await overflow(page, "#lib-panel");
-    check(headTxt === label && wide.length === 0, `${tag}: ${label} opens in the panel under its name, nothing cut off${wide.length ? " (" + wide.join(", ") + ")" : ""}`);
+    check(headTxt === label && wide.length === 0 && (await page.locator("#tools-btn").innerText()).trim() === label, `${tag}: ${label} opens in the panel under its name (Tools says ${label}), nothing cut off${wide.length ? " (" + wide.join(", ") + ")" : ""}`);
   }
-  // The open tool's button, or the X, closes the panel; the player gets its room.
+  await page.locator("#tool-home").click(); await sleep(200);
+  check(await page.locator("#lib-panel #ref-card").count() === 1, `${tag}: the back arrow returns to the reference and footage`);
+  // The X closes the panel; the player gets its room; the panel button in the top bar opens it again.
   const playerW = async () => page.$eval(".ed-work > .center", (e) => e.getBoundingClientRect().width);
   const w0 = await playerW();
   await page.locator("#tool-back").click(); await sleep(250);
   check(await page.locator("#lib-panel").count() === 0, `${tag}: the X closes the panel`);
-  if (tag === "desktop") {
-    check(await playerW() > w0 + 120, `${tag}: the player takes the room (${Math.round(w0)} -> ${Math.round(await playerW())} px)`);
-    // Like Edits: the rail shows the tools' names while no tool is open, icons only while one is; no coloured background.
-    check(await page.locator("#tab-media .rail-l").isVisible(), `${tag}: with no tool open the rail shows the names`);
-    await page.locator("#tab-media").click(); await sleep(200);
-    check(!(await page.locator("#tab-media .rail-l").isVisible()), `${tag}: with a tool open it shows icons only`);
-    const bg = await page.$eval("#tab-media", (e) => getComputedStyle(e).backgroundColor);
-    check(/rgba\(0, 0, 0, 0\)|transparent/.test(bg), `${tag}: the open tool has no coloured background (${bg})`);
-    await page.locator("#tool-back").click(); await sleep(200);
-  }
+  if (tag === "desktop") check(await playerW() > w0 + 120, `${tag}: the player takes the room (${Math.round(w0)} -> ${Math.round(await playerW())} px)`);
+  await page.locator("#lib-toggle").click(); await sleep(200);
+  check(await page.locator("#lib-panel #ref-card").count() === 1, `${tag}: the panel button opens it again`);
+  await page.locator("#tool-back").click(); await sleep(200);
   // Inspector: nothing selected, a clip, a text.
   check(await page.locator("#side-clip").count() === 0, `${tag}: with nothing selected there is no clip tab`);
   check((await overflow(page, "#inspector")).length === 0, `${tag}: the comments fit the right panel`);
@@ -82,7 +79,7 @@ for (const [tag, w, h] of [["desktop", 1440, 900], ["phone", 390, 844]]) {
   check(await page.locator("#side-clip").getAttribute("aria-selected") === "true" && await page.locator("#inspector #clip-panel").count() === 1 && await page.locator("#inspector #audio-inspector").count() === 1, `${tag}: selecting a clip opens its speed, motion and sound in the right panel`);
   const wideI = await overflow(page, "#inspector");
   check(wideI.length === 0, `${tag}: the clip's settings fit the inspector${wideI.length ? " (" + wideI.join(", ") + ")" : ""}`);
-  await page.locator("#tab-text").click(); await sleep(200);
+  await page.locator("#tools-btn").click().then(() => page.locator("#tab-text").click()); await sleep(200);
   await page.locator("#add-text-title").click(); await sleep(400);
   const textSel = await page.locator("#inspector #text-inspector").count();
   if (!textSel) { const t = page.locator(".clip.title").last(); await t.click(); await sleep(300); }

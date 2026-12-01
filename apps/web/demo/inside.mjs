@@ -27,7 +27,7 @@ await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(40
 const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
-await page.locator("#tab-text").click(); await sleep(300);
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-text").click()); await sleep(300);
 await page.locator("#add-text-title").click(); await sleep(500);
 const mode = page.locator("#text-inside-mode");
 check(await mode.count() === 1, "a new text layer has an Inside the letters choice");

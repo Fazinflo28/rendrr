@@ -26,7 +26,7 @@ await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(40
 const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
-await page.locator("#tab-color").click(); await sleep(300);
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await sleep(300);
 check(await page.locator("#bg-panel").count() === 1, "the Color tool has a Remove background section");
 await page.locator("#bg-on").check(); await sleep(600);
 check(await page.locator("#bg-edge").count() === 1 && await page.locator("#bg-soft").count() === 1, "turned on: edge and softness sliders");

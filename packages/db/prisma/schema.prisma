@@ -53,6 +53,7 @@ model User {
   reviews     Review[]
   gallery     GalleryItem[]
   likes       GalleryLike[]
+  templateSaves TemplateSave[]
   usage       UsageEvent[]
   aiClients   AiConnection[]
   renders     Render[]
@@ -491,6 +492,25 @@ model GalleryItem {
   seconds       Float?
   createdAt     DateTime      @default(now())
   likedBy       GalleryLike[]
+  /// Template marketplace: the creator's price in cents (0 = free) and how many people put it in their library.
+  priceCents    Int           @default(0)
+  gets          Int           @default(0)
+  savedBy       TemplateSave[]
+}
+
+/// A template in someone's library: a free one they saved, or (once payments are on) one they bought. What they paid
+/// and the creator's 85% share are kept as they were at the time of the sale.
+model TemplateSave {
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  galleryItemId String
+  item          GalleryItem @relation(fields: [galleryItemId], references: [id], onDelete: Cascade)
+  paidCents     Int         @default(0)
+  creatorCents  Int         @default(0)
+  createdAt     DateTime    @default(now())
+
+  @@id([userId, galleryItemId])
+  @@index([galleryItemId])
 }
 
 model GalleryLike {
