@@ -47,8 +47,12 @@ h1, h2, h3, h4, p { margin: 0; }
 ::selection { background: var(--accent-tint); }
 :focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: var(--r-btn); }
 
-/* The whole app renders at 80% (like browser zoom 80%): more on screen, tighter feel. */
-#root { height: 100%; min-width: 1280px; zoom: .8; }
+/* The whole app renders at full size (100%) on a computer. The layout needs 1280px, so a narrower window steps the
+   app down instead of scrolling sideways: 90% from 1170 to 1299px wide, 80% from 1024 to 1169px (room for a scrollbar
+   too). Under 1024px the phone and tablet layout takes over, also at full size. */
+#root { height: 100%; min-width: 1280px; zoom: 1; }
+@media (min-width: 1170px) and (max-width: 1299px) { #root { zoom: .9; } }
+@media (min-width: 1024px) and (max-width: 1169px) { #root { zoom: .8; } }
 html.scaled { overflow: hidden; }
 html.scaled body { overflow: hidden; }
 html.scaled .toasts { right: 24px; bottom: 24px; }
@@ -1003,7 +1007,7 @@ a { color: var(--accent-ink); }
 
 /* ===================== Phone and tablet (under 1024px) =====================
    The desktop design stays as it is above 1024px. Below that the app is laid out for touch at full size:
-   no 80% zoom, one column, a wrapping top bar, a bottom tab bar when logged in, sheets instead of centred
+   no zoom step-down, one column, a wrapping top bar, a bottom tab bar when logged in, sheets instead of centred
    dialogs, and an editor that stacks player, panel and timeline. */
 .mnav { display: none; }
 @media (max-width: 1023px) {
@@ -1620,7 +1624,7 @@ input.swatch { width: 32px; height: 28px; padding: 0; border: none; background: 
 
 /* Mac app (desktop/): the window has no title bar, so its three window buttons sit in the top-left of the top bar.
    The app adds html.desktop; the top bars leave room for the buttons and drag the window, their buttons stay clickable.
-   #root is zoomed to 80%, so 108px here is about 86 screen pixels: the buttons end at 70. */
+   #root is at full size on a wide window, so 108px is 108 screen pixels (86 at the narrowest 80%): the buttons end at 70. */
 html.desktop .top, html.desktop .editor .ed-top { padding-left: 108px; -webkit-app-region: drag; }
 html.desktop .top *, html.desktop .editor .ed-top * { -webkit-app-region: no-drag; }
 html.desktop .top > .grow, html.desktop .editor .ed-top > .grow { -webkit-app-region: drag; }
@@ -1698,7 +1702,7 @@ html.desktop.desktop-win.desktop-full .top, html.desktop.desktop-win.desktop-ful
 @media (max-width: 1023px) { .gvid.big { max-height: 56vh; } }
 
 /* No internet: the whole window, the Rendrr icon (lime tile, dark mark) and "You're offline" under it. */
-/* Sizes are for the 80% desktop zoom: 120px shows as 96. */
+/* Sizes are for the full-size desktop app: 120px shows as 120 (96 in a narrow window). */
 .offline { position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; background: #0b0c0e; color: #f2f2f3; -webkit-user-select: none; user-select: none; }
 .offline-tile { width: 120px; height: 120px; border-radius: 28px; background: #bde815; display: grid; place-items: center; box-shadow: 0 14px 48px rgba(189, 232, 21, .12); }
 .offline-say { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
