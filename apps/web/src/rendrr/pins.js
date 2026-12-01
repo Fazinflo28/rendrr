@@ -34,6 +34,8 @@ function usePhone() {
   return p;
 }
 const SEND = html`<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg>`;
+// Initials from the letters of a name only ("Maya (client)" shows MC, not M().
+const ini = (n) => initials(String(n || "").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim() || "?");
 const r4 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000;
 
 // Which way a box opens from its dot: away from the nearest edges, so it stays on the picture.
@@ -101,7 +103,7 @@ function Bubble({ x, y, closing, children, label, id }) {
   return html`<div id=${id} class=${`pin-box pin-${s.h}${s.v}` + (closing ? " closing" : "")} role="dialog" aria-label=${label} style=${{ left: x * 100 + "%", top: y * 100 + "%" }} onClick=${(e) => e.stopPropagation()} onPointerDown=${(e) => e.stopPropagation()}>${children}</div>`;
 }
 
-export function PinLayer({ projectId, comments = [], pb, off = false, me = "You", onAdd, onResolve, label = "Comment on this spot" }) {
+export function PinLayer({ projectId, comments = [], pb, off = false, me = "You", onAdd, onResolve, label = "Comment on this spot", placeholder = "Leave a comment… (@ adds a clip)" }) {
   const ref = useRef(null);
   const toast = useToast();
   const [draft, setDraft] = useState(null); // { x, y, time }
@@ -171,18 +173,18 @@ export function PinLayer({ projectId, comments = [], pb, off = false, me = "You"
   return html`<div class="pin-layer" ref=${ref} aria-hidden=${off ? "true" : null}>
     ${shown.map((c) => {
       const d = Math.abs(pb.time - c.time), fade = c.id === openId ? 1 : Math.max(0.35, 1 - d / NEAR);
-      return html`<button key=${c.id} type="button" class=${"pin-dot" + (c.id === openId ? " on" : "") + (c.mine === false ? " client" : "")} data-pin=${c.id} style=${{ left: c.x * 100 + "%", top: c.y * 100 + "%", opacity: fade }} title=${(c.author || "") + ": " + clipRefsPlain(c.text)} aria-label=${"Comment by " + (c.author || "someone") + " at " + fmtTime(c.time)} onClick=${(e) => { e.stopPropagation(); go(c); }}>${initials(c.author || me)}</button>`;
+      return html`<button key=${c.id} type="button" class=${"pin-dot" + (c.id === openId ? " on" : "") + (c.mine === false ? " client" : "")} data-pin=${c.id} style=${{ left: c.x * 100 + "%", top: c.y * 100 + "%", opacity: fade }} title=${(c.author || "") + ": " + clipRefsPlain(c.text)} aria-label=${"Comment by " + (c.author || "someone") + " at " + fmtTime(c.time)} onClick=${(e) => { e.stopPropagation(); go(c); }}>${ini(c.author || me)}</button>`;
     })}
-    ${draft && html`<span class="pin-dot new" style=${{ left: draft.x * 100 + "%", top: draft.y * 100 + "%" }}>${initials(me)}</span>`}
+    ${draft && html`<span class="pin-dot new" style=${{ left: draft.x * 100 + "%", top: draft.y * 100 + "%" }}>${ini(me)}</span>`}
     ${draft && html`<${phone ? Sheet : Bubble} id="pin-compose" x=${draft.x} y=${draft.y} closing=${closing === "draft"} label=${label}>
       <form class="pin-compose" onSubmit=${(e) => { e.preventDefault(); post(); }}>
-        <textarea id="pin-text" ref=${textRef} class="pin-text" rows="1" placeholder="Leave a comment… (@ adds a clip)" value=${text} autoFocus onInput=${(e) => { setText(e.target.value); fit(e.target); }} onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } }} />
+        <textarea id="pin-text" ref=${textRef} class="pin-text" rows="1" placeholder=${placeholder} value=${text} autoFocus onInput=${(e) => { setText(e.target.value); fit(e.target); }} onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } }} />
         ${projectId && html`<${ClipMention} projectId=${projectId} inputRef=${textRef} value=${text} onChange=${setText} />`}
         <div class="pin-foot"><span class="pin-when">${fmtTime(draft.time)}</span><button type="button" class="pin-btn quiet" id="pin-cancel" onClick=${() => close("draft")}>Cancel</button><button type="submit" class="pin-send" id="pin-post" aria-label="Post comment" title="Post (Enter)" disabled=${!text.trim() || busy}>${busy ? html`<span class="pin-spin" />` : SEND}</button></div>
       </form>
     <//>`}
     ${opened && html`<${Bubble} id="pin-view" x=${opened.x} y=${opened.y} closing=${closing === "open"} label=${"Comment by " + (opened.author || "someone")}>
-      <div class="pin-head"><span class="pin-av">${initials(opened.author || me)}</span><span class="pin-who">${opened.author || "You"}</span><span class="pin-when">${fmtTime(opened.time, true)}</span><button type="button" class="pin-x" aria-label="Close" onClick=${() => close("open")}>×</button></div>
+      <div class="pin-head"><span class="pin-av">${ini(opened.author || me)}</span><span class="pin-who">${opened.author || "You"}</span><span class="pin-when">${fmtTime(opened.time, true)}</span><button type="button" class="pin-x" aria-label="Close" onClick=${() => close("open")}>×</button></div>
       <p class="pin-body">${opened.text ? withClipChips(opened.text) : "(no words)"}</p>
       ${onResolve && html`<div class="pin-acts"><button type="button" class="pin-btn quiet" id="pin-resolve" onClick=${() => { onResolve(opened); close("open"); }}>${opened.resolved ? "Open again" : "Mark done"}</button></div>`}
     <//>`}

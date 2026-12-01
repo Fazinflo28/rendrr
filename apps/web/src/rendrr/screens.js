@@ -3,8 +3,9 @@
 import {
   React, useState, useEffect, useRef, useMemo, useCallback, html, fmtTime, fmtLen, fmtAgo, initials, Icon, Btn, Toggle, Seg, Chip, Field, StatusChip,
   useToast, Modal, useAsync, Skeleton, GridSkeleton, EmptyState, ErrorState, Async, usePlayback, Player, Art, Thumb, OriIcon, ThemeBtn, copyText,
-  Masonry, MasonrySkeleton, MoreMenu, Dropdown, useNav, useApp,
+  Masonry, MasonrySkeleton, MoreMenu, Dropdown, useNav, useApp, Live,
 } from "./ui";
+import { PinLayer, openPin, isPinned } from "./pins";
 import { api } from "./api";
 import { BrandLogo } from "./brandLogos";
 import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
@@ -12,7 +13,8 @@ import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
 const IS_PROD = process.env.NODE_ENV === "production";
 
-/* ---------- login: a centred modal over Explore (Higgsfield layout: showcase left, form right) ---------- */
+/* ---------- login: a centred box over Explore (a tall 9:16 sample video on the left with just its title and one line,
+   the form on the right). Phones: the form alone, in the middle of the screen. ---------- */
 const SHOWCASE = [["s1", "TALKING HEAD", "Punchy cuts, big captions, zero dead air", "Talking"], ["s3", "LUXURY REEL", "Slow, cinematic, lets the footage breathe", "Luxury"], ["s6", "KINETIC TYPE", "Words that move with the voice", "Kinetic"], ["s17", "BRAINROT", "Stacked, fast, built for the scroll", "Brainrot"]];
 const SOCIAL_ICON = { google: "M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.4Z M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z M6.4 14a6 6 0 0 1 0-3.9V7.5H3.1a10 10 0 0 0 0 9L6.4 14Z M12 5.9c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 0 0 3.1 7.5L6.4 10c.8-2.3 3-4.1 5.6-4.1Z", apple: "M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8 2.1-1.2 2.9-2.4c.9-1.3 1.3-2.6 1.3-2.7 0 0-2.5-1-2.5-3.9ZM14 5.6c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.2-.5 2.8-1.3Z", ms: "M3 3h8.5v8.5H3z M12.5 3H21v8.5h-8.5z M3 12.5h8.5V21H3z M12.5 12.5H21V21h-8.5z" };
 function LoginPage({ onClose, after, initialMode = "login" }) {
@@ -28,6 +30,17 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
   const browserLogin = async () => { setErr(null); setBl(null); try { setBl({ link: (await api.startBrowserLogin()).link }); } catch (e) { setBl(e.code === "desktop-old" ? { old: true } : { error: e.message }); } };
   useEffect(() => { const k = (e) => e.key === "Escape" && onClose?.(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   useEffect(() => { const t = setInterval(() => setSlide((i) => (i + 1) % SHOWCASE.length), 4000); return () => clearInterval(t); }, []);
+  // The box sits in the middle of the real screen: the scrim is inside #root's 80% zoom, so it is measured from the
+  // visible viewport (the keyboard's room on a phone) into top, height and --vvh, as Modal does.
+  const scrim = useRef(null);
+  useEffect(() => {
+    const vv = window.visualViewport, el = scrim.current;
+    if (!vv || !el) return;
+    const z = parseFloat(getComputedStyle(el.parentElement || el).zoom) || 1;
+    const fit = () => { const hgt = vv.height / z; el.style.top = vv.offsetTop / z + "px"; el.style.height = hgt + "px"; el.style.bottom = "auto"; el.style.setProperty("--vvh", hgt + "px"); };
+    fit(); vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
+    return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
+  }, []);
   // Reset is two steps with Clerk: the emailed code, then the code with a new password (which also logs you in).
   const to = (m) => { setMode(m); setErr(null); setSent(false); setCode(""); };
   const run = async (fn, done) => { setBusy(true); setErr(null); try { const u = await fn(); if ((mode === "reset" || mode === "code") && !done) setSent(true); else { setUser(u); if (after) after(u); else onClose?.(); } } catch (e) { setErr(e.message); } finally { setBusy(false); } };
@@ -37,13 +50,12 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
   const inForm = mode === "login" || mode === "signup"; // Google, the app's browser login and the password
   const social = (label, icon) => html`<${Btn} kind="secondary" type="button" id=${icon === "google" ? "google" : undefined} disabled=${busy} onClick=${() => run(() => api.loginWithGoogle())}><svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d=${SOCIAL_ICON[icon]} /></svg>${label}<//>`;
   const sc = SHOWCASE[slide]; const st = sq.data?.find((x) => x.id === sc[0]);
-  return html`<div class="scrim login-scrim" onMouseDown=${(e) => e.target === e.currentTarget && onClose?.()}>
+  return html`<div class="scrim login-scrim" ref=${scrim} onMouseDown=${(e) => e.target === e.currentTarget && onClose?.()}>
     <div class="hmodal login" role="dialog" aria-modal="true" aria-label=${title}>
       <div class="hshow" aria-hidden="true">
         ${st && html`<${StyleVideo} key=${st.id} s=${st} ori="9:16" className="fill" />`}
         <div class="hshade" />
-        <div class="htext"><span class="tag accent"><${Icon} name="film" size="12" /> 1080p export</span><h2>${sc[1]}</h2><p>${sc[2]}</p>
-          <div class="hdots">${SHOWCASE.map((x, i) => html`<button key=${x[0]} type="button" class=${i === slide ? "on" : ""} aria-label=${x[1]} onClick=${() => setSlide(i)}><i /><span>${x[3]}</span></button>`)}</div></div>
+        <div class="htext" key=${sc[0]}><h2>${sc[1]}</h2><p>${sc[2]}</p></div>
       </div>
       <form class="hform" onSubmit=${submit} novalidate>
         <${Btn} kind="quiet" icon="x" id="login-close" aria-label="Close" type="button" onClick=${onClose} style="position:absolute;top:14px;right:14px;width:36px" />
@@ -1128,6 +1140,10 @@ function ClientReviewPage({ token }) {
   // Who is commenting: one link can go to several people, so each one types their full name once, before their first
   // comment; it is kept on this device for this link (and offered on their next link). A signed-in user is not asked.
   const nameKey = "rendrr:review-name:" + token;
+  // Layout (Frame.io style): the panel's tab and filter, the comment picked from the seek bar, sound and full screen.
+  const [tab, setTab] = useState("c"); const [filter, setFilter] = useState("all"); const [hl, setHl] = useState(null);
+  const [vol, setVol] = useState(1); const [mute, setMute] = useState(false); const [full, setFull] = useState(false);
+  const stageRef = useRef(null); const listRef = useRef(null);
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ""; localStorage.setItem(k, v); } catch { /* private mode */ } return ""; };
   const [who, setWho] = useState(() => store(nameKey) || (user?.name || "").trim());
   const [nameEdit, setNameEdit] = useState(false); const [nameDraft, setNameDraft] = useState(() => store(nameKey) || store("rendrr:reviewer-name"));
@@ -1156,48 +1172,132 @@ function ClientReviewPage({ token }) {
     const t = setInterval(() => { if (++n > 60) clearInterval(t); else tick(); }, 5000);
     return () => { on = false; clearInterval(t); };
   }, [r?.token, r?.locked, itemId, version, !!clip]);
+  // Sound: the review's <video> (inside the Player) takes the volume; muted goes through the Player too.
+  useEffect(() => { const el = stageRef.current?.querySelector("video"); if (el) { el.volume = vol; el.muted = mute || vol === 0; } }, [vol, mute, clip?.url, itemId, version]);
+  useEffect(() => { const on = () => setFull(!!(document.fullscreenElement || document.webkitFullscreenElement)); document.addEventListener("fullscreenchange", on); document.addEventListener("webkitfullscreenchange", on); return () => { document.removeEventListener("fullscreenchange", on); document.removeEventListener("webkitfullscreenchange", on); }; }, []);
+  const toggleFull = () => {
+    const el = stageRef.current; if (!el) return;
+    if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); return; }
+    const go = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (go) { Promise.resolve(go.call(el)).catch(() => {}); return; }
+    el.querySelector("video")?.webkitEnterFullscreen?.(); // iPhone: only the video itself goes full screen
+  };
+  // A comment from the list or the seek bar: go to its moment, show it in the list, open its pin on the picture.
+  const showComment = (c, fromBar) => {
+    pb.setPlaying(false); pb.seek(c.time); setHl(c.id);
+    if (isPinned(c)) openPin(c);
+    if (fromBar) {
+      setTab("c"); if (filter !== "all" && (filter === "done") !== !!c.resolved) setFilter("all");
+      setTimeout(() => listRef.current?.querySelector(`[data-c="${c.id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 0);
+    }
+  };
   const unlock = async (e) => { e.preventDefault(); setPwBusy(true); setPwErr(null); try { await api.checkReviewPassword(token, pw); setUnlocked(true); q.reload(); } catch (er) { setPwErr(er.message); } finally { setPwBusy(false); } };
   // The comment box is always there under the comments (as Frame.io's): it takes the moment the video is paused at.
-  // Clicking the video pauses it there and puts the cursor in the box (on a phone, scrolls to it).
+  // Clicking the video drops a pin on that spot instead (pins.js), with its own box over the picture.
   const boxRef = useRef(null);
-  const openCompose = () => { pb.setPlaying(false); setCompose(pb.time); setTimeout(() => { const el = boxRef.current; if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }, 0); };
   const at = compose ?? pb.time;
-  const send = async () => { if (!text.trim() || needName()) return; const t = at, name = nameNow(); setBusy("comment"); try { const c = await api.addReviewComment(token, { time: t, text, name, projectId: r?.folder ? itemId : undefined }); keepName(name); q.setData((d) => ({ ...d, comments: [...d.comments, c] })); setCompose(null); setText(""); toast("Comment added at " + fmtTime(t), { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } finally { setBusy(""); } };
+  const send = async () => { if (!text.trim() || needName()) return; setTab("c"); const t = at, name = nameNow(); setBusy("comment"); try { const c = await api.addReviewComment(token, { time: t, text, name, projectId: r?.folder ? itemId : undefined }); keepName(name); q.setData((d) => ({ ...d, comments: [...d.comments, c] })); setCompose(null); setText(""); toast("Comment added at " + fmtTime(t), { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } finally { setBusy(""); } };
+  // Pins (pins.js): a click on the picture opens a box at that spot; the comment keeps the moment and the spot.
+  const addPin = async ({ time, x, y, text: words }) => {
+    const name = nameNow();
+    if (name.length < 2) { setTimeout(() => nameRef.current?.focus(), 0); throw new Error("Add your full name first, so the editor knows who wrote it."); }
+    const c = await api.addReviewComment(token, { time, x, y, text: words, name, projectId: r?.folder ? itemId : undefined });
+    keepName(name); q.setData((d) => ({ ...d, comments: [...d.comments, c] }));
+  };
   const approve = async () => { setBusy("approve"); try { const d = await api.approveReview(token); q.setData(d); toast("Approved. Nice work.", { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } finally { setBusy(""); } };
   const request = async () => { if (needName()) return; const name = nameNow(); setBusy("changes"); try { const d = await api.requestChanges(token, note, name); keepName(name); q.setData(d); setChanges(false); setNote(""); toast("Sent. The editor will see your note.", { icon: "check" }); } catch (e) { toast(e.message); } finally { setBusy(""); } };
-  return html`<div class="rv">
-    <${Async} q=${q} errorBack=${user ? { label: "Back to app", onClick: () => go("/projects") } : null} skeleton=${html`<div class="rv-top"><div class="skeleton sk-pill" style="width:200px;height:32px" /></div><div class="rv-body"><div class="skeleton" style="height:68vh;border-radius:20px" /><div class="skeleton" style="height:68vh;border-radius:20px" /></div>`}>${(r) => r.locked && !unlocked ? html`<div class="rv-pw" style="position:relative">${backBtn && html`<div class="rv-pw-back">${backBtn}</div>`}<form class="card lg col" style="width:100%;max-width:420px;gap:16px" onSubmit=${unlock}>
+  const aspectOf = (r) => (r.folder ? (r.items.find((it) => it.id === pick) || r.items[0])?.aspect : r.project.aspect) || "16:9";
+  const ratio = (a) => { const [w, h] = String(a).split(":").map(Number); return w > 0 && h > 0 ? w / h : 16 / 9; };
+  const here = (r) => r.comments.filter((c) => !r.folder || !c.projectId || c.projectId === itemId); // this video's comments
+  return html`<div class="rv rv2">
+    <${Async} q=${q} errorBack=${user ? { label: "Back to app", onClick: () => go("/projects") } : null} skeleton=${html`<div class="rv2-skel"><div class="rv-top rv2-top"><div class="skeleton sk-pill" style="width:220px;height:32px" /></div><div class="rv2-body"><div class="rv2-stage"><div class="skeleton" style="flex:1;border-radius:14px" /></div><div class="rv2-side"><div class="skeleton" style="flex:1;margin:16px;border-radius:14px" /></div></div></div>`}>${(r) => r.locked && !unlocked ? html`<div class="rv-pw" style="position:relative">${backBtn && html`<div class="rv-pw-back">${backBtn}</div>`}<form class="card lg col" style="width:100%;max-width:420px;gap:16px" onSubmit=${unlock}>
         <div class="state" style="padding:0;box-shadow:none;background:none"><div class="ico"><${Icon} name="lock" /></div><h2 class="t-title">This review is locked</h2><p>Enter the password ${r.brand} sent you.</p></div>
         <input id="rv-pw" class="input" type="password" placeholder="Password" value=${pw} onInput=${(e) => setPw(e.target.value)} aria-label="Password" />
         ${pwErr && html`<p role="alert" class="t-small" style="padding-left:16px">${pwErr}</p>`}
         <${Btn} type="submit" disabled=${pwBusy}>${pwBusy ? "Checking…" : "Watch the video"}<//>
-      </form></div>` : html`
-      <div class="rv-top"><div class="row" style="gap:16px">${r.showLogo && r.logo ? html`<img src=${r.logo} alt="Logo" style="height:36px;max-width:140px;object-fit:contain" />` : html`<div class="logo" style="padding:0;margin:0"><${AppIcon} size=${34} />${r.showLogo ? r.brand : "Review"}</div>`}<span class="muted">${r.folder ? r.folder.name + " · " + r.items.length + (r.items.length === 1 ? " video" : " videos") : r.project.name}</span></div>
-        <div class="row">${r.folder || r.version < 2 ? null : r.version > 5
-          ? html`<select id="rv-version" class="input sm" aria-label="Version" value=${version} onChange=${(e) => setVer(Number(e.target.value))}>${Array.from({ length: r.version }, (_, i) => r.version - i).map((v) => html`<option key=${v} value=${v}>${"Version " + v + (v === r.version ? " (latest)" : "")}</option>`)}</select>`
-          : html`<${Seg} size="sm" value=${version} options=${Array.from({ length: r.version }).map((_, i) => ({ value: i + 1, label: "v" + (i + 1) }))} onChange=${setVer} />`}${r.allowDownload && html`<${Btn} kind="secondary" size="sm" icon="download" onClick=${() => (clip?.download ? window.open(clip.download, "_blank", "noopener") : toast("This version is still rendering. Try again in a minute."))}>Download<//>`}${backBtn}</div></div>
-      ${r.folder && html`<div class="rv-items" id="rv-items">${r.items.length ? r.items.map((it) => { const m = r.media?.[it.id]; const lt = m?.latest; const on = (pick || r.items[0].id) === it.id; const [aw, ah] = String(it.aspect || "16:9").split(":"); return html`<button key=${it.id} class=${"rv-item" + (on ? " on" : "")} data-item=${it.id} aria-pressed=${on} aria-label=${"Watch " + it.name} onClick=${() => { setPick(it.id); pb.seek(0); }}><span class="rv-thumb" style=${{ aspectRatio: aw + " / " + ah }}>${lt?.poster ? html`<img src=${lt.poster} alt="" loading="lazy" decoding="async" onError=${(e) => e.target.remove()} />` : html`<span class="rv-wait">${m?.rendering || !lt ? "Rendering…" : ""}</span>`}${lt?.seconds ? html`<span class="rv-dur mono">${fmtTime(lt.seconds)}</span>` : null}</span><span class="rv-name">${it.name}</span></button>`; }) : html`<p class="muted">No videos in this project yet.</p>`}</div>`}
-      <div class="rv-body">
-        <div class="col" style="gap:16px">
-          <div class="rv-stage" style="height:68vh;display:flex;justify-content:center">${!clip ? html`<div class="state" style="width:100%"><div class="ico"><${Icon} name="clock" /></div><h3 class="t-heading">Rendering the preview…</h3><p>It plays here as soon as it is ready.</p></div>` : html`<${Player} key=${itemId + ":" + version} style=${{ height: "100%", maxWidth: "100%" }} pb=${pb} duration=${dur} src=${clip.url} onVideoError=${refreshMedia} aspect=${(r.folder ? (r.items.find((it) => it.id === pick) || r.items[0]).aspect : r.project.aspect)} marks=${r.comments.filter((c) => c.time > 0 && !c.resolved && (!r.folder || !c.projectId || c.projectId === itemId))} onMark=${(c) => pb.seek(c.time)} onClickVideo=${openCompose} />`}</div>
-          <div class="card lg rv-decide">
-            <div><h2 class="t-title">${r.approved ? "You approved this edit" : "Happy with this version?"}</h2>${r.approved ? html`<p class="muted">The editor will send the final file.</p>` : null}</div>
-            ${r.approved ? html`<${Chip}><${Icon} name="check" />Approved v${r.version}<//>` : html`<div class="row rv-acts"><${Btn} kind="secondary" id="rv-changes" onClick=${() => setChanges(true)}>Request changes<//><${Btn} id="rv-approve" icon="check" disabled=${busy === "approve"} onClick=${approve}>${busy === "approve" ? "Saving…" : "Approve"}<//></div>`}
-          </div>
-          ${changes && html`<div class="card col" style="gap:12px"><b class="t-heading">What should change?</b>${askName && nameField("rv-note-name")}<textarea id="rv-note" class="input" placeholder="Tell the editor in a few lines" value=${note} onInput=${(e) => setNote(e.target.value)} /><div class="row" style="justify-content:flex-end"><${Btn} kind="ghost" onClick=${() => setChanges(false)}>Cancel<//><${Btn} id="rv-send-changes" disabled=${busy === "changes" || !note.trim()} onClick=${request}>Send<//></div></div>`}
+      </form></div>` : (() => {
+        const cur = r.folder ? r.items.find((it) => it.id === (pick || r.items[0]?.id)) : null;
+        const title = r.folder ? cur?.name || r.folder.name : r.project.name;
+        const marks = here(r).filter((c) => c.time > 0 && !c.resolved);
+        const counts = { all: r.comments.length, open: r.comments.filter((c) => !c.resolved).length, done: r.comments.filter((c) => c.resolved).length };
+        const shown = r.comments.filter((c) => filter === "all" || (filter === "done" ? c.resolved : !c.resolved));
+        const versionPicker = r.folder || r.version < 2 ? null : html`<label class="rv2-ver" title="Version"><select id="rv-version" aria-label="Version" value=${version} onChange=${(e) => { setVer(Number(e.target.value)); pb.seek(0); }}>${Array.from({ length: r.version }, (_, i) => r.version - i).map((v) => html`<option key=${v} value=${v}>${"V" + v + (v === r.version ? " (latest)" : "")}</option>`)}</select><${Icon} name="down" size="12" /></label>`;
+        const download = () => (clip?.download ? window.open(clip.download, "_blank", "noopener") : toast("This version is still rendering. Try again in a minute."));
+        return html`
+      <div class="rv-top rv2-top">
+        <div class="rv2-brand">${r.showLogo && r.logo ? html`<img src=${r.logo} alt="Logo" class="rv2-logo" />` : html`<div class="logo" style="padding:0;margin:0"><${AppIcon} size=${30} /><span class="rv2-bn">${r.showLogo ? r.brand : "Review"}</span></div>`}</div>
+        <div class="rv2-crumb">${r.showLogo && r.logo && r.brand ? html`<span class="hs">${r.brand}</span><${Icon} name="chev" size="12" />` : null}<span class="muted">${r.folder ? r.folder.name + " · " + r.items.length + (r.items.length === 1 ? " video" : " videos") : r.project.name}</span>${r.folder && cur ? html`<${Icon} name="chev" size="12" /><b>${cur.name}</b>` : null}</div>
+        ${versionPicker}
+        <span class="rv2-sp" />
+        ${r.allowDownload && html`<${Btn} kind="secondary" size="sm" icon="download" id="rv-download" onClick=${download}>Download<//>`}
+        ${backBtn}
+        <div class="rv-decide rv-acts rv2-acts">${r.approved ? html`<span class="rv2-appr done" id="rv-approved"><${Icon} name="check" size="14" />Approved v${r.version}</span>` : html`<${Btn} kind="secondary" size="sm" id="rv-changes" onClick=${() => setChanges(true)}>Request changes<//><${Btn} size="sm" id="rv-approve" icon="check" disabled=${busy === "approve"} onClick=${approve}>${busy === "approve" ? "Saving…" : "Approve"}<//>`}</div>
+      </div>
+      <div class="rv-body rv2-body">
+        <div class="rv-stage rv2-stage" ref=${stageRef}>
+          ${r.folder && html`<div class="rv-items" id="rv-items">${r.items.length ? r.items.map((it) => { const m = r.media?.[it.id]; const lt = m?.latest; const on = (pick || r.items[0].id) === it.id; const [aw, ah] = String(it.aspect || "16:9").split(":"); return html`<button key=${it.id} class=${"rv-item" + (on ? " on" : "")} data-item=${it.id} aria-pressed=${on} aria-label=${"Watch " + it.name} onClick=${() => { setPick(it.id); pb.seek(0); }}><span class="rv-thumb" style=${{ aspectRatio: aw + " / " + ah }}>${lt?.poster ? html`<img src=${lt.poster} alt="" loading="lazy" decoding="async" onError=${(e) => e.target.remove()} />` : html`<span class="rv-wait">${m?.rendering || !lt ? "Rendering…" : ""}</span>`}${lt?.seconds ? html`<span class="rv-dur mono">${fmtTime(lt.seconds)}</span>` : null}</span><span class="rv-name">${it.name}</span></button>`; }) : html`<p class="muted">No videos in this project yet.</p>`}</div>`}
+          <div class="rv2-vid" style=${{ "--rv-ar": ratio(aspectOf(r)) }}>${!clip ? html`<div class="state rv2-wait"><div class="ico"><${Icon} name="clock" /></div><h3 class="t-heading">Rendering the preview…</h3><p>It plays here as soon as it is ready.</p></div>` : html`<${Player} key=${itemId + ":" + version} pb=${pb} duration=${dur} src=${clip.url} onVideoError=${refreshMedia} aspect=${aspectOf(r)} showControls=${false} muted=${mute || vol === 0}>
+            <${PinLayer} comments=${here(r)} pb=${pb} me=${nameNow() || "You"} onAdd=${addPin} label="Comment on this spot" placeholder="Comment on this spot…" />
+          <//>`}</div>
+          <${Live} pb=${pb}>${(t) => { const pct = dur ? Math.min(100, Math.max(0, (t / dur) * 100)) : 0; return html`<div class="rv2-ctrl" id="rv-ctrl">
+            <button type="button" class="rv2-ppb" id="rv-play" aria-label=${pb.playing ? "Pause" : "Play"} disabled=${!clip} onClick=${pb.toggle}><${Icon} name=${pb.playing ? "pause" : "play"} size="15" /></button>
+            <span class="mono rv2-t">${fmtTime(t)}</span>
+            <div class="rv2-scr" role="slider" aria-label="Seek" aria-valuenow=${Math.round(t)} aria-valuemin="0" aria-valuemax=${Math.round(dur)} tabindex="0"
+              onKeyDown=${(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); pb.seek(t + (e.key === "ArrowRight" ? 5 : -5)); } }}
+              onPointerDown=${(e) => { if (e.target.closest(".rv2-mk")) return; const bar = e.currentTarget; const at = (ev) => { const b = bar.getBoundingClientRect(); pb.seek(((ev.clientX - b.left) / b.width) * dur); }; at(e); const up = () => { window.removeEventListener("pointermove", at); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); }; window.addEventListener("pointermove", at); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up); }}>
+              <i class="rv2-fill" style=${{ width: pct + "%" }} /><span class="rv2-knob" style=${{ left: pct + "%" }} />
+              ${marks.map((c) => html`<button key=${c.id} type="button" class=${"rv2-mk" + (hl === c.id ? " on" : "")} data-mark=${c.id} style=${{ left: Math.min(100, (c.time / dur) * 100) + "%", "--av": avColor(c.author) }} title=${(c.author ? c.author + ": " : "") + c.text} aria-label=${"Comment by " + (c.author || "someone") + " at " + fmtTime(c.time)} onClick=${(e) => { e.stopPropagation(); showComment(c, true); }} />`)}
+            </div>
+            <span class="mono rv2-t muted">${fmtTime(dur)}</span>
+            <span class="rv2-vol"><button type="button" class="rv2-ib" id="rv-mute" aria-label=${mute || vol === 0 ? "Sound on" : "Mute"} onClick=${() => { if (vol === 0) { setVol(1); setMute(false); } else setMute((m) => !m); }}>${RvIcon(mute || vol === 0 ? "mute" : "vol")}</button><input type="range" class="rv2-volr" min="0" max="1" step="0.05" aria-label="Volume" value=${mute ? 0 : vol} onInput=${(e) => { const v = Number(e.target.value); setVol(v); setMute(v === 0); }} /></span>
+            <button type="button" class="rv2-ib" id="rv-full" aria-label=${full ? "Exit full screen" : "Full screen"} onClick=${toggleFull}>${RvIcon(full ? "fullExit" : "full")}</button>
+          </div>`; }}<//>
         </div>
-        <div class="panel" style="max-height:calc(100vh - 140px)"><div class="ph"><b class="t-heading">Comments</b><${Chip} tone="neutral" size="sm">${r.comments.length}<//></div>
-          <div class="pb list">${r.comments.length === 0 ? html`<div class="state" style="padding:40px 16px;box-shadow:none;background:var(--raised)"><div class="ico"><${Icon} name="comment" /></div><b class="t-label">No comments yet</b><p class="t-small">Write the first one below.</p></div>` : r.comments.map((c) => html`<div key=${c.id} class=${"li click" + (c.resolved ? " done" : "")} onClick=${() => pb.seek(c.time)}>${c.time > 0 && html`<${Chip} tone="brand" size="sm" class="mono">${fmtTime(c.time)}<//>`}<div class="grow"><div class="t">${c.text}</div><div class="sub">${c.author} · ${fmtAgo(c.at)}${c.resolved ? " · Resolved" : ""}</div></div></div>`)}</div>
-          <div class="rv-compose" id="rv-compose">
+        <aside class="panel rv2-side" aria-label="Comments">
+          <div class="rv2-tabs" role="tablist"><button type="button" role="tab" id="rv-tab-c" aria-selected=${tab === "c"} class=${tab === "c" ? "on" : ""} onClick=${() => setTab("c")}>Comments <span class="rv2-n">${r.comments.length}</span></button><button type="button" role="tab" id="rv-tab-d" aria-selected=${tab === "d"} class=${tab === "d" ? "on" : ""} onClick=${() => setTab("d")}>Details</button></div>
+          ${tab === "d" ? html`<div class="rv2-det" id="rv-details">
+            <div class="rv2-kv"><span>${r.folder ? "Video" : "Edit"}</span><b>${title}</b></div>
+            ${r.folder && html`<div class="rv2-kv"><span>Project</span><b>${r.folder.name}</b></div>`}
+            <div class="rv2-kv"><span>Length</span><b class="mono">${clip?.seconds ? fmtTime(clip.seconds) : "Rendering…"}</b></div>
+            <div class="rv2-kv"><span>Format</span><b>${aspectOf(r)}</b></div>
+            ${!r.folder && html`<div class="rv2-kv"><span>Version</span><b>V${version}${version === r.version ? " (latest)" : ""}</b></div>`}
+            ${r.brand && html`<div class="rv2-kv"><span>Shared by</span><b>${r.brand}</b></div>`}
+            <div class="rv2-kv"><span>Status</span><b>${r.approved ? "Approved. The editor will send the final file." : "Waiting for your review"}</b></div>
+            ${r.allowDownload && html`<${Btn} kind="secondary" size="sm" icon="download" onClick=${download}>Download<//>`}
+          </div>` : html`
+          <div class="rv2-fh" role="group" aria-label="Show">${[["all", "All"], ["open", "Open"], ["done", "Resolved"]].map(([k, l]) => html`<button key=${k} type="button" data-filter=${k} class=${filter === k ? "on" : ""} aria-pressed=${filter === k} onClick=${() => setFilter(k)}>${l}<span>${counts[k]}</span></button>`)}</div>
+          <div class="pb list rv2-list" ref=${listRef}>${shown.length === 0 ? html`<div class="rv2-empty"><span class="ico"><${Icon} name="bubble" size="20" /></span><b>${r.comments.length ? "Nothing here" : "No comments yet"}</b><p class="t-small muted">${r.comments.length ? "Try another filter." : "Click the video to pin one on the picture, or write below."}</p></div>` : shown.map((c) => html`<div key=${c.id} data-c=${c.id} class=${"li click rv2-c" + (c.resolved ? " done" : "") + (hl === c.id ? " hl" : "")} role="button" tabindex="0" onClick=${() => showComment(c)} onKeyDown=${(e) => { if (e.key === "Enter") showComment(c); }}>
+            <div class="rv2-ch"><span class="rv2-av" style=${{ "--av": avColor(c.author) }}>${initials(nameLetters(c.author))}</span><b>${c.author || "Someone"}</b><small>${fmtAgo(c.at)}</small>${c.resolved ? html`<span class="rv2-rs"><${Icon} name="check" size="12" />Resolved</span>` : null}</div>
+            <p class="t">${c.time > 0 ? html`<span class="rv2-tc mono">${isPinned(c) ? html`<${Icon} name="flag" size="11" />` : html`<${Icon} name="clock" size="11" />`}${fmtTime(c.time)}</span>` : null}${c.text}</p>
+          </div>`)}</div>
+          <div class="rv-compose rv2-in" id="rv-compose">
             ${askName ? html`<div class="col" style="gap:4px" id="rv-name-ask">${!changes && nameField("rv-name")}<span class="t-small muted">${changes ? "Add your full name in the Request changes box" : "Your full name, so the editor knows who wrote each comment"}${who && nameEdit ? html` · <button class="dlink t-small" onClick=${() => { setNameDraft(who); setNameEdit(false); }}>Cancel</button>` : null}</span></div>`
               : html`<div class="t-small muted" id="rv-as">Commenting as <b style="color:var(--ink)">${who}</b> · <button class="dlink t-small" id="rv-name-change" onClick=${() => { setNameDraft(who); setNameEdit(true); setTimeout(() => nameRef.current?.focus(), 0); }}>Change</button></div>`}
-            <div class="row" style="gap:8px"><${Chip} tone="neutral" size="sm" class="mono" id="rv-at"><${Icon} name="clock" size="12" />${fmtTime(at)}<//><span class="grow" />${compose !== null && html`<button class="dlink t-small" title="Use where the video is now" onClick=${() => setCompose(null)}>Now</button>`}</div>
-            <textarea id="rv-comment" ref=${boxRef} class="input" rows="2" placeholder="What should change here?" value=${text} onFocus=${() => { if (compose === null) { pb.setPlaying(false); setCompose(pb.time); } }} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label="Your comment" />
-            <div class="row" style="justify-content:flex-end"><${Btn} size="sm" id="rv-send" icon="send" disabled=${busy === "comment" || !text.trim()} onClick=${send}>${busy === "comment" ? "Adding…" : "Add comment"}<//></div>
-          </div></div>
-      </div>`}<//>
+            <div class="rv2-box">
+              <textarea id="rv-comment" ref=${boxRef} rows="2" placeholder="Leave your comment…" value=${text} onFocus=${() => { if (compose === null) { pb.setPlaying(false); setCompose(pb.time); } }} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label="Your comment" />
+              <div class="rv2-row"><span class="rv2-tc mono" id="rv-at"><${Icon} name="clock" size="11" />${fmtTime(at)}</span>${compose !== null && html`<button class="dlink t-small" title="Use where the video is now" onClick=${() => setCompose(null)}>Now</button>`}<span class="rv2-hint t-small muted">Click the video to pin a spot</span><button type="button" class="rv2-snd" id="rv-send" aria-label=${busy === "comment" ? "Adding…" : "Add comment"} title="Add comment (Enter)" disabled=${busy === "comment" || !text.trim()} onClick=${send}><${Icon} name="send" size="15" /></button></div>
+            </div>
+          </div>`}
+        </aside>
+      </div>
+      ${changes && html`<${Modal} title="What should change?" sub="Tell the editor in a few lines. They see it with your comments." onClose=${() => setChanges(false)} footer=${html`<${Btn} kind="ghost" onClick=${() => setChanges(false)}>Cancel<//><${Btn} id="rv-send-changes" disabled=${busy === "changes" || !note.trim()} onClick=${request}>${busy === "changes" ? "Sending…" : "Send"}<//>`}>
+        <div class="col" style="gap:12px">${askName && nameField("rv-note-name")}<textarea id="rv-note" class="input" rows="4" placeholder="Tell the editor in a few lines" value=${note} onInput=${(e) => setNote(e.target.value)} /></div>
+      <//>`}`; })()}<//>
   </div>`;
 }
+
+// Review page: a colour per person for their avatar and their seek bar marker (never the like pink).
+const AV_COLORS = ["var(--purple)", "var(--blue)", "var(--teal)", "var(--accent)"];
+const nameLetters = (n) => String(n || "").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim() || "?"; // "Maya (client)": MC
+const avColor = (n) => { let h = 0; for (const ch of String(n || "?")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
+// The player's sound and full screen icons (Phosphor Bold), kept here so the shared icon file is not regenerated.
+const RV_ICONS = {
+  vol: "M157.27,21.22a12,12,0,0,0-12.64,1.31L75.88,76H32A20,20,0,0,0,12,96v64a20,20,0,0,0,20,20H75.88l68.75,53.47A12,12,0,0,0,164,224V32A12,12,0,0,0,157.27,21.22ZM36,100H68v56H36Zm104,99.46L92,162.13V93.87l48-37.33ZM212,128a44,44,0,0,1-11,29.11,12,12,0,1,1-18-15.88,20,20,0,0,0,0-26.43,12,12,0,0,1,18-15.86A43.94,43.94,0,0,1,212,128Zm40,0a83.87,83.87,0,0,1-21.39,56,12,12,0,0,1-17.89-16,60,60,0,0,0,0-80,12,12,0,1,1,17.88-16A83.87,83.87,0,0,1,252,128Z",
+  mute: "M56.88,31.93A12,12,0,1,0,39.12,48.07L64.51,76H32A20,20,0,0,0,12,96v64a20,20,0,0,0,20,20H75.88l68.75,53.47A12,12,0,0,0,164,224V185.44l35.12,38.63a12,12,0,0,0,17.76-16.14ZM36,100H68v56H36Zm104,99.46L92,162.13V106.24L140,159Zm-31-134a12,12,0,0,1,2.11-16.84l33.51-26.07A12,12,0,0,1,164,32V94.94a12,12,0,0,1-24,0V56.54l-14.15,11A12,12,0,0,1,109,65.44Zm74,49.35a12,12,0,0,1,18-15.85,44,44,0,0,1,5.55,50.21,12,12,0,0,1-21-11.55A19.67,19.67,0,0,0,188,128,20,20,0,0,0,183,114.79ZM252,128a84.18,84.18,0,0,1-19.11,53.35,12,12,0,1,1-18.53-15.25A60,60,0,0,0,212.73,88a12,12,0,1,1,17.88-16A83.87,83.87,0,0,1,252,128Z",
+  full: "M220,48V88a12,12,0,0,1-24,0V60H168a12,12,0,0,1,0-24h40A12,12,0,0,1,220,48ZM88,196H60V168a12,12,0,0,0-24,0v40a12,12,0,0,0,12,12H88a12,12,0,0,0,0-24Zm120-40a12,12,0,0,0-12,12v28H168a12,12,0,0,0,0,24h40a12,12,0,0,0,12-12V168A12,12,0,0,0,208,156ZM88,36H48A12,12,0,0,0,36,48V88a12,12,0,0,0,24,0V60H88a12,12,0,0,0,0-24Z",
+  fullExit: "M148,96V48a12,12,0,0,1,24,0V84h36a12,12,0,0,1,0,24H160A12,12,0,0,1,148,96ZM96,148H48a12,12,0,0,0,0,24H84v36a12,12,0,0,0,24,0V160A12,12,0,0,0,96,148Zm112,0H160a12,12,0,0,0-12,12v48a12,12,0,0,0,24,0V172h36a12,12,0,0,0,0-24ZM96,36A12,12,0,0,0,84,48V84H48a12,12,0,0,0,0,24H96a12,12,0,0,0,12-12V48A12,12,0,0,0,96,36Z",
+};
+const RvIcon = (n) => html`<svg viewBox="0 0 256 256" width="17" height="17" aria-hidden="true" fill="currentColor"><path d=${RV_ICONS[n]} /></svg>`;
 
 /* ---------- /connect ---------- */
 // The AI apps that edit through Rendrr's connector, each with its real logo. Gemini cannot add a custom connector yet.

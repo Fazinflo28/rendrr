@@ -77,6 +77,7 @@ function demoBreakdown(v) {
     sheets: b.frames.sheets.map((s) => ({ ...s, url: sheetImage(s.times, shotOf) })), text: breakdownAsText(b) };
 }
 const getReview = api.getReview;
+const addReviewComment0 = api.addReviewComment;
 const renderFinal0 = api.renderFinal;
 const hasLocalFile0 = api.hasLocalFile;
 const uploadOriginal0 = api.uploadOriginalForExport;
@@ -249,6 +250,8 @@ Object.assign(api, {
     return { ...r, media: Object.fromEntries(ids.filter(Boolean).map((id) => [id, { latest: clip, versions }])) };
   },
   getReviewMedia: async (t) => (await api.getReview(t)).media,
+  // The design's fake backend keeps only the time and words; the real one also keeps the client's name and a pin's spot.
+  addReviewComment: async (t, b) => ({ ...(await addReviewComment0(t, b)), ...(b.name ? { author: b.name } : {}), ...(b.x != null && b.y != null ? { x: b.x, y: b.y } : {}) }),
   watchProject: () => () => {},
   getLogins: async () => ({ logins: [{ id: "demo", email: "you@example.com", main: true }], current: "demo" }),
   deleteStyle: async () => ({ ok: true }),
