@@ -1,4 +1,4 @@
-// Supabase Auth (replacing Clerk): checks a Supabase access token (the web app's session, the AI connector's OAuth
+// Supabase Auth (the only login; it replaced Clerk): checks a Supabase access token (the web app's session, the AI connector's OAuth
 // token) and looks users up with the project's secret key. A Supabase login is stored as "sb:<user id>" where Clerk
 // logins were stored (User.clerkId, UserLogin.clerkId), so both kinds of login open the same Rendrr account.
 import { createClient, type SupabaseClient, type User as SupabaseUser } from "@supabase/supabase-js";
@@ -13,8 +13,8 @@ export const supabaseUserId = (loginId: string) => loginId.slice(SB_PREFIX.lengt
 
 /** Supabase Auth is set up on this server (its URL is known). */
 export const supabaseConfigured = () => !!env().SUPABASE_URL;
-/** Supabase is the login the web app and the AI connector use (Clerk otherwise). */
-export const supabaseIsLogin = () => supabaseConfigured() && (env().AUTH_PROVIDER || "").toLowerCase() === "supabase";
+/** Supabase is the login the web app and the AI connector use (the only one, once it is set up). */
+export const supabaseIsLogin = () => supabaseConfigured();
 /** The project's address alone: anything pasted after it (".../rest/v1/", a trailing slash) is dropped. */
 export const supabaseOrigin = (raw: string) => { const t = (raw || "").trim(); if (!t) return ""; try { return new URL(t).origin; } catch { return t.replace(/\/+$/, ""); } };
 const base = () => supabaseOrigin(env().SUPABASE_URL || "");

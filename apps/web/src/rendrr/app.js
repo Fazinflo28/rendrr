@@ -56,7 +56,7 @@ const ROUTES = [
   [/^\/billing$/, () => html`<${UsageBillingPage} key="billing" initialTab="billing" />`],
   [/^\/admin$/, () => html`<${AdminPage} />`],
   [/^\/settings$/, () => html`<${SettingsPage} />`],
-  [/^\/sso-callback$/, () => null, { bare: true }], // Clerk finishes Google sign-in here (src/app/sso-callback)
+  [/^\/sso-callback$/, () => null, { bare: true }], // Clerk's old Google return address: sends you to /login (src/app/sso-callback)
   [/^\/drive-done$/, () => html`<${DriveDone} />`, { bare: true }],
   [/^\/desktop-login$/, () => html`<${DesktopLogin} />`, { bare: true }],
   // Supabase Auth: Google (and confirm-email links) come back here; the reset link; the AI connector's consent.
@@ -241,7 +241,7 @@ function App() {
   const go = useCallback((path, force) => { if (path !== window.location.pathname) router.push(path); if (force) setNonce((n) => n + 1); document.querySelector(".main")?.scrollTo?.(0, 0); }, [router]);
   const refreshUsage = useCallback(() => api.getUsage().then(setUsage).catch(() => {}), []);
   useEffect(() => { if (user) refreshUsage(); }, [user]);
-  // Signed in with Clerk already (or just back from Google)? Load the profile instead of showing /login.
+  // Signed in already (or just back from Google)? Load the profile instead of showing /login.
   useEffect(() => {
     if (user) { setAuth("in"); return; }
     let on = true;

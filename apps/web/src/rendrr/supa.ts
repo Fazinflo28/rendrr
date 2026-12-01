@@ -1,4 +1,4 @@
-// Supabase Auth in the browser (replacing Clerk once NEXT_PUBLIC_AUTH_PROVIDER=supabase): email and password, Google,
+// Supabase Auth in the browser (the only login; it replaced Clerk): email and password, Google,
 // password reset, the Mac app's one-time sign-in and the AI connector's consent page. The session lives in this
 // browser (localStorage) and refreshes itself; its access token goes to the API on every request.
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -6,7 +6,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 // The project's address alone: anything pasted after it (".../rest/v1/", a trailing slash) is dropped.
 const URL_ = ((raw) => { if (!raw) return ""; try { return new URL(raw).origin; } catch { return raw.replace(/\/+$/, ""); } })((process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim());
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "";
-export const SUPABASE_AUTH = (process.env.NEXT_PUBLIC_AUTH_PROVIDER || "").toLowerCase() === "supabase" && !!URL_ && !!KEY;
+/** Supabase is set up in this build (its address and publishable key were given). */
+export const SUPABASE_AUTH = !!URL_ && !!KEY;
 
 let client: SupabaseClient | null = null;
 export function supa(): SupabaseClient {

@@ -4,8 +4,8 @@
 import { filesFromDrop, folderOfFile, localJobs } from "./local";
 import { filesToAdd } from "./localPick";
 import { notOriginalMessage, sameOriginal } from "@rendrr/shared";
-import { BASE, DEV, NETWORK_MSG, clerk, del, demo, emptyIf, enc, fail, get, patch, post, readEvents, req, setTokenSource, wait } from "./http";
-import { SUPABASE_AUTH, lastSupaToken, supa, supaMessage, supaToken } from "./supa";
+import { BASE, DEV, NETWORK_MSG, del, demo, emptyIf, enc, fail, get, patch, post, readEvents, req, setTokenSource, wait } from "./http";
+import { lastSupaToken, supa, supaMessage, supaToken } from "./supa";
 import { desktopApp, forgetVerifier, newChallenge, savedVerifier } from "./desktopLogin";
 
 const PROC_STEPS = ["Transcribing", "Finding silences", "Finding scene cuts", "Reading the frames"];
@@ -31,7 +31,6 @@ const versions: Record<string, number> = {};
  *  version since is not overwritten). */
 const stamps: Record<string, number> = {};
 const videoMeta: Record<string, any> = {};
-let resetSignIn: any = null;
 const reviewKey = (t: string) => { try { return sessionStorage.getItem("rendrr-review-" + t) || ""; } catch { return ""; } };
 const reviewHeaders = (t: string): Record<string, string> => (reviewKey(t) ? { "x-review-key": reviewKey(t) } : {});
 import { keepThumb } from "./thumbs";
@@ -39,16 +38,8 @@ import { assetFile } from "./svgPng";
 const remember = (v: any) => { if (v && v.id) videoMeta[v.id] = v; return keepThumb(v); };
 
 
-async function finishSignIn(ticket: string) {
-  const c = await clerk();
-  const si = await c.client.signIn.create({ strategy: "ticket", ticket });
-  if (si.status !== "complete" || !si.createdSessionId) throw fail("We could not finish logging you in. Try again.", "auth");
-  await c.setActive({ session: si.createdSessionId });
-  return api.getProfile();
-}
-const clerkMsg = (e: any, fallback: string) => fail(e?.errors?.[0]?.longMessage || e?.errors?.[0]?.message || e?.message || fallback);
-// Supabase Auth (NEXT_PUBLIC_AUTH_PROVIDER=supabase): the API gets the Supabase session's token instead of Clerk's.
-if (SUPABASE_AUTH) setTokenSource(supaToken);
+// Supabase Auth is the only login: the API gets the Supabase session's token.
+setTokenSource(supaToken);
 const sbFail = (e: unknown, fallback: string, code?: string) => fail(supaMessage(e, fallback), code);
 const here = () => (typeof window !== "undefined" ? window.location.origin : "");
 let resetEmail = "";
@@ -124,27 +115,19 @@ export const api: any = {
   // ---- auth ----
   login: async (email: string, password: string) => {
     if (!email) throw fail("Enter your email to continue.");
-    if (SUPABASE_AUTH) {
-      if (!password) throw fail("Enter your password.");
-      const { error } = await supa().auth.signInWithPassword({ email: email.trim(), password });
-      if (error) throw sbFail(error, "We could not log you in. Try again.", "auth");
-      return api.getProfile();
-    }
-    const { ticket } = await post("/auth/login", { email, password }, { auth: false });
-    return finishSignIn(ticket);
+    if (!password) throw fail("Enter your password.");
+    const { error } = await supa().auth.signInWithPassword({ email: email.trim(), password });
+    if (error) throw sbFail(error, "We could not log you in. Try again.", "auth");
+    return api.getProfile();
   },
   signup: async (name: string, email: string, password: string) => {
     if (!email) throw fail("Enter your email to continue.");
-    if (SUPABASE_AUTH) {
-      if (!password || password.length < 8) throw fail("Pick a password of at least 8 characters.");
-      await post("/auth/signup-check", { email: email.trim() }, { auth: false }); // invite only while the list is set
-      const { data, error } = await supa().auth.signUp({ email: email.trim(), password, options: { data: { full_name: (name || "").trim() || undefined }, emailRedirectTo: here() + "/auth/callback" } });
-      if (error) throw sbFail(error, "We could not create your account. Try again.", "signup");
-      if (!data.session) throw fail(`Almost there: open the link we sent to ${email.trim()} to confirm your email, then log in.`, "confirm-email");
-      return api.getProfile();
-    }
-    const { ticket } = await post("/auth/signup", { name, email, password }, { auth: false });
-    return finishSignIn(ticket);
+    if (!password || password.length < 8) throw fail("Pick a password of at least 8 characters.");
+    await post("/auth/signup-check", { email: email.trim() }, { auth: false }); // invite only while the list is set
+    const { data, error } = await supa().auth.signUp({ email: email.trim(), password, options: { data: { full_name: (name || "").trim() || undefined }, emailRedirectTo: here() + "/auth/callback" } });
+    if (error) throw sbFail(error, "We could not create your account. Try again.", "signup");
+    if (!data.session) throw fail(`Almost there: open the link we sent to ${email.trim()} to confirm your email, then log in.`, "confirm-email");
+    return api.getProfile();
   },
   // Inside the Mac app: null in a browser. openInBrowser is there from app 0.1.2 on.
   desktopApp,
@@ -163,47 +146,30 @@ export const api: any = {
     if (!verifier) throw fail("This login was started too long ago or in another app. Click 'Log in with your browser' again.", "desktop-login");
     const r = await post("/auth/desktop/redeem", { grant, verifier }, { auth: false });
     forgetVerifier();
-    if (r.tokenHash) {
-      // Supabase: the browser's approval became a one-time magic link token, traded here for this app's own session.
-      const { error } = await supa().auth.verifyOtp({ token_hash: r.tokenHash, type: "magiclink" });
-      if (error) throw sbFail(error, "We could not log the app in. Click 'Log in with your browser' again.", "desktop-login");
-      return api.getProfile();
-    }
-    return finishSignIn(r.ticket);
+    if (!r.tokenHash) throw fail("We could not log the app in. Click 'Log in with your browser' again.", "desktop-login");
+    // The browser's approval became a one-time magic link token, traded here for this app's own session.
+    const { error } = await supa().auth.verifyOtp({ token_hash: r.tokenHash, type: "magiclink" });
+    if (error) throw sbFail(error, "We could not log the app in. Click 'Log in with your browser' again.", "desktop-login");
+    return api.getProfile();
   },
   loginWithGoogle: async (next?: string) => {
-    if (SUPABASE_AUTH) {
-      const back = next || (window.location.pathname === "/login" ? "/explore" : window.location.pathname + window.location.search);
-      const { error } = await supa().auth.signInWithOAuth({ provider: "google", options: { redirectTo: here() + "/auth/callback?next=" + encodeURIComponent(back) } });
-      if (error) throw sbFail(error, "Google login did not start. Try again.");
-      return new Promise(() => {}); // the page is leaving for Google
-    }
-    const c = await clerk();
-    try {
-      await c.client.signIn.authenticateWithRedirect({ strategy: "oauth_google", redirectUrl: "/sso-callback", redirectUrlComplete: "/explore" });
-    } catch (e) { throw clerkMsg(e, "Google login did not start. Try again."); }
+    const back = next || (window.location.pathname === "/login" ? "/explore" : window.location.pathname + window.location.search);
+    const { error } = await supa().auth.signInWithOAuth({ provider: "google", options: { redirectTo: here() + "/auth/callback?next=" + encodeURIComponent(back) } });
+    if (error) throw sbFail(error, "Google login did not start. Try again.");
     return new Promise(() => {}); // the page is leaving for Google
   },
   sendReset: async (email: string) => {
     if (!email) throw fail("Enter your email and we will send a link.");
-    if (SUPABASE_AUTH) {
-      const { error } = await supa().auth.resetPasswordForEmail(email.trim(), { redirectTo: here() + "/reset-password" });
-      if (error) throw sbFail(error, "We could not send a reset email. Try again.");
-      resetEmail = email.trim();
-      return { sent: true, link: true };
-    }
-    const c = await clerk();
-    try {
-      resetSignIn = await c.client.signIn.create({ strategy: "reset_password_email_code", identifier: email });
-    } catch (e) { throw clerkMsg(e, "We could not send a reset code to that email."); }
-    return { sent: true };
+    const { error } = await supa().auth.resetPasswordForEmail(email.trim(), { redirectTo: here() + "/reset-password" });
+    if (error) throw sbFail(error, "We could not send a reset email. Try again.");
+    resetEmail = email.trim();
+    return { sent: true, link: true };
   },
-  // Log in with a one-time code from email, no password (Supabase login only). Only an existing account: a code never
-  // makes one. The email also has a link that logs in this browser; the code works on any device.
-  codeLogin: SUPABASE_AUTH,
+  // Log in with a one-time code from email, no password. Only an existing account: a code never makes one. The email
+  // also has a link that logs in this browser; the code works on any device.
+  codeLogin: true,
   sendLoginCode: async (email: string) => {
     if (!email?.trim()) throw fail("Enter your email and we will send a code.");
-    if (!SUPABASE_AUTH) throw fail("Email codes are not on yet. Log in with your password or Google.");
     const { error } = await supa().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false, emailRedirectTo: here() + "/auth/callback" } });
     if (error) throw sbFail(error, "We could not send a code. Try again.", "code");
     codeEmail = email.trim();
@@ -218,35 +184,21 @@ export const api: any = {
     return api.getProfile();
   },
   completeReset: async (code: string, password: string) => {
-    if (SUPABASE_AUTH) {
-      if (!password || password.length < 8) throw fail("Pick a new password of at least 8 characters.");
-      // The code from the email (when the email shows one); else the reset link already gave this page a session.
-      if (code?.trim()) {
-        if (!resetEmail) throw fail("Ask for a new reset email first.");
-        const { error } = await supa().auth.verifyOtp({ email: resetEmail, token: code.trim(), type: "recovery" });
-        if (error) throw sbFail(error, "That code did not work. Check the email and try again.");
-      }
-      const { error } = await supa().auth.updateUser({ password });
-      if (error) throw sbFail(error, "Open the link in the reset email first, then set your new password.");
-      return api.getProfile();
+    if (!password || password.length < 8) throw fail("Pick a new password of at least 8 characters.");
+    // The code from the email (when the email shows one); else the reset link already gave this page a session.
+    if (code?.trim()) {
+      if (!resetEmail) throw fail("Ask for a new reset email first.");
+      const { error } = await supa().auth.verifyOtp({ email: resetEmail, token: code.trim(), type: "recovery" });
+      if (error) throw sbFail(error, "That code did not work. Check the email and try again.");
     }
-    if (!resetSignIn) throw fail("Ask for a new reset code first.");
-    if (!code) throw fail("Enter the code from the email.");
-    if (!password) throw fail("Enter a new password.");
-    let si;
-    try { si = await resetSignIn.attemptFirstFactor({ strategy: "reset_password_email_code", code, password }); }
-    catch (e) { throw clerkMsg(e, "That code did not work. Check the email and try again."); }
-    if (si.status !== "complete" || !si.createdSessionId) throw fail("Your password changed. Log in with the new password.");
-    const c = await clerk();
-    await c.setActive({ session: si.createdSessionId });
-    resetSignIn = null;
+    const { error } = await supa().auth.updateUser({ password });
+    if (error) throw sbFail(error, "Open the link in the reset email first, then set your new password.");
     return api.getProfile();
   },
   logout: async () => {
-    if (SUPABASE_AUTH) { await supa().auth.signOut().catch(() => {}); return { ok: true }; }
-    try { const c = await clerk(); await c.signOut(); } catch { /* already out */ } return { ok: true };
+    await supa().auth.signOut().catch(() => {}); return { ok: true };
   },
-  hasSession: async () => { if (SUPABASE_AUTH) return !!(await supaToken()); const c = await clerk(); return !!c.session; },
+  hasSession: async () => !!(await supaToken()),
   // The AI connector's login (Supabase's OAuth server): which app asks, then Allow or Deny. Each answer is where the
   // browser goes next (back to Claude or ChatGPT).
   oauthDetails: async (authorizationId: string) => {
@@ -260,7 +212,7 @@ export const api: any = {
     if (error) throw sbFail(error, "That did not go through. Start again from Claude or ChatGPT.", "oauth");
     return data;
   },
-  authProvider: SUPABASE_AUTH ? "supabase" : "clerk",
+  authProvider: "supabase",
 
   // ---- library ----
   listVideos: async () => emptyIf((await get("/videos")).map(remember)),
@@ -409,7 +361,7 @@ export const api: any = {
     if (!ev || ev.type !== "pagehide") return;
     const ids = localJobs.running();
     if (!ids.length) return;
-    const t = SUPABASE_AUTH ? lastSupaToken() : (window as any).Clerk?.session?.lastActiveToken?.getRawString?.();
+    const t = lastSupaToken();
     try { fetch(BASE + "/videos/pause", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(t ? { authorization: "Bearer " + t } : {}) }, body: JSON.stringify({ ids }) }); } catch { /* best effort */ }
   },
   resumeLocalPreview: async (videoId: string) => {
@@ -684,10 +636,10 @@ export const api: any = {
   getUsage: () => get("/account/usage"),
   getUsageHistory: () => get("/account/usage/history"),
   getProfile: () => get("/account/profile"),
-  // A new email is confirmed with Clerk first (it emails a code); the server only accepts a verified, primary address.
+  // A new email is confirmed first: Supabase emails a link to it; the server only accepts a confirmed address.
   updateProfile: async (p: any) => {
     const want = typeof p?.email === "string" ? p.email.trim().toLowerCase() : "";
-    if (SUPABASE_AUTH && want) {
+    if (want) {
       // Supabase emails a link to the new address; the API copies it once that link is opened.
       const { data } = await supa().auth.getUser();
       if (data.user?.email?.toLowerCase() !== want) {
@@ -696,24 +648,6 @@ export const api: any = {
         const { email: _e, ...rest } = p;
         if (Object.keys(rest).length) await patch("/account/profile", rest);
         throw fail(`We sent a link to ${want}. Open it, then save again to finish changing your email.`, "email-unverified");
-      }
-      return patch("/account/profile", p);
-    }
-    const c = want && !SUPABASE_AUTH ? await clerk() : null;
-    const u = c?.user;
-    if (u && want && u.primaryEmailAddress?.emailAddress?.toLowerCase() !== want) {
-      try {
-        let ea = u.emailAddresses.find((x: any) => x.emailAddress.toLowerCase() === want) || (await u.createEmailAddress({ email: want }));
-        if (ea.verification?.status !== "verified") {
-          await ea.prepareVerification({ strategy: "email_code" });
-          const code = window.prompt(`We sent a 6-digit code to ${want}. Enter it to confirm your new email.`);
-          if (!code || !code.trim()) throw fail("Email not changed. Save again and enter the code we send.", "email-unverified");
-          ea = await ea.attemptVerification({ code: code.trim() });
-        }
-        await u.update({ primaryEmailAddressId: ea.id });
-      } catch (e: any) {
-        if (e?.friendly) throw e;
-        throw fail(e?.errors?.[0]?.longMessage || e?.errors?.[0]?.message || "We could not change your email. Try again.", "email");
       }
     }
     return patch("/account/profile", p);

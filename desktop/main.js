@@ -364,7 +364,7 @@ function watchDownloads(ses) {
 }
 
 // Rendrr and sign-in pages may use the clipboard, notifications, full screen and files you pick; other sites may not.
-// Security: only Rendrr's own pages get them; a sign-in page (any Clerk test site counts as one) gets none.
+// Security: only Rendrr's own pages get them; a sign-in page gets none.
 function allowFor(url) { return linkKind(url || "") === "app"; }
 
 // ---- Menus (the Edit menu is what makes Cmd+C / Cmd+V work in text boxes on a Mac; on Windows the menu bar is hidden

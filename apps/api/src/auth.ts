@@ -1,4 +1,3 @@
-import { createClerkClient, verifyToken } from "@clerk/backend";
 import { billingEnforced, env, internalSecrets, lockedNow, isSupabaseLogin, isSupabaseToken, safeEqual, supabaseConfigured, supabaseLoginById, trialFields, unauthorized, verifySupabaseToken, AppError, type SupabaseLogin } from "@rendrr/core";
 import { TRIAL_ENDED } from "@rendrr/shared";
 import { prisma, type User } from "@rendrr/db";
@@ -7,42 +6,26 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 export type ReqUser = Pick<User, "id" | "clerkId" | "email" | "name">;
 export type AiClient = "claude" | "chatgpt" | null;
 declare module "fastify" {
-  interface FastifyRequest { user?: ReqUser; loginId?: string; ai?: AiClient; aiName?: string } // loginId: the Clerk user who called
-}
-
-let clerkClient: ReturnType<typeof createClerkClient> | null = null;
-export function clerk() {
-  if (!clerkClient) clerkClient = createClerkClient({ secretKey: env().CLERK_SECRET_KEY, publishableKey: env().CLERK_PUBLISHABLE_KEY });
-  return clerkClient;
+  interface FastifyRequest { user?: ReqUser; loginId?: string; ai?: AiClient; aiName?: string } // loginId: the login who called ("sb:<id>")
 }
 
 const cache = new Map<string, { user: ReqUser; until: number }>();
 
 const SELECT = { id: true, clerkId: true, email: true, name: true } as const;
 
-/** The login's email, only when Clerk has verified it (only a verified email may open an existing account). */
-export function verifiedEmail(cu: { primaryEmailAddress?: { emailAddress: string; verification?: { status?: string } | null } | null; emailAddresses: { emailAddress: string; verification?: { status?: string } | null }[] }): string | null {
-  const e = cu.primaryEmailAddress ?? cu.emailAddresses[0];
-  return e && e.verification?.status === "verified" ? e.emailAddress.trim().toLowerCase() : null;
-}
-
 /**
- * Finds the Rendrr user for a Clerk user: its own account, or the account this login was linked to (UserLogin).
+ * Finds the Rendrr user for a login: its own account, or the account this login was linked to (UserLogin).
  * A login Rendrr has never seen opens the account that already has its verified email (the website and the AI
  * connector then always share one account); otherwise it gets a new account (and a first folder).
  */
-/** Who a login is (Clerk or Supabase): its email, name and its email if verified. */
+/** Who a Supabase login is: its email, name and its email if verified. (Old Clerk logins already have accounts.) */
 async function loginProfile(loginId: string, hint?: SupabaseLogin | null): Promise<{ email: string; name: string; verified: string | null }> {
-  if (isSupabaseLogin(loginId)) {
-    // The secret key knows when the email was confirmed; without it, what the checked token says.
-    const p = (await supabaseLoginById(loginId).catch(() => null)) ?? hint ?? null;
-    if (!p) throw unauthorized("Please log in again.");
-    const email = p.email || "";
-    return { email, name: p.name || email.split("@")[0] || "You", verified: p.emailVerified ? email : null };
-  }
-  const cu = await clerk().users.getUser(loginId);
-  const email = cu.primaryEmailAddress?.emailAddress || cu.emailAddresses[0]?.emailAddress || "";
-  return { email, name: [cu.firstName, cu.lastName].filter(Boolean).join(" ") || email.split("@")[0] || "You", verified: verifiedEmail(cu) };
+  if (!isSupabaseLogin(loginId)) throw unauthorized("Please log in again.");
+  // The secret key knows when the email was confirmed; without it, what the checked token says.
+  const p = (await supabaseLoginById(loginId).catch(() => null)) ?? hint ?? null;
+  if (!p) throw unauthorized("Please log in again.");
+  const email = p.email || "";
+  return { email, name: p.name || email.split("@")[0] || "You", verified: p.emailVerified ? email : null };
 }
 
 /** Sign ups are invite only while SIGNUP_ALLOWLIST lists emails (a new account for any other email is refused). */
@@ -95,7 +78,7 @@ function touch(userId: string) {
   void prisma.user.update({ where: { id: userId }, data: { lastActiveAt: new Date(now) } }).catch(() => {});
 }
 
-/** Web app: a Supabase (or, until the switch, Clerk) session token. MCP server: internal secret + the login it verified. */
+/** Web app: a Supabase session token. MCP server: internal secret + the login it verified. */
 export async function authenticate(req: FastifyRequest, reply: FastifyReply) {
   await authenticateInner(req, reply);
   if (req.user) { touch(req.user.id); await assertNotLocked(req); }
@@ -147,14 +130,7 @@ async function authenticateInner(req: FastifyRequest, _reply: FastifyReply) {
     req.loginId = login.loginId;
     return;
   }
-  if (!env().CLERK_SECRET_KEY) {
-    // Supabase is the login and Clerk is off: a token Supabase did not sign is simply not a login.
-    if (supabaseConfigured()) throw unauthorized();
-    throw new AppError("Login is not set up on the server yet.", 500, "auth-config");
-  }
-  const r = await verifyToken(tok, { secretKey: env().CLERK_SECRET_KEY }).catch(() => null);
-  const payload = (r && typeof r === "object" && "data" in r ? (r as { data?: { sub?: string } }).data : (r as { sub?: string } | null)) || null;
-  if (!payload?.sub) throw unauthorized();
-  req.user = await ensureUser(payload.sub);
-  req.loginId = payload.sub;
+  // Supabase is the only login: a token Supabase did not sign is simply not a login.
+  if (!supabaseConfigured()) throw new AppError("Login is not set up on the server yet.", 500, "auth-config");
+  throw unauthorized();
 }

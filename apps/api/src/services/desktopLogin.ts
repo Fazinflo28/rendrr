@@ -6,7 +6,7 @@ import { AppError, redis, safeEqual } from "@rendrr/core";
 //  2. In the browser, logged in, the person clicks Allow: approve() keeps {challenge, login} for 5 minutes under a
 //     random grant, and the page hands the grant to the app through the rendrr:// link (only that Mac gets it).
 //  3. The app redeems grant + verifier: once only, and only with the secret that made the challenge, it gets a
-//     2-minute sign-in for that login (a Clerk ticket, or a Supabase magic link's hashed token). A link someone else made and got approved is useless to them:
+//     2-minute sign-in for that login (a Supabase magic link's hashed token). A link someone else made and got approved is useless to them:
 //     the grant goes to the approver's own Mac, and their verifier never matches it.
 
 const GRANT_SECONDS = 300;

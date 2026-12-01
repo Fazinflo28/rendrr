@@ -1,12 +1,12 @@
 // Where each link opens in the Mac app. Pure functions, so they are tested without Electron (npm test).
 //   app   - Rendrr itself (app.rendrr.live and the API): stays in the app.
-//   auth  - Google and Clerk sign-in pages: stay in the app, so the login comes back to it.
+//   auth  - Google sign-in pages: stay in the app, so the login comes back to it.
 //   file  - a file to save (a final, an invoice): saved to Downloads.
 //   web   - anything else: opens in the default browser.
 
 const START_URL = process.env.RENDRR_URL || "https://app.rendrr.live";
 
-// Hosts are matched with their subdomains: "rendrr.live" covers app.rendrr.live, api.rendrr.live, clerk.rendrr.live.
+// Hosts are matched with their subdomains: "rendrr.live" covers app.rendrr.live, api.rendrr.live, mcp.rendrr.live.
 // Security: in the app people download (locked), only Rendrr's own addresses count as Rendrr: anyone can put a site on
 // *.up.railway.app or on a computer's own localhost, and a page counted as Rendrr may ask the app to render.
 const RENDRR_HOSTS = ["rendrr.live", "web-production-9ef14.up.railway.app", "api-production-2428.up.railway.app", "mcp-production-7fa0.up.railway.app"];
@@ -15,7 +15,8 @@ let APP_HOSTS = [...RENDRR_HOSTS, ...DEV_HOSTS];
 let locked = false;
 /** The packaged app calls this once: Rendrr's own hosts only, over https only (START_URL's own host still counts). */
 function lockToRendrr() { locked = true; APP_HOSTS = [...RENDRR_HOSTS]; }
-const AUTH_HOSTS = ["accounts.google.com", "accounts.youtube.com", "clerk.accounts.dev", "accounts.dev", "clerk.com", "clerk.dev", "clerkstage.dev"];
+// Rendrr logs in through Supabase Auth now (no Clerk pages).
+const AUTH_HOSTS = ["accounts.google.com", "accounts.youtube.com"];
 const FILE_EXT = /\.(mp4|mov|m4v|webm|mkv|mp3|wav|m4a|aac|flac|zip|srt|vtt|xml|fcpxml|edl|aaf|pdf|cube)$/i;
 
 function parse(url) {

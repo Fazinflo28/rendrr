@@ -11,7 +11,7 @@ import { startRender } from "../services/render";
 import { deleteGalleryMedia, galleryMedia, prepareGalleryMedia } from "../services/galleryMedia";
 import { startStyleFile } from "../services/styleFiles";
 
-const keyFor = (r: Review) => createHmac("sha256", env().ENCRYPTION_KEY || env().CLERK_SECRET_KEY || "dev").update(`${r.token}:${r.passwordHash || ""}`).digest("base64url");
+const keyFor = (r: Review) => createHmac("sha256", env().ENCRYPTION_KEY || "dev").update(`${r.token}:${r.passwordHash || ""}`).digest("base64url");
 const unlocked = (req: FastifyRequest, r: Review) => !r.passwordHash || req.headers["x-review-key"] === keyFor(r);
 /** Explore files every video under a style's category: the style the edit applied, else its style reference, else
  *  the default category. */

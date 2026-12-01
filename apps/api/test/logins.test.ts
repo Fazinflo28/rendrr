@@ -80,7 +80,7 @@ describe("same email in the website and the AI connector", { skip: !ready && "ne
 
 describe("one account per email: duplicates merge, empty ones only", { skip: !ready && "needs DATABASE_URL and REDIS_URL" }, async () => {
   const { prisma } = await import("@rendrr/db");
-  const { ensureUser, verifiedEmail } = await import("../src/auth");
+  const { ensureUser } = await import("../src/auth");
   const { mergeDuplicateAccounts } = await import("../src/services/logins");
   const r2 = Math.random().toString(36).slice(2, 8);
   const mail = `Dup-${r2}@test.rendrr.dev`;
@@ -89,11 +89,6 @@ describe("one account per email: duplicates merge, empty ones only", { skip: !re
   after(async () => {
     await prisma.userLogin.deleteMany({ where: { clerkId: { in: all } } });
     await prisma.user.deleteMany({ where: { clerkId: { in: all } } });
-  });
-
-  it("uses only a verified email", () => {
-    assert.equal(verifiedEmail({ primaryEmailAddress: { emailAddress: "A@B.co", verification: { status: "verified" } }, emailAddresses: [] }), "a@b.co");
-    assert.equal(verifiedEmail({ primaryEmailAddress: { emailAddress: "a@b.co", verification: { status: "unverified" } }, emailAddresses: [] }), null);
   });
 
   it("moves the logins of empty duplicates to the account with the edits, and keeps unverified ones apart", async () => {

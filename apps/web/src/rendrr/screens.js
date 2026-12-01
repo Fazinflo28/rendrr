@@ -17,7 +17,7 @@ const IS_PROD = process.env.NODE_ENV === "production";
 /* ---------- login: a centred box over Explore (a tall 9:16 sample video on the left with just its title and one line,
    the form on the right). Phones: the form alone, in the middle of the screen. ---------- */
 const SHOWCASE = [["s1", "TALKING HEAD", "Punchy cuts, big captions, zero dead air", "Talking"], ["s3", "LUXURY REEL", "Slow, cinematic, lets the footage breathe", "Luxury"], ["s6", "KINETIC TYPE", "Words that move with the voice", "Kinetic"], ["s17", "BRAINROT", "Stacked, fast, built for the scroll", "Brainrot"]];
-const SOCIAL_ICON = { google: "M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.4Z M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z M6.4 14a6 6 0 0 1 0-3.9V7.5H3.1a10 10 0 0 0 0 9L6.4 14Z M12 5.9c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 0 0 3.1 7.5L6.4 10c.8-2.3 3-4.1 5.6-4.1Z", apple: "M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8 2.1-1.2 2.9-2.4c.9-1.3 1.3-2.6 1.3-2.7 0 0-2.5-1-2.5-3.9ZM14 5.6c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.2-.5 2.8-1.3Z", ms: "M3 3h8.5v8.5H3z M12.5 3H21v8.5h-8.5z M3 12.5h8.5V21H3z M12.5 12.5H21V21h-8.5z" };
+const SOCIAL_ICON = { google: "M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.4Z M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z M6.4 14a6 6 0 0 1 0-3.9V7.5H3.1a10 10 0 0 0 0 9L6.4 14Z M12 5.9c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 0 0 3.1 7.5L6.4 10c.8-2.3 3-4.1 5.6-4.1Z" };
 function LoginPage({ onClose, after, initialMode = "login" }) {
   const { setUser } = useApp();
   const [mode, setMode] = useState(initialMode); // login | signup | reset | code (log in with a code from email)
@@ -42,7 +42,7 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
     fit(); vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
     return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
   }, []);
-  // Reset is two steps with Clerk: the emailed code, then the code with a new password (which also logs you in).
+  // Reset: the email's link, or its code with a new password (which also logs you in).
   const to = (m) => { setMode(m); setErr(null); setSent(false); setCode(""); };
   const run = async (fn, done) => { setBusy(true); setErr(null); try { const u = await fn(); if ((mode === "reset" || mode === "code") && !done) setSent(true); else { setUser(u); if (after) after(u); else onClose?.(); } } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   const submit = (e) => { e.preventDefault(); if (mode === "reset") return sent ? run(() => api.completeReset(code, newPw), true) : run(() => api.sendReset(email));
@@ -79,7 +79,7 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
         ${sent && mode === "code" && html`<div class="card flat" id="code-sent"><b>Check your inbox.</b><p class="muted t-small">We sent a code to ${email}. Type it below, or open the link in the email on this device.</p></div>
         <${Field} label="Code" id="login-code"><input id="login-code" class="input" value=${code} onInput=${(e) => setCode(e.target.value)} placeholder="123456" autocomplete="one-time-code" inputmode="numeric" autoFocus /><//>
         <p class="t-small muted" style="padding-left:4px">No email? Check spam, or <a href="#" id="code-resend" onClick=${(e) => { e.preventDefault(); setSent(false); run(() => api.sendLoginCode(email)); }}>send a new code</a>.</p>`}
-        ${sent && mode === "reset" && html`<div class="card flat"><b>Check your inbox.</b><p class="muted t-small">${api.authProvider === "supabase" ? html`We sent an email to ${email}. Open its link to set a new password, or type its code below with your new password.` : html`We sent a reset code to ${email}. Type it below with your new password.`}</p></div>
+        ${sent && mode === "reset" && html`<div class="card flat"><b>Check your inbox.</b><p class="muted t-small">We sent an email to ${email}. Open its link to set a new password, or type its code below with your new password.</p></div>
         <${Field} label="Code" id="reset-code"><input id="reset-code" class="input" value=${code} onInput=${(e) => setCode(e.target.value)} placeholder="123456" autocomplete="one-time-code" inputmode="numeric" /><//>
         <${Field} label="New password" id="new-password"><input id="new-password" class="input" type="password" value=${newPw} onInput=${(e) => setNewPw(e.target.value)} placeholder="••••••••" autocomplete="new-password" /><//>`}
         <${Btn} type="submit" id="submit" disabled=${busy}>${busy ? "One moment…" : mode === "reset" ? (sent ? "Set new password" : "Send reset code") : mode === "code" ? (sent ? "Log in" : "Email me a code") : "Continue"}<//>

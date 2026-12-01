@@ -11,10 +11,8 @@ const Env = z.object({
   S3_ACCESS_KEY_ID: z.string().min(1),
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_FORCE_PATH_STYLE: z.string().optional(),
-  CLERK_SECRET_KEY: z.string().optional(),
-  CLERK_PUBLISHABLE_KEY: z.string().optional(),
-  // Supabase Auth (replacing Clerk): the project URL (https://<ref>.supabase.co), its publishable (anon) key and, on the
-  // API only, its secret (service role) key. AUTH_PROVIDER=supabase makes it the login (web build, MCP connector).
+  // Supabase Auth (the only login): the project URL (https://<ref>.supabase.co), its publishable (anon) key and, on the
+  // API only, its secret (service role) key. AUTH_PROVIDER is no longer read (Supabase is always the login).
   SUPABASE_URL: z.string().optional(),
   SUPABASE_PUBLISHABLE_KEY: z.string().optional(),
   SUPABASE_SECRET_KEY: z.string().optional(),

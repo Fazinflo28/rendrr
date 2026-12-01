@@ -48,7 +48,7 @@ import { resolveSoundRefs, soundFromSource, soundLine, soundOut, soundsText, sou
 import { drawingText, storedDrawing, storedImages } from "./services/commentMedia";
 
 export type ToolOut = { text: string; images?: string[]; data?: unknown };
-/** loginId: the Clerk user who called (a linked login opens its account's userId). */
+/** loginId: the login who called (a linked login opens its account's userId). */
 export type ToolCtx = { userId: string; loginId?: string; ai: "claude" | "chatgpt" | null; aiName?: string };
 type Ctx = ToolCtx;
 

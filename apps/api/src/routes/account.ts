@@ -1,8 +1,8 @@
 import { AppError, deleteObject, env, putObject, isSupabaseLogin, supabaseLoginById, supabaseSignInToken } from "@rendrr/core";
 import { prisma, type Prisma } from "@rendrr/db";
-import { fmtShortDate, LoginInput, LogoInput, PREFIX, ProfilePatch, SettingsPatch, SignupInput } from "@rendrr/shared";
+import { fmtShortDate, LogoInput, PREFIX, ProfilePatch, SettingsPatch } from "@rendrr/shared";
 import type { FastifyInstance } from "fastify";
-import { authenticate, clerk, forgetUser, mayOpenAccount } from "../auth";
+import { authenticate, forgetUser, mayOpenAccount } from "../auth";
 import { userOut } from "../serialize";
 import { approveDesktopLogin, redeemDesktopLogin } from "../services/desktopLogin";
 import { createLinkCode, listLogins, unlinkLogin } from "../services/logins";
@@ -23,45 +23,14 @@ function decodeImage(dataUrl: string): { buf: Buffer; ext: string; type: string 
   return { buf, ext: m[2] === "svg+xml" ? "svg" : m[2].replace("jpeg", "jpg"), type: m[1] };
 }
 
-const clerkError = (e: unknown) => {
-  const errs = (e as { errors?: { code?: string; message?: string; longMessage?: string }[] })?.errors || [];
-  const c = errs[0]?.code || "";
-  if (c === "form_identifier_exists") return "An account with that email already exists. Log in instead.";
-  if (c === "form_password_pwned") return "That password has appeared in a data breach somewhere. Pick a different one.";
-  if (c.startsWith("form_password")) return errs[0]?.longMessage || "Pick a stronger password (at least 8 characters).";
-  if (c === "form_param_format_invalid") return "That email does not look right.";
-  return null;
-};
-
 export default async function account(app: FastifyInstance) {
   // ---------------- login (public) ----------------
-  // Email + password are checked by Clerk on the server, then the browser signs in with a one-time ticket.
+  // Logins are Supabase Auth only: the web app logs in and signs up straight with Supabase.
   app.register(async (pub) => {
-    pub.post("/auth/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
-      const { email, password } = LoginInput.parse(req.body);
-      const list = await clerk().users.getUserList({ emailAddress: [email.toLowerCase()] });
-      const u = list.data[0];
-      if (!u) throw new AppError("We could not find an account with that email. Sign up first.", 400, "no-account");
-      if (!u.passwordEnabled) throw new AppError("This account uses Google to log in. Use 'Log in with Google'.", 400, "use-google");
-      const ok = await clerk().users.verifyPassword({ userId: u.id, password }).then(() => true).catch(() => false);
-      if (!ok) throw new AppError("That password is not right.", 400, "bad-password");
-      const t = await clerk().signInTokens.createSignInToken({ userId: u.id, expiresInSeconds: 120 });
-      return { ticket: t.token };
-    });
-    pub.post("/auth/signup", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) => {
-      const { name, email, password } = SignupInput.parse(req.body);
-      const allow = (env().SIGNUP_ALLOWLIST || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-      if (allow.length && !allow.includes(email.toLowerCase())) throw new AppError("Sign ups are invite only for now.", 403, "invite-only");
-      const [first, ...rest] = (name || "").trim().split(/\s+/);
-      let u;
-      try {
-        u = await clerk().users.createUser({ emailAddress: [email.toLowerCase()], password, firstName: first || undefined, lastName: rest.join(" ") || undefined });
-      } catch (e) {
-        throw new AppError(clerkError(e) || "We could not create your account. Try again.", 400, "signup");
-      }
-      const t = await clerk().signInTokens.createSignInToken({ userId: u.id, expiresInSeconds: 120 });
-      return { ticket: t.token };
-    });
+    // Old web apps (Clerk) still open in a tab: say how to log in now.
+    const moved = async () => { throw new AppError("Rendrr has a new login. Refresh the page, then log in with Google or your email (use Forgot password to set a password).", 410, "login-moved"); };
+    pub.post("/auth/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, moved);
+    pub.post("/auth/signup", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, moved);
     // Supabase login: the web app signs up straight with Supabase; this says first whether the email may open an
     // account (invite only while SIGNUP_ALLOWLIST is set). The API refuses a new account for any other email anyway.
     pub.post("/auth/signup-check", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
@@ -71,15 +40,13 @@ export default async function account(app: FastifyInstance) {
       return { ok: true };
     });
     // The Mac app logs in through the browser (services/desktopLogin.ts): it trades the grant the browser approved,
-    // with its own secret, for a one-time sign-in (a Clerk ticket, or a Supabase magic link's hashed token).
+    // with its own secret, for a one-time sign-in (a Supabase magic link's hashed token).
     pub.post("/auth/desktop/redeem", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
       const { grant, verifier } = (req.body || {}) as { grant?: unknown; verifier?: unknown };
       return redeemDesktopLogin<{ ticket?: string; tokenHash?: string; email?: string }>(grant, verifier, async (loginId) => {
-        if (isSupabaseLogin(loginId)) {
-          const t = await supabaseSignInToken(loginId).catch(() => { throw new AppError("The Mac app could not be logged in. Start again from the Rendrr app.", 500, "desktop-login"); });
-          return { tokenHash: t.tokenHash, email: t.email };
-        }
-        return { ticket: (await clerk().signInTokens.createSignInToken({ userId: loginId, expiresInSeconds: 120 })).token };
+        if (!isSupabaseLogin(loginId)) throw new AppError("Log in on the website once more, then start again from the Rendrr app.", 400, "desktop-login");
+        const t = await supabaseSignInToken(loginId).catch(() => { throw new AppError("The Mac app could not be logged in. Start again from the Rendrr app.", 500, "desktop-login"); });
+        return { tokenHash: t.tokenHash, email: t.email };
       });
     });
   });
@@ -134,23 +101,14 @@ export default async function account(app: FastifyInstance) {
       const data: Prisma.UserUpdateInput = {};
       if (patch.name && patch.name !== u.name) {
         data.name = patch.name;
-        const [first, ...rest] = patch.name.split(/\s+/);
-        if (!isSupabaseLogin(u.clerkId)) await clerk().users.updateUser(u.clerkId, { firstName: first, lastName: rest.join(" ") || undefined }).catch(() => {});
       }
       if (patch.email && patch.email.toLowerCase() !== u.email.toLowerCase()) {
-        // The browser proves the new address first (Clerk emails a code, the web app makes it primary).
-        // Here we only copy it once Clerk says it is verified and primary, so nobody can claim an address they do not own.
-        // Supabase: the login that is changing it (the account's main login may be an older Clerk one).
+        // The browser proves the new address first (Supabase emails a link). Here we only copy it once Supabase says
+        // it is confirmed, so nobody can claim an address they do not own. The login that is changing it (the
+        // account's main login may be an older Clerk one).
         const login = req.loginId && isSupabaseLogin(req.loginId) ? req.loginId : isSupabaseLogin(u.clerkId) ? u.clerkId : null;
-        if (login) {
-          const p = await supabaseLoginById(login).catch(() => null);
-          if (!p?.emailVerified || p.email !== patch.email.toLowerCase()) throw new AppError("Confirm the new email with the link we sent to it first.", 400, "email-unverified");
-        } else {
-          const cu = await clerk().users.getUser(u.clerkId);
-          const primary = cu.emailAddresses.find((x) => x.id === cu.primaryEmailAddressId);
-          const ok = primary && primary.emailAddress.toLowerCase() === patch.email.toLowerCase() && primary.verification?.status === "verified";
-          if (!ok) throw new AppError("Confirm the new email with the code we send to it first.", 400, "email-unverified");
-        }
+        const p = login ? await supabaseLoginById(login).catch(() => null) : null;
+        if (!p?.emailVerified || p.email !== patch.email.toLowerCase()) throw new AppError("Confirm the new email with the link we sent to it first.", 400, "email-unverified");
         data.email = patch.email.toLowerCase();
       }
       if (patch.photo !== undefined) {
