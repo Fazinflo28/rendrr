@@ -29,9 +29,12 @@ describe("the MCP server's secret", { skip: !ready && "needs DATABASE_URL and RE
     await app.close(); await redis().quit().catch(() => {});
   });
 
-  it("accepts the secret set; refuses anything else, the old Clerk-key secret too", async () => {
+  it("accepts the secret set, and the one from the old Clerk key while it is set; refuses anything else", async () => {
     assert.equal((await call("test-internal-secret")).statusCode, 200);
     assert.equal((await call("wrong")).statusCode, 401);
-    assert.equal((await call(oldClerkWay("sk_test_internal_secret_check"))).statusCode, 401);
+    assert.equal((await call(oldClerkWay("sk_some_other_key"))).statusCode, 401);
+    process.env.CLERK_SECRET_KEY = "sk_test_internal_secret_check";
+    assert.equal((await call(oldClerkWay("sk_test_internal_secret_check"))).statusCode, 200);
+    delete process.env.CLERK_SECRET_KEY;
   });
 });

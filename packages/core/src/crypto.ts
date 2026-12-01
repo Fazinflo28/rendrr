@@ -52,8 +52,13 @@ export function safeEqual(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** The secret the MCP server sends the API with each tool call (x-internal-secret): INTERNAL_API_SECRET, set on both. */
+/**
+ * The secret the MCP server sends the API with each tool call (x-internal-secret): INTERNAL_API_SECRET. Until it is set
+ * to the same value on both services, the one worked out from the old Clerk secret key still counts (that key is no
+ * longer used for logins; it is only a shared seed here). apps/mcp/src/secret.ts works it out the same way.
+ */
+export const internalSecretFromSeed = (seed: string) => createHmac("sha256", seed).update("rendrr-internal-api-v1").digest("hex");
 export function internalSecrets(): string[] {
-  const e = env();
-  return [e.INTERNAL_API_SECRET].filter((x): x is string => !!x);
+  const e = env(), seed = process.env.CLERK_SECRET_KEY || "";
+  return [e.INTERNAL_API_SECRET, seed ? internalSecretFromSeed(seed) : ""].filter((x): x is string => !!x);
 }
