@@ -32,7 +32,7 @@ await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(50
 const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
-await page.locator("#tab-color").click(); await page.locator("#adjust-list").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#adjust-list").waitFor();
 await page.locator("#adjust-add").click(); await page.locator("#adjust-panel").waitFor({ timeout: 3000 });
 await keys("adjust-exposure", "ArrowLeft", 20);
 check(await page.locator("#adjust-where").count() === 1, "the layer page has Strength and fades, and Masks");

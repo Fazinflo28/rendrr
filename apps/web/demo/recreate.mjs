@@ -30,7 +30,7 @@ await page.evaluate(() => globalThis.__rendrrNav.go("/")); await page.locator(".
 
 // 1. Recreate: straight into the editor.
 await page.locator("[data-recreate]").first().click();
-check(await until(async () => (await page.locator("#edit-tools").count()) === 1), "Recreate opens the editor");
+check(await until(async () => (await page.locator("#lib-panel").count()) === 1), "Recreate opens the editor");
 check(await page.locator("#create-project").count() === 0, "with no window to fill in");
 check(await page.locator("#waiting-footage").isVisible(), "the edit asks for your footage where the player is");
 check(await page.locator("#timeline .clip").count() === 0, "nothing on the timeline yet");

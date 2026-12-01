@@ -52,7 +52,7 @@ check(await page.locator("#export-run").waitFor({ timeout: 3000 }).then(() => tr
 await page.locator("#render-done").waitFor({ timeout: 20000 }).catch(() => {});
 check(await page.locator("#render-done").count() === 1, "the final is made");
 check(await page.evaluate(() => globalThis.__lastRenderOpts?.best === true), "the final keeps Best from the Export window");
-await page.locator("#render-done").locator("xpath=ancestor::*[contains(@class,'state')]").getByText("Close").click().catch(() => {}); await sleep(300);
+await page.locator("#render-close").click().catch(() => {}); await sleep(300);
 
 // 2. The browser can no longer open it: say so and offer the picker; the picked file works.
 await remember("denied");

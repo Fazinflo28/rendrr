@@ -41,7 +41,7 @@ await br.scrollIntoViewIfNeeded();
 const bb = await br.boundingBox(), tl = await page.locator("#timeline").boundingBox();
 await page.mouse.click(bb.x + bb.width / 2, tl.y + 6); await sleep(300);
 await br.click(); await sleep(300);
-await page.locator("#tab-color").click(); await page.locator("#bg-panel").waitFor({ timeout: 3000 });
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#bg-panel").waitFor({ timeout: 3000 });
 check(await page.locator("#bg-on").isEnabled(), "a b-roll clip has Remove background");
 check(((await page.locator("#bg-panel").innerText()) || "").includes("b-roll"), "it says it is for this b-roll");
 check(await page.locator("#skin-panel, #skin-on").count() === 0, "no skin retouch for b-roll (V1 only)");
