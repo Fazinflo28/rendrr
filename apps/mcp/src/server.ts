@@ -16,6 +16,7 @@ const API = (process.env.API_INTERNAL_URL || process.env.PUBLIC_API_URL || "http
 const SECRET = internalSecret();
 const WEB = (process.env.PUBLIC_WEB_URL || "").replace(/\/$/, "");
 if (!SECRET) console.warn("[mcp] INTERNAL_API_SECRET is not set: tool calls will be refused by the API");
+else if (!process.env.INTERNAL_API_SECRET) console.warn("[mcp] INTERNAL_API_SECRET is empty here: using the secret from the old Clerk key until it is set");
 const SUPABASE = supabaseLogin();
 if (SUPABASE) console.log(`[mcp] logins through Supabase Auth (${process.env.SUPABASE_URL})`);
 else console.warn("[mcp] SUPABASE_URL is not set: logins will fail");
