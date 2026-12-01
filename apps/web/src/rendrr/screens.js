@@ -78,7 +78,7 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
 
 /* ---------- app shell: one top bar (Higgsfield-style), no side rail ---------- */
 const TOP = [["/explore", "Explore"], ["/projects", "Projects"], ["/assets", "Assets"]];
-const MENU = [["/assets", "Assets", "library"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/settings", "Settings", "settings"], ["/connect", "Connect AI", "connect"]];
+const MENU = [["/assets", "Assets", "library"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "Connect AI", "connect"]];
 // Rendrr's team also sees the admin panel.
 const menuFor = (user) => (user?.admin ? [...MENU, ["/admin", "Admin", "key"]] : MENU);
 function Shell({ children }) {
@@ -124,7 +124,7 @@ function Shell({ children }) {
           </div>`}
         </div>`
       : pending ? (wasIn ? html`<span class="avatar skeleton" aria-hidden="true" />` : null)
-      : html`<${Btn} kind="ghost" size="sm" id="pricing-btn" onClick=${() => go("/pricing")}>Pricing<//><${Btn} kind="secondary" size="sm" id="login-btn" onClick=${() => openLogin()}>Log in<//><${Btn} size="sm" id="signup-btn" onClick=${() => openLogin(null, "signup")}>Sign up<//>`}
+      : html`<${Btn} kind="ghost" size="sm" id="download-btn" icon="download" onClick=${() => go("/download")}>Download<//><${Btn} kind="ghost" size="sm" id="pricing-btn" onClick=${() => go("/pricing")}>Pricing<//><${Btn} kind="secondary" size="sm" id="login-btn" onClick=${() => openLogin()}>Log in<//><${Btn} size="sm" id="signup-btn" onClick=${() => openLogin(null, "signup")}>Sign up<//>`}
     </header>
     <main class="main" ref=${mainRef}>${children}</main>
     ${looksIn && html`<nav class="mnav" aria-label="Main">
