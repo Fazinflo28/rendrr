@@ -48,7 +48,7 @@ for (const [vp, w, h] of [["desktop", 1440, 900], ["phone", 390, 844]]) {
   // Old links land on Videos; the nav says Assets.
   await page.locator("#assets-page").waitFor({ timeout: 8000 });
   check(await page.locator('[data-section="videos"][aria-current="page"]').count() === 1, `${vp}: /library opens Assets > Videos`);
-  check(vp === "phone" ? await page.locator('[data-mtab="Assets"]').count() === 1 : await page.locator('.topnav [data-tip="Assets"]').count() === 1, `${vp}: the nav says Assets`);
+  check(vp === "phone" ? await page.locator('[data-mtab="Assets"]').count() === 1 : await page.locator('header.top [data-tip="Assets"]').count() === 1, `${vp}: the nav says Assets`);
   const labels = await page.locator(".as-nav").allTextContents();
   check(["All assets", "Favorites", "Trash", "Videos", "Images", "Elements", "Audio"].every((l) => labels.some((x) => x.startsWith(l))), `${vp}: the side bar has every section`);
   const noScroll = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);

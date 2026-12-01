@@ -89,7 +89,39 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
 }
 
 /* ---------- app shell: one top bar (Higgsfield-style), no side rail ---------- */
-const TOP = [["/explore", "Explore"], ["/projects", "Projects"], ["/assets", "Assets"]];
+// The header holds Explore and the categories only (Higgsfield's layout). Projects and Assets moved to icon buttons
+// beside Add footage (and stay in the phone tab bar and the profile menu).
+const TOP = [["/explore", "Explore"]];
+const RIGHT_ICONS = [["/projects", "Projects", "projects"], ["/assets", "Assets", "library"]];
+const CAT_ORDER = ["talking-head", "ads", "podcast", "clipping", "motion-graphics", "ugc", "documentary", "screen-tutorials", "brainrot"];
+const catRank = (c) => { const i = CAT_ORDER.indexOf(c.slug); return i < 0 ? CAT_ORDER.length : i; };
+// Explore's side (Rendrr presets or community) changes in place when a menu link asks for it on the same page.
+const exploreSide = (go, side) => { go(side === "community" ? "/explore?side=community" : "/explore"); window.dispatchEvent(new CustomEvent("rendrr:explore-side", { detail: side })); };
+// Community menu next to the logo: picture tiles, a link list and a banner. Hover opens it on a mouse, a click anywhere.
+const CM_TILES = [["community", "Community", "fan"], ["/templates", "Templates", "fan2"], ["presets", "Rendrr presets", "mark"], ["/connect", "MCP", "claude"]];
+const CM_LINKS = [["community", "Explore community", "globe"], ["/templates", "Templates", "film"], ["presets", "Rendrr presets", "styles"], ["/download", "Download app", "download"], ["/connect", "MCP", "connect"], ["/pricing", "Plans", "zap"]];
+function CommunityMenu() {
+  const { go } = useNav(); const [open, setOpen] = useState(false); const wrap = useRef(null); const t = useRef(0);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") { setOpen(false); wrap.current?.querySelector(".cm-btn")?.focus(); } };
+    document.addEventListener("pointerdown", out); window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", out); window.removeEventListener("keydown", esc); };
+  }, [open]);
+  useEffect(() => () => clearTimeout(t.current), []);
+  const hover = () => window.matchMedia?.("(hover: hover)").matches;
+  const pick = (to) => { setOpen(false); if (to === "community" || to === "presets") exploreSide(go, to); else go(to); };
+  const art = (k) => k === "mark" ? html`<div class="cm-art mark"><${AppIcon} size=${40} /></div>` : k === "claude" ? html`<div class="cm-art mark"><${BrandLogo} brand="claude" size=${40} bare /></div>` : html`<div class=${"cm-art " + k}><i /><i /><i /></div>`;
+  return html`<div ref=${wrap} class=${"cm-wrap" + (open ? " open" : "")} onMouseEnter=${() => { if (hover()) { clearTimeout(t.current); setOpen(true); } }} onMouseLeave=${() => { if (hover()) { clearTimeout(t.current); t.current = setTimeout(() => setOpen(false), 180); } }} onClick=${(e) => e.stopPropagation()}>
+    <button type="button" class="cm-btn" id="community-btn" aria-expanded=${open} aria-haspopup="true" aria-controls="community-menu" onClick=${() => setOpen((o) => !o)}>Community<${Icon} name="down" size="14" /></button>
+    <div class="cm-drop" id="community-menu" role="menu" aria-label="Community" aria-hidden=${!open}>
+      <div class="cm-tiles">${CM_TILES.map(([to, l, k]) => html`<button key=${l} type="button" role="menuitem" class="cm-tile" data-cm=${l} onClick=${() => pick(to)}>${art(k)}<b>${l}</b></button>`)}</div>
+      <div class="cm-links">${CM_LINKS.map(([to, l, i]) => html`<button key=${l} type="button" role="menuitem" data-cm=${l} onClick=${() => pick(to)}><${Icon} name=${i} size="17" />${l}</button>`)}</div>
+      <button type="button" role="menuitem" class="cm-ban" data-cm="Trending" onClick=${() => pick("community")}><${Icon} name="spark" size="16" /><b>Trending</b><span>Edits the community loves most right now</span><em>Watch<${Icon} name="chev" size="14" /></em></button>
+    </div>
+  </div>`;
+}
 const MENU = [["/assets", "Assets", "library"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "MCP", "connect"]];
 // Rendrr's team also sees the admin panel.
 const menuFor = (user) => (user?.admin ? [...MENU, ["/admin", "Admin", "key"]] : MENU);
@@ -109,10 +141,10 @@ function Shell({ children }) {
   return html`<div class=${"shell" + (looksIn ? " in" : "")}>
     <header class="top">
       <button class="logo" aria-label="Rendrr home" title="Rendrr" onClick=${() => go("/explore")}><${AppIcon} size=${36} /></button>
+      <${CommunityMenu} />
       <nav class="topnav" aria-label="Main">
         ${TOP.map(([p, l]) => html`<button key=${p} class=${"nav" + (isOn(p) ? " on" : "")} data-tip=${l} onClick=${() => go(p)}>${l}</button>`)}
-        <span class="navsep" aria-hidden="true" />
-        ${(cq.data || api.CATEGORIES).map((c) => html`<button key=${c.slug} class=${"nav" + (route === "/create/" + c.slug ? " on" : "")} data-tip=${c.label} data-cat=${c.slug} onClick=${() => go("/create/" + c.slug)}>${c.label}</button>`)}
+        ${[...(cq.data || api.CATEGORIES)].sort((a, b) => catRank(a) - catRank(b)).map((c) => html`<button key=${c.slug} class=${"nav" + (route === "/create/" + c.slug ? " on" : "")} data-tip=${c.label} data-cat=${c.slug} onClick=${() => go("/create/" + c.slug)}>${c.label}</button>`)}
       </nav>
       <div class="grow" />
       <div class="search-wrap" onClick=${(e) => e.stopPropagation()}>
@@ -121,6 +153,7 @@ function Shell({ children }) {
           ${hits && html`<div class="search-pop">${hits.length === 0 ? html`<p class="muted t-small" style="padding:8px 16px">Nothing matches "${q}"</p>` : hits.map((h) => html`<button key=${h.kind + h.id} onClick=${() => { requireUser(() => go(h.path)); setQ(""); setSOpen(false); }}><${Icon} name=${h.kind === "Footage" ? "film" : h.kind === "Project" ? "projects" : h.kind === "Edit" ? "scissors" : "styles"} size="16" />${h.name}<span class="kind">${h.kind}</span></button>`)}</div>`}</div>`}
       </div>
       ${user ? html`
+        ${RIGHT_ICONS.map(([p, l, i]) => html`<button key=${p} class=${"nav icon hide-phone" + (isOn(p) ? " on" : "")} data-tip=${l} aria-label=${l} title=${l} onClick=${() => go(p)}><${Icon} name=${i} size="18" /></button>`)}
         <${Btn} size="sm" icon="plus" id="upload" onClick=${openAdd}>Add footage<//>
         <div style="position:relative" onClick=${(e) => e.stopPropagation()}>
           <button class="avatar" id="profile" aria-label="Profile menu" onClick=${() => setMenu((m) => !m)}>${user?.photo ? html`<img src=${user.photo} alt="" />` : initials(user?.name)}</button>
@@ -824,7 +857,10 @@ function StylePacks({ fixedTypes, hideFilters, onPick, cols = 4, wall, rendrrOnl
       const shown = list.filter((s) => (!fixedTypes || fixedTypes.includes(s.type)) && (ori === "All" || s.ori.includes(ori)) && (plat === "all" || s.platforms.includes(plat)) && (types.length === 0 || types.includes(s.type)) && (s.name + " " + s.vibe + " " + label(s.type)).toLowerCase().includes(search.toLowerCase()));
       return html`<div class="col" style="gap:16px">
         ${!fixedTypes && !rendrrOnly && html`<span class="t-small muted" id="style-count">${shown.length} of ${list.length} styles</span>`}
-        ${shown.length === 0 && rendrrOnly ? html`<${EmptyState} icon="styles" title="No Rendrr presets here yet" text="Try Community presets, or another category." />` : shown.length === 0 ? html`<${EmptyState} icon="search" title="No style matches those filters" text="Try another shape or platform, or clear the filters." action=${html`<${Btn} kind="secondary" size="sm" onClick=${clear}>Clear filters<//>`} />` : rendrrOnly ? html`<div class="rp-wall" id="style-wall"><${Masonry} items=${shown.map((s) => ({ s, o: ori !== "All" && s.ori.includes(ori) ? ori : s.ori[0] }))} oriOf=${(x) => x.o} render=${({ s, o }) => html`<div key=${s.id} class="gcard" role="button" tabindex="0" data-id=${s.id} data-type=${s.type} data-ori=${o} aria-label=${s.name} onClick=${() => { setMOri(o); setOpen(s); }} onKeyDown=${(e) => e.key === "Enter" && (setMOri(o), setOpen(s))}><${StyleVideo} s=${s} ori=${o} className="fill" /><span class="by-rendrr"><${AppIcon} size=${14} />Rendrr</span><span class="wname">${s.name}</span></div>`} /></div>` : wall ? html`<div class="masonry wall" id="style-wall">
+        ${shown.length === 0 && rendrrOnly ? html`<${EmptyState} icon="styles" title="No Rendrr presets here yet" text="Try Community presets, or another category." />` : shown.length === 0 ? html`<${EmptyState} icon="search" title="No style matches those filters" text="Try another shape or platform, or clear the filters." action=${html`<${Btn} kind="secondary" size="sm" onClick=${clear}>Clear filters<//>`} />` : rendrrOnly ? html`<div class="rp-wall" id="style-wall"><${Masonry} items=${shown.map((s) => ({ s, o: ori !== "All" && s.ori.includes(ori) ? ori : s.ori[0] }))} oriOf=${(x) => x.o} render=${({ s, o }) => html`<div key=${s.id} class="gcard vc" role="button" tabindex="0" data-id=${s.id} data-type=${s.type} data-ori=${o} aria-label=${s.name} onClick=${() => { setMOri(o); setOpen(s); }} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && (setMOri(o), setOpen(s))}><${StyleVideo} s=${s} ori=${o} className="fill" /><i class="vc-sh" aria-hidden="true" />
+            <div class="gtop"><span class="gauthor by-rendrr"><${AppIcon} size=${20} /><b>Rendrr</b></span></div>
+            <div class="gbot vc-bot"><b class="vc-ti">${s.name}</b>
+              <div class="vc-row"><button type="button" class="grec vc-rec" data-use-style=${s.id} onClick=${(e) => { e.stopPropagation(); requireUser(() => setNp(s.id)); }}><${Icon} name="spark" size="16" />Recreate</button><span class="vc-th" aria-hidden="true"><${StyleVideo} s=${s} ori=${o} className="fill" /></span></div></div></div>`} /></div>` : wall ? html`<div class="masonry wall" id="style-wall">
           ${shown.flatMap((s) => s.ori.map((o) => ({ s, o }))).sort((a, b) => (a.o === b.o ? 0 : a.o === "9:16" ? -1 : 1) * ((a.s.id + b.s.id).length % 2 ? 1 : -1)).map(({ s, o }) => html`<div key=${s.id + o} class="gcard" role="button" tabindex="0" data-id=${s.id} data-type=${s.type} data-ori=${o} aria-label=${s.name} onClick=${() => { setMOri(o); setOpen(s); }} onKeyDown=${(e) => e.key === "Enter" && setOpen(s)}><${StyleVideo} s=${s} ori=${o} className="fill" /><span class="wname">${s.name} · ${ORI_LABEL[o]}</span></div>`)}
         </div>` : html`<div class="grid" style=${{ gridTemplateColumns: "repeat(" + cols + ",1fr)" }}>
           ${shown.map((s) => html`<div key=${s.id} class="card tight click" role="button" tabindex="0" data-id=${s.id} data-type=${s.type} onClick=${() => { setMOri(null); setOpen(s); }} onKeyDown=${(e) => e.key === "Enter" && setOpen(s)}>
@@ -1028,13 +1064,40 @@ function ExploreSwitch({ value, onChange }) {
     <p class="t-small muted ex-sub" aria-live="polite">${EXPLORE_SIDES[at].sub}</p>
   </div>`;
 }
+// Explore: "Make edits in one click", three animated steps. Add footage opens the same flow as the header button.
+function OneClick() {
+  const { openAdd } = useApp();
+  const toWall = () => document.querySelector("#style-wall, #explore-wall")?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  const step = (id, art, t, p, onClick) => html`<button type="button" class="oc-c" id=${id} onClick=${onClick}>${art}<h3>${t}</h3><p>${p}</p></button>`;
+  return html`<section class="oc" aria-labelledby="oc-title"><h2 class="t-title" id="oc-title">Make edits in one click</h2><p>Pick a style from Rendrr or the community, add your footage, and get the edit.</p>
+    <div class="oc-3">
+      ${step("oc-add", html`<div class="oc-art a1" aria-hidden="true"><div class="dz"><${Icon} name="upload" size="26" /><b>ADD FOOTAGE</b><small>from Drive or your computer</small></div><i class="fly" /></div>`, "Add footage", "Upload it, or bring it in from Google Drive.", () => openAdd())}
+      ${step("oc-style", html`<div class="oc-art a2" aria-hidden="true"><i class="c1" /><i class="c2 mid" /><i class="c3" /><span class="cur"><${Icon} name="hand" size="30" /></span></div>`, "Choose a style", "Pick a Rendrr preset or a community video below.", toWall)}
+      ${step("oc-get", html`<div class="oc-art a3" aria-hidden="true"><div class="ocf"><${StyleVideo} s=${OC_LOOK} ori="16:9" className="fill" /><div class="capline"><span>GET</span> <span>THE</span> <span>EDIT</span></div></div></div>`, "Get the edit", "Your AI edits it. Rendrr renders it on your computer.", toWall)}
+    </div></section>`;
+}
+const OC_LOOK = { ori: ["16:9"], type: "raw", captionLook: "clean" };
+// Explore: what people ask their AI to do with Rendrr (examples, not anyone's data). Every card leads to the MCP page.
+const CW_CARDS = [["Cut a 40 minute podcast into 10 shorts", "clipping", ["Shorts", "monitor"], ["Podcast", "mic"]], ["Add captions that pop on every word", "talking-head", ["Captions", "cc"], ["Talking head", "user"]], ["Put b-roll on the exact words", "documentary", ["B-roll", "film"], ["Ads", "zap"]], ["Match the look of a photo you love", "cinematic", ["Color", "spark"], ["Any video", "image"]], ["Remove every um and long pause", "listicle", ["Editing", "scissors"], ["Talking head", "user"]], ["Recreate a reference ad with my footage", "ugc-ad", ["Reference", "copy"], ["Ads", "zap"]], ["Motion graphics titles for a product demo", "motion-graphics", ["Graphics", "layers"], ["Motion", "layers"]], ["Reframe a wide video to vertical", "split-screen", ["Reframe", "monitor"], ["Shorts", "monitor"]]];
+function ClaudeShowcase() {
+  const { go } = useNav();
+  return html`<section class="cw" id="claude-showcase" aria-labelledby="cw-title">
+    <h2 class="cw-t" id="cw-title"><span>Claude</span><span class="cw-logo"><${BrandLogo} brand="claude" size=${64} bare /></span><span>Rendrr</span></h2>
+    <p class="cw-s">Edit with your AI, render on your computer</p>
+    <div class="row cw-btns"><${Btn} icon="connect" id="cw-connect" onClick=${() => go("/connect")}>Connect Rendrr<//><${Btn} kind="secondary" id="cw-cases" onClick=${() => go("/connect")}>Explore use cases<//></div>
+    <div class="cw-grid">${CW_CARDS.map(([t, type, a, b]) => html`<button type="button" key=${t} class="cw-c" onClick=${() => go("/connect")}><${StyleVideo} s=${{ ori: ["16:9"], type, captionLook: "bold" }} ori="16:9" className="fill" /><div class="t"><b>${t}</b><span class="tg"><span><${Icon} name=${a[1]} size="13" />${a[0]}</span><span><${Icon} name=${b[1]} size="13" />${b[0]}</span></span></div></button>`)}</div>
+    <${Btn} kind="secondary" size="sm" className="cw-all" id="cw-all" onClick=${() => go("/connect")}>See all<${Icon} name="chev" size="14" /><//>
+  </section>`;
+}
 function ExploreFeed({ types, embedded, title = "Explore", sub }) {
   const { go } = useNav(); const toast = useToast(); const { requireUser, user } = useApp();
   // The switch shows on Explore and on every category page from the header (Clipping, Talking head, Ads...): the
   // header is how the videos are split, so a category page shows that category's presets or community videos.
   // Rendrr presets is the default; a link to a published video (?v=) or ?side=community opens the community side.
   const hasSwitch = !embedded;
+  const home = !embedded && !types; // Explore itself, not a category page
   const [side, setSide] = useState(() => { if (!hasSwitch || typeof window === "undefined") return "community"; const p = new URL(window.location.href).searchParams; return p.get("v") || p.get("side") === "community" ? "community" : "presets"; });
+  useEffect(() => { if (!hasSwitch) return; const on = (e) => (e.detail === "community" || e.detail === "presets") && setSide(e.detail); window.addEventListener("rendrr:explore-side", on); return () => window.removeEventListener("rendrr:explore-side", on); }, [hasSwitch]);
   useEffect(() => { if (!hasSwitch) return; const u = new URL(window.location.href); const want = side === "community" ? "community" : null; if (u.searchParams.get("side") === want) return; if (want) u.searchParams.set("side", want); else u.searchParams.delete("side"); window.history.replaceState(null, "", u); }, [side]);
   const onCommunity = !hasSwitch || side === "community";
   const q = useAsync(() => api.listGallery(), []); const fq = useAsync(() => api.getStyleFilters(), []);
@@ -1065,24 +1128,29 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
     ${embedded ? html`<div class="row between">${sortSeg}${actions}</div>` : html`<div class="page-head"><div><h1 class="t-title">${title}</h1>${sub && html`<p class="muted">${sub}</p>`}</div>${!types && onCommunity && actions}</div>
     ${hasSwitch && html`<${ExploreSwitch} value=${side} onChange=${setSide} />`}
     ${onCommunity && html`<div class="row">${sortSeg}</div>`}`}
+    ${!onCommunity && home && html`<${OneClick} />`}
     ${!onCommunity && html`<div id="rendrr-presets"><${StylePacks} rendrrOnly wall hideFilters fixedTypes=${types} /></div>`}
     ${onCommunity && html`<${Async} q=${q} skeleton=${html`<${MasonrySkeleton} />`} whenEmpty=${html`<${EmptyState} icon="globe" title="The gallery is empty" text="Be the first. Publish a finished project and others can recreate it." action=${html`<${Btn} onClick=${() => setPublish(true)}>Publish a video<//>`} />`}>${(list) => {
       let shown = list.filter((g) => (!types || types.includes(g.style?.type)) && (ori === "All" || g.ori === ori) && (plat === "all" || g.platforms.includes(plat)) && (!mine || g.mine));
       shown = [...shown].sort((a, b) => sort === "newest" ? b.at - a.at : sort === "recreated" ? b.recreates - a.recreates : (b.likes * 3 + b.views / 100) - (a.likes * 3 + a.views / 100));
       const all = shown; shown = shown.slice(0, limit); shownRef.current = all;
       // Featured: the three most liked videos with a real export (any, when fewer have one).
-      const score = (g) => g.likes * 3 + g.views / 100; const ranked = [...list].sort((x, y) => score(y) - score(x));
+      // On Explore itself (no category) only horizontal (16:9) videos are featured; category pages mix shapes.
+      const score = (g) => g.likes * 3 + g.views / 100; const ranked = [...list].filter((g) => types || g.ori === "16:9").sort((x, y) => score(y) - score(x));
       const feat = (ranked.filter((g) => g.video).length >= 3 ? ranked.filter((g) => g.video) : ranked).slice(0, 3);
       return html`<div class="col" style="gap:12px">
         ${!embedded && !mine && html`<${FeaturedSlider} items=${feat} onOpen=${setOpen} /><${CreatorTicker} list=${list} />`}
-        ${shown.length === 0 ? html`<${EmptyState} icon="search" title="Nothing here yet" text=${mine ? "You have not published a video yet." : "Try another shape or platform."} action=${mine ? html`<${Btn} size="sm" onClick=${() => setPublish(true)}>Publish a video<//>` : null} />` : html`<${Masonry} items=${shown} oriOf=${(g) => g.ori} render=${(g) => html`<div key=${g.id} class="gcard" role="button" tabindex="0" data-g=${g.id} data-ori=${g.ori} onClick=${() => setOpen(g)} onKeyDown=${(e) => e.key === "Enter" && setOpen(g)}>
-            <${GalleryVideo} g=${g} />
-            <div class="gtop"><span class="gauthor" title=${g.title}><span class="gava">${initials(g.author)}</span><b>${g.mine && user ? "You" : g.author}</b></span></div>
-            <div class="gbot"><button class=${"glike" + (g.liked ? " on" : "")} aria-pressed=${g.liked} aria-label="Like" onClick=${(e) => like(e, g)}><${Icon} name="heart" size="14" /><${Roll} n=${g.likes} /></button>
-              <button class="grec" data-recreate=${g.id} disabled=${recreate === g.id} onClick=${(e) => startRecreate(e, g)}><${Icon} name="refresh" size="14" />${recreate === g.id ? "Opening…" : "Recreate"}</button></div>
-          </div>`} />`}
+        ${home && !mine && html`<${OneClick} />`}
+        ${shown.length === 0 ? html`<${EmptyState} icon="search" title="Nothing here yet" text=${mine ? "You have not published a video yet." : "Try another shape or platform."} action=${mine ? html`<${Btn} size="sm" onClick=${() => setPublish(true)}>Publish a video<//>` : null} />` : html`<div id="explore-wall"><${Masonry} items=${shown} oriOf=${(g) => g.ori} render=${(g) => html`<div key=${g.id} class="gcard vc" role="button" tabindex="0" data-g=${g.id} data-ori=${g.ori} aria-label=${g.title} onClick=${() => setOpen(g)} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && setOpen(g)}>
+            <${GalleryVideo} g=${g} /><i class="vc-sh" aria-hidden="true" />
+            <div class="gtop"><span class="gauthor" title=${g.author}><span class="gava">${initials(g.author)}</span><b>${g.mine && user ? "You" : g.author}</b></span></div>
+            <div class="gbot vc-bot"><b class="vc-ti">${g.title}</b>
+              <div class="vc-st"><span class="vc-views" title="Views"><${Icon} name="eye" size="16" />${fmtK(g.views || 0)}</span><button class=${"glike vc-lk" + (g.liked ? " on" : "")} aria-pressed=${!!g.liked} aria-label="Like" onClick=${(e) => like(e, g)}><${Icon} name=${g.liked ? "heartFill" : "heart"} size="16" /><${Roll} n=${g.likes} /></button></div>
+              <div class="vc-row"><button type="button" class="grec vc-rec" data-recreate=${g.id} disabled=${recreate === g.id} onClick=${(e) => startRecreate(e, g)}><${Icon} name="spark" size="16" />${recreate === g.id ? "Opening…" : "Recreate"}</button><span class="vc-th" aria-hidden="true">${g.poster ? html`<img src=${g.poster} alt="" loading="lazy" />` : html`<${StyleVideo} s=${g.style} ori=${g.ori} className="fill" />`}</span></div></div>
+          </div>`} /></div>`}
         ${all.length > shown.length && html`<div class="row" style="justify-content:center;padding:8px 0"><${Btn} kind="secondary" id="show-more" onClick=${() => setLimit((l) => l + 60)}>Show more (${all.length - shown.length} left)<//></div>`}
       </div>`; }}<//>`}
+    ${home && html`<${ClaudeShowcase} />`}
     ${open && html`<${GalleryViewer} g=${open} list=${shownRef.current} onPick=${setOpen} onClose=${closeOpen} like=${like} recreate=${startRecreate} unpublish=${unpublish} recreating=${recreate === open.id} />`}
 
     ${publish && html`<${PublishModal} plats=${plats} onClose=${() => setPublish(false)} onPublished=${(g) => { q.setData((d) => [g, ...(d || [])]); setPublish(false); setMine(true); }} />`}
