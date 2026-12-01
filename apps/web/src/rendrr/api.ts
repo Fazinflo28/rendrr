@@ -747,7 +747,93 @@ export const api: any = {
   getSettings: () => get("/account/settings"),
   updateSettings: (p: any) => patch("/account/settings", p),
   search: async (q: string) => (q.trim() ? get(`/search?q=${enc(q.trim())}`) : []),
+
+  // ---- community: profiles, the feed, chat, creators and the Academy (community-api.md) ----
+  // Profiles. Handles are 3 to 24 of a-z, 0-9 and _; a taken one answers 409 "handle-taken".
+  getMyCommunityProfile: () => get("/community/me"),
+  updateMyCommunityProfile: (body: { handle?: string; name?: string; bio?: string; links?: Record<string, string>; coverKey?: string }) => patch("/community/me", body),
+  /** A cover picture: straight to storage through a one-time link, then kept on the profile. */
+  uploadProfileCover: async (file: File, onProgress?: (pct: number) => void) => {
+    if (!/^image\//.test(file.type)) throw fail("Pick a picture (JPG, PNG or WebP).");
+    const { uploadUrl, key } = await post("/community/me/cover-upload", { contentType: file.type, bytes: file.size });
+    await putFile(uploadUrl, file, onProgress);
+    return patch("/community/me", { coverKey: key });
+  },
+  getPublicProfile: (handle: string) => get(`/u/${enc(handle)}`),
+  listUserWorks: async (handle: string) => (await get(`/u/${enc(handle)}/works`)).items || [],
+  listUserShorts: async (handle: string) => (await get(`/u/${enc(handle)}/shorts`)).items || [],
+  listUserPosts: (handle: string, cursor?: string | null) => get(`/u/${enc(handle)}/posts${cursor ? "?cursor=" + enc(cursor) : ""}`),
+  listFollowers: async (handle: string) => (await get(`/u/${enc(handle)}/followers`)).users || [],
+  listFollowing: async (handle: string) => (await get(`/u/${enc(handle)}/following`)).users || [],
+  /** Follow (on) or unfollow someone: { following, followers }. */
+  setFollow: (handle: string, on: boolean) => (on ? post(`/u/${enc(handle)}/follow`) : del(`/u/${enc(handle)}/follow`)),
+
+  // Feed. A reply is a post with parentId.
+  getFeed: (tab: "foryou" | "following" = "foryou", cursor?: string | null) => get(`/feed?tab=${tab}${cursor ? "&cursor=" + enc(cursor) : ""}`),
+  createPost: (body: { text: string; videoKey?: string; ori?: string; galleryItemId?: string; parentId?: string }) => post("/posts", body),
+  /** A video for a post: uploaded straight to storage; its key goes with createPost. */
+  uploadPostVideo: async (file: File, onProgress?: (pct: number) => void) => {
+    if (!/^video\/(mp4|quicktime|webm)$/.test(file.type)) throw fail("Pick an MP4, MOV or WebM video.");
+    if (file.size > 500 * 1024 * 1024) throw fail("That video is over 500 MB. Pick a shorter one.");
+    const { uploadUrl, key } = await post("/posts/video-upload", { contentType: file.type, bytes: file.size });
+    await putFile(uploadUrl, file, onProgress);
+    return key as string;
+  },
+  getPost: (id: string) => get(`/posts/${enc(id)}`),
+  deletePost: (id: string) => del(`/posts/${enc(id)}`),
+  likePost: (id: string, on = true) => (on ? post(`/posts/${enc(id)}/like`) : del(`/posts/${enc(id)}/like`)),
+  getTrending: () => get("/community/trending"),
+  getFollowSuggestions: async () => (await get("/community/suggestions")).users || [],
+
+  // Chat: channels, direct messages, reactions; live updates from /chat/live.
+  listChannels: () => get("/channels"),
+  listChannelMessages: (slug: string, before?: string | null) => get(`/channels/${enc(slug)}/messages${before ? "?before=" + enc(before) : ""}`),
+  sendChannelMessage: (slug: string, body: { text: string; replyToId?: string; attachmentKey?: string; attachmentName?: string }) => post(`/channels/${enc(slug)}/messages`, body),
+  /** A picture, video or file for a chat message (up to 50 MB): { key, name }. */
+  uploadChatFile: async (file: File, onProgress?: (pct: number) => void) => {
+    if (file.size > 50 * 1024 * 1024) throw fail("That file is over 50 MB. Pick a smaller one.");
+    const contentType = file.type || "application/octet-stream";
+    const { uploadUrl, key } = await post("/chat/attachment-upload", { contentType, bytes: file.size, name: file.name });
+    await putFile(uploadUrl, file, onProgress, contentType);
+    return { key: key as string, name: file.name };
+  },
+  reactToMessage: (id: string, emoji: string) => post(`/messages/${enc(id)}/react`, { emoji }),
+  editMessage: (id: string, text: string) => patch(`/messages/${enc(id)}`, { text }),
+  deleteMessage: (id: string) => del(`/messages/${enc(id)}`),
+  openDm: (handle: string) => post("/dms", { handle }),
+  listDmMessages: (id: string, before?: string | null) => get(`/dms/${enc(id)}/messages${before ? "?before=" + enc(before) : ""}`),
+  sendDmMessage: (id: string, body: { text: string; replyToId?: string; attachmentKey?: string; attachmentName?: string }) => post(`/dms/${enc(id)}/messages`, body),
+  /** Live chat events until the signal aborts; reconnects with a growing pause when the stream drops. */
+  readChatLive: async (onEvent: (e: any) => void, signal: AbortSignal) => {
+    let pause = 1000;
+    while (!signal.aborted) {
+      try {
+        await readEvents("/chat/live", (_ev, data) => { pause = 1000; if (data && typeof data === "object" && data.type) onEvent(data); }, signal);
+      } catch { /* dropped or refused: wait and try again */ }
+      if (signal.aborted) return;
+      await wait(pause); pause = Math.min(pause * 2, 30_000);
+    }
+  },
+
+  // Creators and the Academy (YouTube lessons; admins add and remove them).
+  listCreators: async (sort: "top" | "new" | "rising" = "top", q = "") => (await get(`/creators?sort=${sort}${q.trim() ? "&q=" + enc(q.trim()) : ""}`)).creators || [],
+  getAcademy: () => get("/academy"),
+  addAcademyVideo: (url: string, category: string) => post("/admin/academy", { url, category }),
+  removeAcademyVideo: (id: string) => del(`/admin/academy/${enc(id)}`),
 };
+
+/** Sends a file to a one-time storage link (PUT), with progress when asked. */
+function putFile(url: string, file: File, onProgress?: (pct: number) => void, contentType = file.type): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", url);
+    if (contentType) x.setRequestHeader("content-type", contentType); // the link is signed for this type
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100)); };
+    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(fail("The upload did not go through. Try again.", "upload")));
+    x.onerror = () => reject(fail("The upload did not go through. Check your connection and try again.", "network"));
+    x.send(file);
+  });
+}
 
 export const API_BASE = BASE;
 export { req, fail };

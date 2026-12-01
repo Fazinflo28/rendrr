@@ -99,8 +99,8 @@ const catRank = (c) => { const i = CAT_ORDER.indexOf(c.slug); return i < 0 ? CAT
 // Explore's side (Rendrr presets or community) changes in place when a menu link asks for it on the same page.
 const exploreSide = (go, side) => { go(side === "community" ? "/explore?side=community" : "/explore"); window.dispatchEvent(new CustomEvent("rendrr:explore-side", { detail: side })); };
 // Community menu next to the logo: picture tiles, a link list and a banner. Hover opens it on a mouse, a click anywhere.
-const CM_TILES = [["community", "Community", "fan"], ["/templates", "Templates", "fan2"], ["presets", "Rendrr presets", "mark"], ["/connect", "MCP", "claude"]];
-const CM_LINKS = [["community", "Explore community", "globe"], ["/templates", "Templates", "film"], ["presets", "Rendrr presets", "styles"], ["/download", "Download app", "download"], ["/connect", "MCP", "connect"], ["/pricing", "Plans", "zap"]];
+const CM_TILES = [["community", "Community", "fan"], ["/templates", "Templates", "fan2"], ["presets", "Rendrr presets", "mark"], ["/connect", "MCP", "claude"], ["/feed", "Feed", "feed"], ["/creators", "Creators", "creators"], ["/academy", "Academy", "academy"], ["/profile", "Your profile", "profile"]];
+const CM_LINKS = [["community", "Explore community", "globe"], ["/templates", "Templates", "film"], ["presets", "Rendrr presets", "styles"], ["/download", "Download app", "download"], ["/connect", "MCP", "connect"], ["/pricing", "Plans", "zap"], ["/feed", "Feed", "feed"], ["/creators", "Creators", "usersThree"], ["/academy", "Academy", "academy"], ["/profile", "Your profile", "user"]];
 function CommunityMenu() {
   const { go } = useNav(); const [open, setOpen] = useState(false); const wrap = useRef(null); const t = useRef(0);
   useEffect(() => {

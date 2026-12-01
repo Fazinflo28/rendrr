@@ -67,6 +67,17 @@ model User {
   sounds      Sound[]
   usageRecords UsageRecord[]
   invoices    BillingInvoice[]
+  // Community (relations only)
+  profile        Profile?
+  following      Follow[]          @relation("follower")
+  followers      Follow[]          @relation("followed")
+  posts          Post[]
+  postLikes      PostLike[]
+  chatMessages   ChatMessage[]
+  reactions      MessageReaction[]
+  dmsA           DmThread[]        @relation("dmA")
+  dmsB           DmThread[]        @relation("dmB")
+  chatReads      ChatRead[]
 }
 
 // More logins that open the same Rendrr account: for example the Google account someone used for the AI connector
@@ -496,6 +507,7 @@ model GalleryItem {
   priceCents    Int           @default(0)
   gets          Int           @default(0)
   savedBy       TemplateSave[]
+  posts         Post[]
 }
 
 /// A template in someone's library: a free one they saved, or (once payments are on) one they bought. What they paid
@@ -812,4 +824,155 @@ model StripeEvent {
   id        String   @id
   type      String
   createdAt DateTime @default(now())
+}
+
+// ---------------- Community ----------------
+// A creator's public profile: the handle (unique, lowercase a-z 0-9 _), bio, cover, links and badges. Made on the
+// first community call from the display name (never the email).
+model Profile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handle    String   @unique
+  bio       String   @default("")
+  coverKey  String?
+  links     Json     @default("{}")
+  badges    String[] @default([])
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Follow {
+  followerId  String
+  follower    User     @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  followingId String
+  followed    User     @relation("followed", fields: [followingId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@id([followerId, followingId])
+  @@index([followingId, createdAt])
+}
+
+// A feed post (a reply when parentId is set): text, an uploaded video or a shared Explore item.
+model Post {
+  id            String       @id @default(cuid())
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text          String       @default("")
+  videoKey      String?
+  posterKey     String?
+  ori           String?      // vertical | horizontal (an uploaded video)
+  galleryItemId String?
+  galleryItem   GalleryItem? @relation(fields: [galleryItemId], references: [id], onDelete: SetNull)
+  parentId      String?
+  parent        Post?        @relation("replies", fields: [parentId], references: [id], onDelete: Cascade)
+  children      Post[]       @relation("replies")
+  tags          String[]     @default([])
+  mentions      String[]     @default([])
+  likes         Int          @default(0)
+  replies       Int          @default(0)
+  createdAt     DateTime     @default(now())
+  likedBy       PostLike[]
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([parentId, createdAt])
+}
+
+model PostLike {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, postId])
+  @@index([postId])
+}
+
+model Channel {
+  id        String        @id @default(cuid())
+  slug      String        @unique
+  name      String
+  topic     String        @default("")
+  kind      String        @default("text") // text | announce (admins post)
+  position  Int           @default(0)
+  createdAt DateTime      @default(now())
+  messages  ChatMessage[]
+}
+
+// A direct message thread between two people (userAId sorts before userBId).
+model DmThread {
+  id        String        @id @default(cuid())
+  userAId   String
+  userA     User          @relation("dmA", fields: [userAId], references: [id], onDelete: Cascade)
+  userBId   String
+  userB     User          @relation("dmB", fields: [userBId], references: [id], onDelete: Cascade)
+  lastAt    DateTime      @default(now())
+  createdAt DateTime      @default(now())
+  messages  ChatMessage[]
+
+  @@unique([userAId, userBId])
+  @@index([userBId])
+}
+
+// A chat message in a channel or a DM thread (one of the two).
+model ChatMessage {
+  id             String            @id @default(cuid())
+  channelId      String?
+  channel        Channel?          @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  dmId           String?
+  dm             DmThread?         @relation(fields: [dmId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text           String            @default("")
+  mentions       String[]          @default([])
+  replyToId      String?
+  replyTo        ChatMessage?      @relation("chatReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  repliedBy      ChatMessage[]     @relation("chatReplies")
+  attachmentKey  String?
+  attachmentName String?
+  attachmentKind String?           // image | video | file
+  attachmentSize Int?
+  editedAt       DateTime?
+  createdAt      DateTime          @default(now())
+  reactions      MessageReaction[]
+
+  @@index([channelId, createdAt])
+  @@index([dmId, createdAt])
+}
+
+model MessageReaction {
+  messageId String
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji     String
+  createdAt DateTime    @default(now())
+
+  @@id([messageId, userId, emoji])
+}
+
+// Where each person has read up to, per channel ("c:<channelId>") or DM thread ("d:<threadId>").
+model ChatRead {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key        String
+  lastReadAt DateTime @default(now())
+
+  @@id([userId, key])
+}
+
+// A YouTube lesson on the Academy page, added by an admin.
+model AcademyVideo {
+  id        String   @id @default(cuid())
+  youtubeId String
+  title     String
+  category  String
+  minutes   Int?
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([position])
 }
