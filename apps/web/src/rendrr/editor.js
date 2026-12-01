@@ -5,7 +5,7 @@
 // The editor's parts live in ./editor/ (layers, the Text, Clip and Audio tools, panels); this file holds the page.
 // The timeline logic and the render plan are shared with the server: the editor edits with the connector's own ops,
 // draws and plays the edit exactly as the connector changes it and the renderer renders it.
-import { Async, Btn, Icon, Modal, MoreMenu, Player, fmtAgo, fmtTime, html, initials, useApp, useAsync, useCallback, useEffect, useMemo, useNav, usePlayback, useRef, useState, useToast } from "./ui";
+import { Async, Btn, Icon, Live, Modal, MoreMenu, Player, fmtAgo, fmtTime, html, initials, useApp, useAsync, useCallback, useEffect, useMemo, useNav, usePlayback, useRef, useState, useToast } from "./ui";
 import { api } from "./api";
 import { isSortedByTime, lastWordAtOrBefore, lineOfWord, wordIndexById } from "./words";
 import { ASPECT_RATIO, StyleRulesSchema, aiName, decodeClipPicks, encodeClipPicks, applyOp, areaAt, asSequence, audioSettings, elementKeys, findTemplate, handoffTarget, isCaptionMarker, layoutTimeline, liveFrame, lookTags, objectBoxAt, sequenceClock, sequenceView } from "@rendrr/shared";
@@ -638,7 +638,8 @@ function EditorInner({ project, reload, ai, keep }) {
   const resolve = async (c) => { try { const u = await api.resolveComment(c.id, !c.resolved); setComments((x) => x.map((i) => (i.id === c.id ? { ...i, resolved: u.resolved } : i))); } catch (e) { toast(e.message); } };
   // Pins: click the picture to leave a comment on that spot (pins.js); off while drawing or placing a colour shape.
   const addPin = async ({ time, x, y, text }) => { const c = await api.addProjectComment(project.id, { time, x, y, text }); setComments((l) => [...l, c].sort((a, b) => a.time - b.time)); return c; };
-  const pinLayer = html`<${PinLayer} projectId=${project.id} comments=${comments} pb=${pb} me=${user?.name || "You"} off=${cDraw || (rtab === "color" && !!colorMode)} onAdd=${addPin} onResolve=${resolve} />`;
+  // The pins follow the playhead every frame (inside Live, with its pb).
+  const pinLayerFor = (lpb) => html`<${PinLayer} projectId=${project.id} comments=${comments} pb=${lpb} me=${user?.name || "You"} off=${cDraw || (rtab === "color" && !!colorMode)} onAdd=${addPin} onResolve=${resolve} />`;
   // "Send to Claude": the open comments go to the AI the user connected. MCP cannot push into a chat, so the AI's chat
   // opens with them ready, and Rendrr tells that AI on its next tool call too.
   const [aiConn, setAiConn] = useState(null); // { claude, chatgpt }: connected or not; null while loading
@@ -647,6 +648,7 @@ function EditorInner({ project, reload, ai, keep }) {
   const sendTo = aiConn ? handoffTarget(aiConn, aiPick) : null;
   const [aiMenu, setAiMenu] = useState(false); const [aiSending, setAiSending] = useState(false);
   const openCount = comments.filter((c) => !c.resolved).length;
+  const openMarks = useMemo(() => comments.filter((c) => c.time > 0 && !c.resolved), [comments]);
   const sendToAi = async (which = sendTo) => {
     if (!which || aiSending) return;
     setAiMenu(false); setAiPick(which);
@@ -777,10 +779,10 @@ function EditorInner({ project, reload, ai, keep }) {
                 <p class="t-small muted">${reference ? `Recreating "${reference.name}". ` : ""}Pick your raw video: it is framed for this ${S.aspect} edit by itself.</p>
                 <${Btn} id="add-footage-first" icon="plus" disabled=${adopting} onClick=${() => setAddOpen(true)}>${adopting ? "Adding your footage…" : "Add your footage"}<//></div>`
             : watch
-            ? html`<${Player} tools key="watch" style=${{ height: "100%", maxWidth: "100%" }} pb=${wpb} duration=${watch.seconds || 1} aspect=${S.aspect} src=${watch.url} />`
+            ? html`<${Live} pb=${wpb}>${(t, lpb) => html`<${Player} tools key="watch" style=${{ height: "100%", maxWidth: "100%" }} pb=${lpb} duration=${watch.seconds || 1} aspect=${S.aspect} src=${watch.url} />`}<//>`
             : !plan ? html`<div class="state" style="margin:auto"><div class="ico"><${Icon} name="scissors" /></div><b class="t-label">Everything is cut</b><p class="t-small">Undo, or restore some words or clips.</p></div>`
-            : fresh ? html`<${Player} tools key="preview" style=${{ height: "100%", maxWidth: "100%" }} pb=${pb} duration=${dur} aspect=${S.aspect} src=${project.previewUrl} overlay=${drawOverlay || inkOverlay} marks=${comments.filter((c) => c.time > 0 && !c.resolved)} onMark=${(c) => { pb.setPlaying(false); pb.seek(c.time); setSide("comments"); openPin(c); }}>${pinLayer}<//>`
-            : html`<${Player} tools key="edit" style=${{ height: "100%", maxWidth: "100%" }} pb=${pb} duration=${dur} aspect=${S.aspect} media=${Object.values(urls).some(Boolean) && html`<${SeqMedia} plan=${plan} clock=${clock} time=${pb.time} playing=${pb.playing} urls=${urls} sounds=${media.audio} aspect=${S.aspect} pb=${pb} broll=${media.broll} luts=${luts} mattes=${mattes} />`} caption=${frame?.caption} captionLook=${S.captionLook} zoom=${frame?.zoom || 1} zoomTransition=${false} captionDrawn=${!!plan?.styledCaptions} overlay=${html`<${LiveOverlays} frame=${frame} clips=${lay.tracks.v3} media=${media} aspect=${S.aspect} playing=${pb.playing} plan=${plan} luts=${luts} mattes=${mattes} person=${plan?.person ? html`<${PersonLayer} plan=${plan} frame=${frame} mattes=${mattes} zoom=${frame?.zoom || 1} luts=${luts} />` : null} />${rtab === "color" && shapeClip ? html`<${MaskOverlay} shapes=${colorShapes} mode=${colorMode} draft=${pathDraft} onPoint=${onColorPoint} onBox=${(b) => { setColorMode(null); setBoxDraft(b); }} />` : null}${drawOverlay || inkOverlay}`} marks=${comments.filter((c) => c.time > 0 && !c.resolved)} onMark=${(c) => { pb.setPlaying(false); pb.seek(c.time); setSide("comments"); openPin(c); }}>${pinLayer}<//>`}</div>
+            : fresh ? html`<${Live} pb=${pb}>${(t, lpb) => html`<${Player} tools key="preview" style=${{ height: "100%", maxWidth: "100%" }} pb=${lpb} duration=${dur} aspect=${S.aspect} src=${project.previewUrl} overlay=${drawOverlay || inkOverlay} marks=${openMarks} onMark=${(c) => { pb.setPlaying(false); pb.seek(c.time); setSide("comments"); openPin(c); }}>${pinLayerFor(lpb)}<//>`}<//>`
+            : html`<${Live} pb=${pb}>${(t, lpb) => { const fr = liveFrame(plan, t, clock); return html`<${Player} tools key="edit" style=${{ height: "100%", maxWidth: "100%" }} pb=${lpb} duration=${dur} aspect=${S.aspect} media=${Object.values(urls).some(Boolean) && html`<${SeqMedia} plan=${plan} clock=${clock} time=${t} playing=${pb.playing} urls=${urls} sounds=${media.audio} aspect=${S.aspect} pb=${pb} broll=${media.broll} luts=${luts} mattes=${mattes} />`} caption=${fr?.caption} captionLook=${S.captionLook} zoom=${fr?.zoom || 1} zoomTransition=${false} captionDrawn=${!!plan?.styledCaptions} overlay=${html`<${LiveOverlays} frame=${fr} clips=${lay.tracks.v3} media=${media} aspect=${S.aspect} playing=${pb.playing} plan=${plan} luts=${luts} mattes=${mattes} person=${plan?.person ? html`<${PersonLayer} plan=${plan} frame=${fr} mattes=${mattes} zoom=${fr?.zoom || 1} luts=${luts} />` : null} />${rtab === "color" && shapeClip ? html`<${MaskOverlay} shapes=${colorShapes} mode=${colorMode} draft=${pathDraft} onPoint=${onColorPoint} onBox=${(b) => { setColorMode(null); setBoxDraft(b); }} />` : null}${drawOverlay || inkOverlay}`} marks=${openMarks} onMark=${(c) => { pb.setPlaying(false); pb.seek(c.time); setSide("comments"); openPin(c); }}>${pinLayerFor(lpb)}<//>`; }}<//>`}</div>
         </div>
         <aside class="panel ed-insp" id="inspector" aria-label="Comments, your AI and the selected clip">
           <div class="side-tabs" role="tablist" aria-label="Right panel">
@@ -870,7 +872,7 @@ function EditorInner({ project, reload, ai, keep }) {
       <div class="tl">
       <div class="tl-bar">
         <div class="row" style="gap:6px"><${Btn} kind="quiet" size="xs" icon=${pb.playing ? "pause" : "play"} aria-label=${pb.playing ? "Pause" : "Play"} onClick=${pb.toggle} />
-          <span class="mono t-small tc-ro" title=${"Minutes:seconds:frames at " + fpsText(FPS) + " fps"}><b>${fmtTC(pb.time, FPS)}</b><span class="muted"> / ${fmtTC(dur, FPS)}</span></span></div>
+          <span class="mono t-small tc-ro" title=${"Minutes:seconds:frames at " + fpsText(FPS) + " fps"}><b><${Live} pb=${pb}>${(t) => fmtTC(t, FPS)}<//></b><span class="muted"> / ${fmtTC(dur, FPS)}</span></span></div>
         <div class="tl-acts">
           <span class="tool-set" role="radiogroup" aria-label="Tool">${TOOLS.map(([k, key, label, hint]) => html`<button key=${k} class=${"tool icon" + (tool === k ? " on" : "")} id=${"tool-" + k} role="radio" aria-checked=${tool === k} aria-label=${label} data-tip=${label + " (" + key + "): " + hint} onClick=${() => setTool(k)}><${Icon} name=${TOOL_ICON[k]} size="16" /></button>`)}</span>
           <i class="tbar-sep" />
@@ -911,7 +913,7 @@ function EditorInner({ project, reload, ai, keep }) {
                 onPointerDown=${clipDown(k, c)}>${k === "v1" && !gone && html`<${Filmstrip} url=${urls[c.sourceVideoId || main]} from=${c.sourceIn} to=${c.sourceOut} width=${(c.end - c.start) * zoom} rotate=${c.rotate || 0} />`}${fadesOf(k, c)}${marksOf(k, c)}<span class="h l" onPointerDown=${edgeDown(k, c, "l")} /><span class="cl">${clipText(k, c)}</span>${fx && (c.end - c.start) * zoom > 44 && html`<button class="fxb" data-fx=${c.id} title=${"Effects: " + fx + " (opens Color)"} aria-label=${"Effects on this clip: " + fx} onPointerDown=${(e) => { e.stopPropagation(); setSel({ track: k, id: c.id }); setRtab("color"); }}>fx</button>`}<span class="h r" onPointerDown=${edgeDown(k, c, "r")} /></div>`; })}
             ${k === "v1" && drop != null && html`<div class="tl-drop" id="drop-marker" style=${{ left: px(drop) - 1 }} />`}
           </div>`)}
-          <div class="playhead" id="playhead" style=${{ left: px(pb.time) - 1 }}><i /></div>
+          <${Live} pb=${pb}>${(t) => html`<div class="playhead" id="playhead" style=${{ left: 0, transform: `translateX(${px(t) - 1}px)`, willChange: "transform" }}><i /></div>`}<//>
         </div></div>
       </div>
     </div>

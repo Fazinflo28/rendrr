@@ -345,7 +345,7 @@ const repaint = (el) => { if (el.paused) { try { el.currentTime = el.currentTime
 // One footage stretch as the render fits it: turned, fitted (cover, 40% down), framed, moved by its keyframes.
 // Phase 6: with `gl` (the clip, or another part of this video, has a look) the picture is drawn through the look canvas
 // with the render's numbers; the <video> stays as the clock, hidden. `look` null there draws it plain.
-function Footage({ id, url, rotate, framing, motion, aspect, refFn, on = true, gl = false, look = null, plan = null, luts, card = null, matte = null, flip = null, anchor = null, t0 = 0, rate = 1 }) {
+function Footage({ id, url, rotate, framing, motion, aspect, refFn, on = true, gl = false, look = null, plan = null, luts, card = null, matte = null, flip = null, anchor = null, t0 = 0, rate = 1, preload = "auto" }) {
   const vEl = useRef(null); const [noGl, setNoGl] = useState(false);
   // Reframed (the framing's focus): the fit cuts around that point, which needs the video's own size.
   const [nat, setNat] = useState(null);
@@ -358,7 +358,7 @@ function Footage({ id, url, rotate, framing, motion, aspect, refFn, on = true, g
   const moved = framing && (framing.scale !== 1 || framing.x || framing.y);
   const fx = (moved ? `translate(${framing.x * 100}%, ${framing.y * 100}%) scale(${framing.scale})` : "") + flipCss(flip);
   return html`<div style=${{ position: "absolute", inset: 0, ...motionCss(motion, anchor) }}>${layer(card?.shadow)}<div data-flip=${flip || null} style=${{ position: "absolute", inset: 0, transform: fx.trim() || "none" }}>
-    <video ref=${(el) => { vEl.current = el; refFn?.(el); if (focus) sized(el); }} onLoadedMetadata=${(e) => focus && sized(e.currentTarget)} data-on=${on ? "1" : "0"} data-video=${id} src=${url} crossOrigin="anonymous" muted playsInline preload="auto" style=${{ objectFit: "cover", background: drawn ? "transparent" : "#000", ...fitVideoStyle(rotate || 0, aspect, crop), ...(drawn ? { opacity: 0 } : {}) }} />
+    <video ref=${(el) => { vEl.current = el; refFn?.(el); if (focus) sized(el); }} onLoadedMetadata=${(e) => focus && sized(e.currentTarget)} data-on=${on ? "1" : "0"} data-video=${id} src=${url} crossOrigin="anonymous" muted playsInline preload=${preload} style=${{ objectFit: "cover", background: drawn ? "transparent" : "#000", ...fitVideoStyle(rotate || 0, aspect, crop), ...(drawn ? { opacity: 0 } : {}) }} />
     ${drawn && html`<${LookCanvas} videoRef=${vEl} look=${look} W=${plan.width} H=${plan.height} rotate=${rotate || 0} fitY=${0.4} focus=${focus} luts=${luts} onFail=${() => setNoGl(true)} matte=${matte} t0=${t0} rate=${rate} fps=${plan.fps || 30} />`}
   </div>${layer(card?.border)}</div>`;
 }
@@ -401,6 +401,10 @@ function SeqMedia({ plan, clock, time, playing, urls, sounds = {}, aspect, pb, b
   const jl = useMemo(() => plan.sound.some((s) => { const p = plan.parts.find((x) => s.start >= x.start - 1e-3 && s.start < x.end); return !p || p.videoId !== s.videoId || Math.abs((p.srcIn - p.start) - (s.srcIn - s.start)) > 0.02; }), [plan]);
   // Transitions with both sides drawn, near the playhead: their elements wait on their first frame.
   const near = useMemo(() => (plan.transitions || []).filter((x) => x.a.length && x.end > x.start && time > x.start - 3 && time < x.end + 0.5), [plan, Math.floor(time * 2)]);
+  // Speed (Dec 1): like Premiere, the video on screen and the ones that come up in the next 10 s load ahead; the
+  // others load only their size and length until they are near (they used to download all at once as the edit opened,
+  // each taking the network from the one on screen).
+  const soon = useMemo(() => new Set(plan.parts.filter((x) => x.end > time - 1 && x.start < time + 10).map((x) => x.videoId)), [plan, Math.floor(time)]);
   useEffect(() => {
     pb.attachGate?.(() => {
       const el = part && vref.current[part.videoId];
@@ -463,7 +467,7 @@ function SeqMedia({ plan, clock, time, playing, urls, sounds = {}, aspect, pb, b
     ${plan.sources.map((id) => {
     const on = part?.videoId === id; const p = on ? part : plan.parts.find((x) => x.videoId === id);
     return html`<div key=${id} style=${{ position: "absolute", inset: 0, visibility: on ? "visible" : "hidden" }}>
-      ${urls[id] ? html`<${Footage} id=${id} url=${urls[id]} rotate=${p?.rotate} framing=${p?.framing} flip=${p?.flip} anchor=${on ? fr.motionAnchor : null} motion=${on ? fr.motion : null} aspect=${aspect} on=${on} gl=${glVideo.has(id)} look=${on && fr.lookId ? looks[fr.lookId] : null} matte=${on && fr.lookId ? matteOf(looks[fr.lookId]) : null} plan=${plan} luts=${luts} card=${p ? cards[p.clipIds[0]] : null} t0=${on && p ? p.srcIn : 0} rate=${on && p ? Math.abs(rateOf(p)) || 1 : 1} refFn=${(el) => { if (el) vref.current[id] = el; else delete vref.current[id]; }} />`
+      ${urls[id] ? html`<${Footage} id=${id} url=${urls[id]} rotate=${p?.rotate} framing=${p?.framing} flip=${p?.flip} anchor=${on ? fr.motionAnchor : null} motion=${on ? fr.motion : null} aspect=${aspect} on=${on} preload=${on || soon.has(id) ? "auto" : "metadata"} gl=${glVideo.has(id)} look=${on && fr.lookId ? looks[fr.lookId] : null} matte=${on && fr.lookId ? matteOf(looks[fr.lookId]) : null} plan=${plan} luts=${luts} card=${p ? cards[p.clipIds[0]] : null} t0=${on && p ? p.srcIn : 0} rate=${on && p ? Math.abs(rateOf(p)) || 1 : 1} refFn=${(el) => { if (el) vref.current[id] = el; else delete vref.current[id]; }} />`
         : on && html`<div style="position:absolute;inset:0;display:grid;place-items:center;background:#000;color:#999"><span class="t-small">No preview copy of this video</span></div>`}
       ${urls[id] && html`<audio ref=${(el) => { if (el) aref.current[id] = el; else delete aref.current[id]; }} data-sound=${id} src=${urls[id]} crossOrigin="anonymous" preload=${jl ? "auto" : "none"} />`}
     </div>`;
