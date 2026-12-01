@@ -537,10 +537,17 @@ export const api: any = {
 
   // ---- community gallery ----
   listGallery: async () => emptyIf(await get("/gallery")),
-  publishToGallery: ({ projectId, title, platforms, allowRecreate }: any) => {
+  publishToGallery: ({ projectId, title, platforms, allowRecreate, priceCents }: any) => {
     if (!projectId) throw fail("Pick a project to publish.");
-    return post("/gallery", { projectId, title, platforms, allowRecreate });
+    return post("/gallery", { projectId, title, platforms, allowRecreate, ...(priceCents ? { priceCents } : {}) });
   },
+  // ---- template marketplace: a free template goes into the library in one tap; a paid one answers
+  // "premium-soon" until checkout opens. Creators set any price and see their earnings. ----
+  getMarketTemplate: (id: string) => post(`/gallery/${enc(id)}/get`),
+  setTemplatePrice: (id: string, priceCents: number) => patch(`/gallery/${enc(id)}/price`, { priceCents }),
+  myTemplateLibrary: async () => emptyIf(await get("/me/templates")),
+  forgetTemplate: (id: string) => del(`/me/templates/${enc(id)}`),
+  myEarnings: () => get("/me/earnings"),
   unpublishFromGallery: (id: string) => del(`/gallery/${enc(id)}`),
   likeGalleryItem: (id: string) => post(`/gallery/${enc(id)}/like`),
   countRecreate: (id: string) => post(`/gallery/${enc(id)}/recreate`),

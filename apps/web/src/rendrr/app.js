@@ -2,6 +2,7 @@
 // Ported from ui/rendrr-ui-v2.html (app script). The route is the real URL (Next.js); `go` pushes it.
 // Screen paths:
 //   /explore (public)  /create/:cat (public, actions gated)  /styles (public)  /library  /library/:id  /projects  /projects/:id
+//   /my-templates (templates saved, bought or made)  /earnings (what templates earned)
 //   /pricing (public: the plans)  /download (public: the Mac and Windows apps)  /editor/:id  /review/:token  /connect  /usage (Usage & billing)  /billing (its Billing tab)  /admin (team)  /settings
 //   Login is a modal over Explore (Higgsfield-style): browse free, act after logging in. /login opens that modal.
 import { usePathname, useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ import { AdminPage } from "./admin";
 import { PricingPage } from "./pricing";
 import { DownloadPage } from "./download";
 import { TemplatesPage, TemplatePage } from "./templates";
+import { MyTemplatesPage, EarningsPage } from "./market";
 import { EditorPage } from "./editor";
 import { api } from "./api";
 const ROUTES = [
@@ -26,6 +28,8 @@ const ROUTES = [
   [/^\/templates\/([^/]+)$/, (m) => html`<${TemplatePage} key=${m[1]} id=${m[1]} />`, { pub: true }],
   [/^\/pricing$/, () => html`<${PricingPage} />`, { pub: true }],
   [/^\/download$/, () => html`<${DownloadPage} />`, { pub: true }],
+  [/^\/my-templates$/, () => html`<${MyTemplatesPage} />`],
+  [/^\/earnings$/, () => html`<${EarningsPage} />`],
   [/^\/library$/, () => html`<${AssetsPage} section="videos" />`],
   [/^\/assets$/, () => html`<${AssetsPage} section="all" />`],
   [/^\/assets\/(videos|images|elements|audio|favorites|trash)$/, (m) => html`<${AssetsPage} key=${m[1]} section=${m[1]} />`],

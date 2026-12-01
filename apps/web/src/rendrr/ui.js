@@ -414,8 +414,7 @@ function Player({ pb, duration, caption, captionDrawn = false, captionLook = "cl
       ${caption && !captionDrawn && html`<div class=${"cap " + captionLook}>${caption}</div>`}
       ${tools && html`<div class="tc mono">${fmtTime(pb.time, true)}<span class="q-badge">${effective}</span></div>`}
       ${switching && html`<div class="q-switch"><span class="dot brand pulse" />Switching to ${effective}</div>`}
-      ${!pb.playing && !switching && html`<div class="big"><button aria-label="Play" onClick=${(e) => { e.stopPropagation(); pb.toggle(); }}><${Icon} name="play" /></button></div>`}
-      ${children}
+            ${children}
     </div></div>
     ${showControls && html`<div class="controls">
       <button class="btn icon sm quiet" aria-label=${pb.playing ? "Pause" : "Play"} onClick=${pb.toggle}><${Icon} name=${pb.playing ? "pause" : "play"} /></button>

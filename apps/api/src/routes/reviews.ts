@@ -251,6 +251,7 @@ export default async function reviews(app: FastifyInstance) {
       const g = await prisma.galleryItem.create({ data: {
         projectId: p.id, userId: me.id, author: me.name || "Someone", title: (input.title || p.name).slice(0, 200), styleId: galleryStyleOf(p), ori: p.aspect,
         platforms: input.platforms?.length ? input.platforms : ["instagram"], allowRecreate: input.allowRecreate !== false, recipe,
+        priceCents: input.priceCents ?? 0,
       } });
       await prisma.reference.create({ data: { id: g.id, userId: me.id, name: g.title, recipe } }).catch(() => {});
       // The real video: the edit's export copied to the item now, or a preview started if it has none yet.

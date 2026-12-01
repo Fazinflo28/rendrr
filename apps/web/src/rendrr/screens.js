@@ -6,6 +6,7 @@ import {
   Masonry, MasonrySkeleton, MoreMenu, Dropdown, useNav, useApp, Live,
 } from "./ui";
 import { PinLayer, openPin, isPinned } from "./pins";
+import { PriceTag, PremiumSoonModal, PriceField, ViewerPrice, isPaid, canUse, priceLabel } from "./market";
 import { api } from "./api";
 import { BrandLogo } from "./brandLogos";
 import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
@@ -122,7 +123,7 @@ function CommunityMenu() {
     </div>
   </div>`;
 }
-const MENU = [["/assets", "Assets", "library"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "MCP", "connect"]];
+const MENU = [["/assets", "Assets", "library"], ["/my-templates", "My templates", "layers"], ["/earnings", "Earnings", "gauge"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "MCP", "connect"]];
 // Rendrr's team also sees the admin panel.
 const menuFor = (user) => (user?.admin ? [...MENU, ["/admin", "Admin", "key"]] : MENU);
 function Shell({ children }) {
@@ -893,7 +894,8 @@ function GalleryVideo({ g, big }) {
   const src = g.poster ? g.video : g.video + "#t=0.1";
   // The window starts playing with sound; where the browser refuses sound without a tap, it plays muted instead.
   const start = (v) => { if (!v || v.dataset.started) return; v.dataset.started = "1"; v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); };
-  if (big) return html`<video class="gvid big" ref=${start} src=${src} poster=${g.poster || undefined} controls playsinline style=${{ aspectRatio: ar }} />`;
+  // No play button on any video in Rendrr: it plays on its own and a tap pauses it.
+  if (big) return html`<video class="gvid big" ref=${start} src=${src} poster=${g.poster || undefined} playsinline loop onClick=${(e) => { const v = e.currentTarget; if (v.paused) v.play().catch(() => {}); else v.pause(); }} style=${{ aspectRatio: ar }} />`;
   const play = () => { const v = ref.current; if (v) { v.muted = true; v.play().catch(() => {}); } };
   const stop = () => { const v = ref.current; if (v) { v.pause(); v.currentTime = 0; } };
   return html`<video ref=${ref} class="gvid" src=${src} poster=${g.poster || undefined} muted loop playsinline preload=${g.poster ? "none" : "metadata"} style=${{ aspectRatio: ar }} onMouseEnter=${play} onMouseLeave=${stop} />`;
@@ -944,9 +946,7 @@ function ViewerPlayer({ g }) {
   });
   return html`<div ref=${wrap} class=${"gv-player" + (paused ? " paused" : "")} style=${{ "--ar": ar }}>
     <video ref=${vid} class="gvid big" src=${src} poster=${g.poster || undefined} playsinline loop onClick=${toggle} onPlay=${() => setPaused(false)} onPause=${() => setPaused(true)} onVolumeChange=${(e) => setMuted(e.currentTarget.muted)} />
-    ${pop && html`<span class="gv-pop" key=${pop.n} aria-hidden="true"><${Icon} name=${pop.icon} size="26" /></span>`}
     <div class="gv-bar" onClick=${(e) => e.stopPropagation()}>
-      <button class="gv-b" aria-label=${paused ? "Play" : "Pause"} onClick=${toggle}><${Icon} name=${paused ? "play" : "pause"} size="16" /></button>
       <div ref=${scrub} class="gv-scrub" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
         onPointerDown=${(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); seekAt(e); }} onPointerMove=${(e) => (e.buttons & 1) && seekAt(e)}
         onKeyDown=${(e) => { const v = vid.current; if (!v?.duration || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return; e.preventDefault(); e.stopPropagation(); seekTo((v.currentTime + (e.key === "ArrowRight" ? 5 : -5)) / v.duration); }}><i class="gv-buf" /><i class="gv-fill" /><i class="gv-knob" /></div>
@@ -974,7 +974,7 @@ const gvFlip = (el, from) => {
 // Full-screen viewer for a gallery video: the video big over a blurred copy of itself, details on a glass panel,
 // the arrow keys for the next or last one, Esc or Back to close. The address carries ?v=<id>, so a link opens it.
 // Opened from a card, the video grows out of that card, and shrinks back into it on close.
-function GalleryViewer({ g, list, onPick, onClose, like, recreate, unpublish, recreating }) {
+function GalleryViewer({ g, list, onPick, onClose, like, recreate, unpublish, recreating, buy, save, forget, setPrice, saving }) {
   const i = list.findIndex((x) => x.id === g.id);
   const step = (d) => { if (i < 0 || list.length < 2) return; onPick(list[(i + d + list.length) % list.length]); };
   const root = useRef(null), media = useRef(null), closing = useRef(false), alive = useRef(true);
@@ -1008,9 +1008,9 @@ function GalleryViewer({ g, list, onPick, onClose, like, recreate, unpublish, re
       <div class="gv-head"><span class="gava">${initials(g.author)}</span><div class="gv-who"><b>${g.author}</b><span>${fmtAgo(g.at)}</span></div><button class="gv-x" aria-label="Close" onClick=${exit}><${Icon} name="x" size="18" /></button></div>
       <h2 class="gv-title">${g.title}</h2>
       <div class="gv-stats"><span><${Icon} name="heart" size="14" /><${Roll} n=${g.likes} /> likes</span><span><${Icon} name="refresh" size="14" /><${Roll} n=${g.recreates || 0} /> recreates</span></div>
-      ${!g.allowRecreate && html`<p class="t-small muted">The creator turned off recreate for this video.</p>`}
+      ${!g.allowRecreate && html`<p class="t-small muted">The creator turned off using this one as a template.</p>`}
       <div class="gv-actions">
-        <${Btn} id="recreate-open" icon="refresh" disabled=${!g.allowRecreate || recreating} onClick=${(e) => recreate(e, g)}>${recreating ? "Opening…" : "Recreate this"}<//>
+        <${ViewerPrice} key=${"p" + g.id} g=${g} busy=${recreating || saving} onUse=${recreate} onBuy=${buy} onSave=${save} onForget=${forget} onPrice=${(c) => setPrice(g, c)} />
         <div class="row" style="gap:8px"><${Btn} kind="secondary" icon="heart" className="grow" aria-pressed=${!!g.liked} onClick=${(e) => like(e, g)}>${g.liked ? "Liked" : "Like"} · <${Roll} n=${g.likes} /><//>${g.mine && html`<${Btn} kind="ghost" onClick=${() => unpublish(g)}>Remove from gallery<//>`}</div>
       </div>
       <${Breakdown} key=${"b" + g.id} g=${g} />
@@ -1050,7 +1050,7 @@ function HomePage() { return html`<${ExploreFeed} />`; }
 // and Community presets (right: videos people published, ready to recreate). The lime thumb slides to the side that is on.
 const EXPLORE_SIDES = [
   { value: "presets", label: "Rendrr presets", sub: "Made by Rendrr. Anyone can use them." },
-  { value: "community", label: "Community presets", sub: "Videos people published. Recreate any of them." },
+  { value: "community", label: "Community presets", sub: "Templates people published. Most are free; Premium ones are the creators' best." },
 ];
 function ExploreSwitch({ value, onChange }) {
   const at = Math.max(0, EXPLORE_SIDES.findIndex((o) => o.value === value));
@@ -1103,35 +1103,45 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
   const q = useAsync(() => api.listGallery(), []); const fq = useAsync(() => api.getStyleFilters(), []);
   const [ori, setOri] = useState("All"); const [plat, setPlat] = useState("all"); const [sort, setSort] = useState("trending"); const [mine, setMine] = useState(false);
   const [open, setOpen] = useState(null); const [publish, setPublish] = useState(false); const [recreate, setRecreate] = useState(null); const [limit, setLimit] = useState(60);
+  const [price, setPrice] = useState("all"); const [soon, setSoon] = useState(null); const [saving, setSaving] = useState(null);
   // The open video lives in the address (?v=<id>): Back closes it and a shared link opens it. shownRef = the videos on screen, for the arrow keys.
   const shownRef = useRef([]); const pushed = useRef(false);
   useEffect(() => { const u = new URL(window.location.href); const cur = u.searchParams.get("v"); const want = open?.id || null; if (cur === want) return; if (want) u.searchParams.set("v", want); else u.searchParams.delete("v"); if (want && !cur) { window.history.pushState(null, "", u); pushed.current = true; } else window.history.replaceState(null, "", u); }, [open?.id]);
   useEffect(() => { const onPop = () => { const id = new URL(window.location.href).searchParams.get("v"); pushed.current = false; setOpen(id ? (shownRef.current.find((x) => x.id === id) || null) : null); }; window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop); }, []);
   useEffect(() => { const id = new URL(window.location.href).searchParams.get("v"); if (id && q.data && !open) { const g = q.data.find((x) => x.id === id); if (g) setOpen(g); } }, [q.data]);
   const closeOpen = () => { if (pushed.current) { pushed.current = false; window.history.back(); } else setOpen(null); };
-  useEffect(() => { setLimit(60); }, [sort, mine, types]);
+  useEffect(() => { setLimit(60); }, [sort, mine, types, price]);
   const plats = fq.data?.platforms || []; const pl = (k) => (plats.find(([x]) => x === k) || [])[1] || k;
   const like = (e, g) => { e.stopPropagation(); requireUser(async () => { try { const u = await api.likeGalleryItem(g.id); q.setData((d) => d.map((i) => (i.id === g.id ? { ...i, ...u } : i))); if (open?.id === g.id) setOpen((o) => ({ ...o, ...u })); } catch (er) { toast(er.message); } }); };
   // Recreate: straight into the editor on an edit that waits for your footage, this video attached as its reference.
   const startRecreate = (e, g) => {
-    e?.stopPropagation(); if (!g.allowRecreate) { toast("The creator turned off recreate for this one."); return; }
+    e?.stopPropagation(); if (!g.allowRecreate) { toast("The creator turned off using this one as a template."); return; }
+    if (!canUse(g)) { buy(e, g); return; }
     requireUser(async () => {
       if (recreate) return; setRecreate(g.id); setOpen(null);
+      // A free template goes into the library as it is used, so it is there next time.
+      if (!g.mine && !g.saved) api.getMarketTemplate(g.id).then((r) => r?.item && patchItem(r.item)).catch(() => {});
       try { const p = await api.createProject({ waiting: true, reference: { kind: "recipe", id: g.id, name: g.title }, aspect: g.ori, name: "Recreate: " + g.title }); api.countRecreate(g.id); go("/editor/" + p.id); }
       catch (err) { toast(err.message); setRecreate(null); }
     });
   };
+  const patchItem = (u) => { q.setData((d) => (d || []).map((i) => (i.id === u.id ? { ...i, ...u } : i))); setOpen((o) => (o?.id === u.id ? { ...o, ...u } : o)); };
+  // Buy: checkout opens once a payment provider is connected; until then the server says premium-soon and nothing is charged.
+  const buy = (e, g) => { e?.stopPropagation(); requireUser(async () => { try { const r = await api.getMarketTemplate(g.id); if (r?.item) patchItem(r.item); toast("In your library", { icon: "check", tone: "brand" }); } catch (er) { if (er.code === "premium-soon" || er.status === 402) setSoon(g); else toast(er.message); } }); };
+  const save = (e, g) => { e?.stopPropagation(); requireUser(async () => { setSaving(g.id); try { const r = await api.getMarketTemplate(g.id); if (r?.item) patchItem(r.item); toast("Saved to your templates", { icon: "check", tone: "brand" }); } catch (er) { if (er.code === "premium-soon" || er.status === 402) setSoon(g); else toast(er.message); } finally { setSaving(null); } }); };
+  const forget = async (g) => { setSaving(g.id); try { await api.forgetTemplate(g.id); patchItem({ id: g.id, saved: false, gets: Math.max(0, (g.gets || 1) - 1) }); toast("Taken out of your templates"); } catch (er) { toast(er.message); } finally { setSaving(null); } };
+  const setItemPrice = async (g, cents) => { setSaving(g.id); try { const u = await api.setTemplatePrice(g.id, cents); patchItem(u); toast(cents ? "Price set to " + priceLabel(u) : "It is free now", { icon: "check", tone: "brand" }); } catch (er) { toast(er.message); } finally { setSaving(null); } };
   const unpublish = async (g) => { try { await api.unpublishFromGallery(g.id); q.setData((d) => d.filter((i) => i.id !== g.id)); setOpen(null); toast("Removed from the gallery"); } catch (er) { toast(er.message); } };
   const actions = html`<div class="row"><${Btn} kind=${mine ? "primary" : "secondary"} size="sm" icon="user" id="gallery-mine" aria-pressed=${mine} onClick=${() => requireUser(() => setMine((m) => !m))}>My videos<//><${Btn} size="sm" icon="globe" id="publish-video" onClick=${() => requireUser(() => setPublish(true))}>Publish a video<//></div>`;
   const sortSeg = html`<${Dropdown} id="sort-dd" left value=${sort} options=${[{ value: "trending", label: "Trending" }, { value: "newest", label: "Newest" }, { value: "recreated", label: "Most recreated" }]} onChange=${setSort} />`;
   return html`<div class=${embedded ? "col" : "page wide"} style=${embedded ? "gap:16px" : ""}>
     ${embedded ? html`<div class="row between">${sortSeg}${actions}</div>` : html`<div class="page-head"><div><h1 class="t-title">${title}</h1>${sub && html`<p class="muted">${sub}</p>`}</div>${!types && onCommunity && actions}</div>
     ${hasSwitch && html`<${ExploreSwitch} value=${side} onChange=${setSide} />`}
-    ${onCommunity && html`<div class="row">${sortSeg}</div>`}`}
+    ${onCommunity && html`<div class="row wrap" style="gap:8px">${sortSeg}<div id="price-filter"><${Seg} size="sm" value=${price} options=${[{ value: "all", label: "All" }, { value: "free", label: "Free" }, { value: "premium", label: "Premium" }]} onChange=${setPrice} /></div></div>`}`}
     ${!onCommunity && home && html`<${OneClick} />`}
     ${!onCommunity && html`<div id="rendrr-presets"><${StylePacks} rendrrOnly wall hideFilters fixedTypes=${types} /></div>`}
     ${onCommunity && html`<${Async} q=${q} skeleton=${html`<${MasonrySkeleton} />`} whenEmpty=${html`<${EmptyState} icon="globe" title="The gallery is empty" text="Be the first. Publish a finished project and others can recreate it." action=${html`<${Btn} onClick=${() => setPublish(true)}>Publish a video<//>`} />`}>${(list) => {
-      let shown = list.filter((g) => (!types || types.includes(g.style?.type)) && (ori === "All" || g.ori === ori) && (plat === "all" || g.platforms.includes(plat)) && (!mine || g.mine));
+      let shown = list.filter((g) => (!types || types.includes(g.style?.type)) && (ori === "All" || g.ori === ori) && (plat === "all" || g.platforms.includes(plat)) && (!mine || g.mine) && (price === "all" || (price === "premium") === isPaid(g)));
       shown = [...shown].sort((a, b) => sort === "newest" ? b.at - a.at : sort === "recreated" ? b.recreates - a.recreates : (b.likes * 3 + b.views / 100) - (a.likes * 3 + a.views / 100));
       const all = shown; shown = shown.slice(0, limit); shownRef.current = all;
       // Featured: the three most liked videos with a real export (any, when fewer have one).
@@ -1142,32 +1152,34 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
         ${!embedded && !mine && html`<${FeaturedSlider} items=${feat} onOpen=${setOpen} /><${CreatorTicker} list=${list} />`}
         ${home && !mine && html`<${OneClick} />`}
         ${shown.length === 0 ? html`<${EmptyState} icon="search" title="Nothing here yet" text=${mine ? "You have not published a video yet." : "Try another shape or platform."} action=${mine ? html`<${Btn} size="sm" onClick=${() => setPublish(true)}>Publish a video<//>` : null} />` : html`<div id="explore-wall"><${Masonry} items=${shown} oriOf=${(g) => g.ori} render=${(g) => html`<div key=${g.id} class="gcard vc" role="button" tabindex="0" data-g=${g.id} data-ori=${g.ori} aria-label=${g.title} onClick=${() => setOpen(g)} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && setOpen(g)}>
-            <${GalleryVideo} g=${g} /><i class="vc-sh" aria-hidden="true" />
-            <div class="gtop"><span class="gauthor" title=${g.author}><span class="gava">${initials(g.author)}</span><b>${g.mine && user ? "You" : g.author}</b></span></div>
+            <${GalleryVideo} g=${g} /><i class="vc-sh" aria-hidden="true" />${isPaid(g) && html`<span class="vc-price"><${PriceTag} g=${g} /></span>`}
+            <div class="gtop"><span class="gauthor" title=${g.author}><span class="gava">${initials(g.author)}</span><b>${g.mine && user ? "You" : g.author}</b></span><${PriceTag} g=${g} /></div>
             <div class="gbot vc-bot"><b class="vc-ti">${g.title}</b>
               <div class="vc-st"><span class="vc-views" title="Views"><${Icon} name="eye" size="16" />${fmtK(g.views || 0)}</span><button class=${"glike vc-lk" + (g.liked ? " on" : "")} aria-pressed=${!!g.liked} aria-label="Like" onClick=${(e) => like(e, g)}><${Icon} name=${g.liked ? "heartFill" : "heart"} size="16" /><${Roll} n=${g.likes} /></button></div>
-              <div class="vc-row"><button type="button" class="grec vc-rec" data-recreate=${g.id} disabled=${recreate === g.id} onClick=${(e) => startRecreate(e, g)}><${Icon} name="spark" size="16" />${recreate === g.id ? "Opening…" : "Recreate"}</button><span class="vc-th" aria-hidden="true">${g.poster ? html`<img src=${g.poster} alt="" loading="lazy" />` : html`<${StyleVideo} s=${g.style} ori=${g.ori} className="fill" />`}</span></div></div>
+              <div class="vc-row">${canUse(g) ? html`<button type="button" class="grec vc-rec" data-recreate=${g.id} disabled=${recreate === g.id} onClick=${(e) => startRecreate(e, g)}><${Icon} name="spark" size="16" />${recreate === g.id ? "Opening…" : "Use"}</button>` : html`<button type="button" class="grec vc-rec buy" data-buy=${g.id} onClick=${(e) => buy(e, g)}><${Icon} name="zap" size="16" />Buy · ${priceLabel(g)}</button>`}<span class="vc-th" aria-hidden="true">${g.poster ? html`<img src=${g.poster} alt="" loading="lazy" />` : html`<${StyleVideo} s=${g.style} ori=${g.ori} className="fill" />`}</span></div></div>
           </div>`} /></div>`}
         ${all.length > shown.length && html`<div class="row" style="justify-content:center;padding:8px 0"><${Btn} kind="secondary" id="show-more" onClick=${() => setLimit((l) => l + 60)}>Show more (${all.length - shown.length} left)<//></div>`}
       </div>`; }}<//>`}
     ${home && html`<${ClaudeShowcase} />`}
-    ${open && html`<${GalleryViewer} g=${open} list=${shownRef.current} onPick=${setOpen} onClose=${closeOpen} like=${like} recreate=${startRecreate} unpublish=${unpublish} recreating=${recreate === open.id} />`}
+    ${open && html`<${GalleryViewer} g=${open} list=${shownRef.current} onPick=${setOpen} onClose=${closeOpen} like=${like} recreate=${startRecreate} unpublish=${unpublish} recreating=${recreate === open.id} buy=${buy} save=${save} forget=${forget} setPrice=${setItemPrice} saving=${saving === open.id} />`}
+    ${soon && html`<${PremiumSoonModal} g=${soon} onClose=${() => setSoon(null)} />`}
 
     ${publish && html`<${PublishModal} plats=${plats} onClose=${() => setPublish(false)} onPublished=${(g) => { q.setData((d) => [g, ...(d || [])]); setPublish(false); setMine(true); }} />`}
   </div>`;
 }
 function PublishModal({ plats, onClose, onPublished }) {
   const toast = useToast(); const pq = useAsync(() => api.listProjects(), []);
-  const [projectId, setProjectId] = useState(""); const [title, setTitle] = useState(""); const [chosen, setChosen] = useState(["instagram"]); const [allow, setAllow] = useState(true); const [busy, setBusy] = useState(false); const [err, setErr] = useState(null);
+  const [projectId, setProjectId] = useState(""); const [title, setTitle] = useState(""); const [chosen, setChosen] = useState(["instagram"]); const [allow, setAllow] = useState(true); const [busy, setBusy] = useState(false); const [err, setErr] = useState(null); const [cents, setCents] = useState(0);
   const proj = (pq.data || []).find((p) => p.id === projectId);
   const toggle = (k) => setChosen((x) => (x.includes(k) ? x.filter((i) => i !== k) : [...x, k]));
-  const go_ = async () => { setBusy(true); setErr(null); try { const g = await api.publishToGallery({ projectId, title: title || proj?.name, platforms: chosen, allowRecreate: allow }); toast("Published to the gallery", { icon: "check", tone: "brand" }); onPublished(g); } catch (e) { setErr(e.message); setBusy(false); } };
-  return html`<${Modal} title="Publish a video" sub="Share a project with the community. Others can like it and recreate the style with their footage." onClose=${onClose} footer=${html`<${Btn} kind="ghost" onClick=${onClose}>Cancel<//><${Btn} id="publish-go" icon="globe" disabled=${busy || !projectId} onClick=${go_}>${busy ? "Publishing…" : "Publish"}<//>`}>
+  const go_ = async () => { setBusy(true); setErr(null); try { const g = await api.publishToGallery({ projectId, title: title || proj?.name, platforms: chosen, allowRecreate: allow, priceCents: allow ? cents : 0 }); toast("Published to the gallery", { icon: "check", tone: "brand" }); onPublished(g); } catch (e) { setErr(e.message); setBusy(false); } };
+  return html`<${Modal} title="Publish a video" sub="Share a project as a template. Others can like it and use the style with their own footage. Make it free, or set a price." onClose=${onClose} footer=${html`<${Btn} kind="ghost" onClick=${onClose}>Cancel<//><${Btn} id="publish-go" icon="globe" disabled=${busy || !projectId} onClick=${go_}>${busy ? "Publishing…" : "Publish"}<//>`}>
     <${Field} label="Project" id="pb-project"><select id="pb-project" class="input" value=${projectId} onChange=${(e) => { setProjectId(e.target.value); const p = (pq.data || []).find((x) => x.id === e.target.value); if (p && !title) setTitle(p.name); }}><option value="">Choose a project…</option>${(pq.data || []).map((p) => html`<option key=${p.id} value=${p.id}>${p.name} · ${p.status}</option>`)}</select><//>
     ${proj && html`<div class="row" style="gap:12px"><div style="width:160px"><${StyleVideo} s=${proj.style} ori=${proj.aspect} className="fill" /></div><div class="col" style="gap:4px"><b class="t-label">${proj.style?.name || "No style"}</b><span class="t-small muted">${ORI_LABEL[proj.aspect]} · v${proj.version}</span></div></div>`}
     <${Field} label="Title" id="pb-title"><input id="pb-title" class="input" value=${title} onInput=${(e) => setTitle(e.target.value)} placeholder="Give it a catchy title" /><//>
     <div class="col" style="gap:8px"><span class="t-small muted" style="padding-left:16px">Made for</span><div class="row wrap" style="gap:8px">${plats.map(([k, l]) => html`<button key=${k} type="button" class=${"chip sm " + (chosen.includes(k) ? "ink" : "neutral")} aria-pressed=${chosen.includes(k)} onClick=${() => toggle(k)}>${l}</button>`)}</div></div>
     <div class="row between"><div><b class="t-label">Let others recreate it</b><p class="t-small muted">They get the style, not your footage.</p></div><${Toggle} id="pb-allow" on=${allow} onChange=${setAllow} label="Allow recreate" /></div>
+    ${allow && html`<${PriceField} cents=${cents} onChange=${setCents} id="pb-price" />`}
     ${err && html`<p role="alert" class="t-small">${err}</p>`}
   <//>`;
 }

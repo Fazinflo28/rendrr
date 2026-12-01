@@ -90,6 +90,7 @@ export function galleryOut(g: GalleryItem, me: string, liked: boolean, style: St
     likes: g.likes, views: g.views, recreates: g.recreates, liked, mine: g.userId === me, allowRecreate: g.allowRecreate,
     at: g.createdAt.getTime(), projectId: g.projectId ?? undefined, style: style ? styleOut(style) : undefined,
     video: media?.video ?? null, poster: media?.poster ?? null, seconds: media?.seconds ?? null,
+    priceCents: g.priceCents ?? 0, gets: g.gets ?? 0,
   };
 }
 

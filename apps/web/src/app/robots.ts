@@ -6,7 +6,7 @@ const SITE = (process.env.SITE_URL || "https://app.rendrr.live").replace(/\/$/, 
 
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: [{ userAgent: "*", allow: "/", disallow: ["/editor/", "/review/", "/desktop-login", "/drive-done", "/sso-callback", "/settings", "/usage", "/billing"] }],
+    rules: [{ userAgent: "*", allow: "/", disallow: ["/editor/", "/review/", "/desktop-login", "/drive-done", "/sso-callback", "/settings", "/usage", "/billing", "/my-templates", "/earnings"] }],
     sitemap: `${SITE}/sitemap.xml`,
   };
 }
