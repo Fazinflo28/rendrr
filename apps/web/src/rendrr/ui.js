@@ -5,6 +5,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallba
 import htm from "htm";
 import { createPortal } from "react-dom";
 import { ASPECT_RATIO, aspectSize } from "@rendrr/shared";
+import { PH_ICONS } from "./phIcons.js";
 // htm gives us HTML-style props; turn string styles into objects and plain attribute names into React's.
 const parseStyle = (s) => Object.fromEntries(s.split(";").filter((d) => d.includes(":")).map((d) => { const i = d.indexOf(":"); return [d.slice(0, i).trim().replace(/-([a-z])/g, (_, c) => c.toUpperCase()), d.slice(i + 1).trim()]; }));
 const PROP_MAP = { class: "className", for: "htmlFor", tabindex: "tabIndex", novalidate: "noValidate", autofocus: "autoFocus", readonly: "readOnly", autocomplete: "autoComplete" };
@@ -112,8 +113,10 @@ const ICONS = {
   drop: { s: "M12 3.5s6.5 7 6.5 11a6.5 6.5 0 0 1-13 0c0-4 6.5-11 6.5-11z", f: "M8.6 14.2h2.2a1.6 1.6 0 0 0 1.2 1.5v2.2a3.6 3.6 0 0 1-3.4-3.7z" },
 };
 function Icon({ name, size }) {
+  // Phosphor Bold for every icon (soft, thick, one set). The older drawn set stays as a fallback for any name it lacks.
+  const ph = PH_ICONS[name];
+  if (ph) return html`<svg viewBox="0 0 256 256" width=${size} height=${size} aria-hidden="true" class="gi" fill="currentColor" dangerouslySetInnerHTML=${{ __html: ph }} />`;
   const ic = ICONS[name] || ICONS.more;
-  // t: a glyph drawn as text (the editor rail's "Aa" and "CC"), in the app's own font.
   return html`<svg viewBox="0 0 24 24" width=${size} height=${size} aria-hidden="true" class="gi">${ic.s && html`<path d=${ic.s} fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />`}${ic.f && html`<path d=${ic.f} fill="currentColor" stroke="none" />`}${ic.t && html`<text x="12" y="17.2" text-anchor="middle" font-size=${ic.ts || 14} font-weight="700" letter-spacing="-0.4" fill="currentColor" style="font-family: var(--font-display, inherit)">${ic.t}</text>`}</svg>`;
 }
 
@@ -258,12 +261,19 @@ function Async({ q, skeleton, whenEmpty, children, errorBack }) {
 // back to back and the video jumps from part to part, so the player plays the edit as it will render.
 // With `seq` (a sequence: several videos, J/L cuts) the clock is the wall clock; the player's media follow it, and
 // hold it (attachGate) while the picture that should show is still loading.
+// Speed (Dec 1): while it plays, the time moves 60 times a second only in what draws it (the picture, the playhead,
+// the timecode: Live and useLiveTime subscribe to it); the page that owns the playback re-renders a few times a second
+// (LIVE_MS), not on every frame (the whole editor re-rendering every frame dropped half the frames). pb.time is a
+// getter on the live time, so a click (split, cut, mark) always takes the exact moment, never a stale one.
+const LIVE_MS = 250;
 function usePlayback(duration, { cuts = [], clock = null, seq = false } = {}) {
-  const [time, setTime] = useState(0);
+  const [, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const ref = useRef({ time: 0, playing: false, cuts, clock, video: null, part: 0, seq, gate: null });
+  const ref = useRef({ time: 0, playing: false, cuts, clock, video: null, part: 0, seq, gate: null, subs: new Set(), shown: 0 });
   ref.current.cuts = cuts; ref.current.clock = clock && clock.kept.length ? clock : null; ref.current.seq = seq;
-  useEffect(() => { ref.current.time = time; }, [time]);
+  const tell = (t) => { for (const f of ref.current.subs) f(t); };
+  // Paused: the owner re-renders on the exact moment it stopped at.
+  useEffect(() => { ref.current.playing = playing; if (!playing) setTime(ref.current.time); }, [playing]);
   useEffect(() => {
     if (!playing) return;
     let last = performance.now(), id = 0;
@@ -289,16 +299,20 @@ function usePlayback(duration, { cuts = [], clock = null, seq = false } = {}) {
         for (const c of ref.current.cuts) if (t >= c.start && t < c.end) { t = c.end; if (el) el.currentTime = t; } // skip cut parts
       }
       last = n;
-      if (t >= duration - 0.01 || (el && el.ended)) { t = Math.min(duration, t); setPlaying(false); }
-      ref.current.time = t; setTime(t);
-      id = requestAnimationFrame(tick);
+      const end = t >= duration - 0.01 || (el && el.ended);
+      if (end) { t = Math.min(duration, t); setPlaying(false); }
+      ref.current.time = t; tell(t);
+      if (end || n - ref.current.shown >= LIVE_MS) { ref.current.shown = n; setTime(t); }
+      if (!end) id = requestAnimationFrame(tick);
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
   }, [playing, duration]);
   const toSource = useCallback((t) => (ref.current.clock && !ref.current.seq ? ref.current.clock.toSource(t) : t), []);
   const seek = useCallback((t) => {
-    const v = Math.min(duration, Math.max(0, t)); ref.current.time = v; setTime(v);
+    // The picture and the playhead move at once (Live, urgent); the rest of the page follows when React has time
+    // (a transition), so dragging the playhead stays smooth on a long edit.
+    const v = Math.min(duration, Math.max(0, t)); ref.current.time = v; tell(v); React.startTransition(() => setTime(v));
     if (ref.current.seq) return; // the media follow the time
     const ck = ref.current.clock; if (ck) ref.current.part = ck.partAt(v);
     const el = ref.current.video; const s = toSource(v);
@@ -308,7 +322,22 @@ function usePlayback(duration, { cuts = [], clock = null, seq = false } = {}) {
   const attachGate = useCallback((fn) => { ref.current.gate = fn; }, []);
   // A trim that makes the edit shorter than the playhead's place brings the playhead back to the new end.
   useEffect(() => { if (duration > 0 && ref.current.time > duration) seek(duration); }, [duration, seek]);
-  return { time, playing, setPlaying, seek, attach, attachGate, toSource, toggle: () => setPlaying((p) => (ref.current.time >= duration - 0.01 ? (seek(0), true) : !p)) };
+  const subscribe = useCallback((f) => { ref.current.subs.add(f); return () => ref.current.subs.delete(f); }, []);
+  const now = useCallback(() => ref.current.time, []);
+  return { get time() { return ref.current.time; }, now, subscribe, playing, setPlaying, seek, attach, attachGate, toSource, toggle: () => setPlaying((p) => (ref.current.time >= duration - 0.01 ? (seek(0), true) : !p)) };
+}
+/** The playback time at full rate while it plays (60 a second), for what draws it; paused, the exact time. */
+function useLiveTime(pb) {
+  const [t, setT] = useState(() => pb.time);
+  useEffect(() => (pb.subscribe ? pb.subscribe(setT) : undefined), [pb.subscribe]);
+  return pb.playing ? t : pb.time;
+}
+/** Renders children(time, pb) at full rate while playing: only this part of the page redraws every frame. The pb it
+ * passes on holds that time (pb.time), so a Player inside it moves its picture, scrub bar and timecode every frame. */
+function Live({ pb, children }) {
+  const t = useLiveTime(pb);
+  const live = { ...pb, time: t };
+  return children(t, live);
 }
 const QUALITIES = ["Auto", "720p", "480p"];
 // Draws the current fake frame to a canvas so a snapshot is a real image.
@@ -385,16 +414,15 @@ function Player({ pb, duration, caption, captionDrawn = false, captionLook = "cl
       ${caption && !captionDrawn && html`<div class=${"cap " + captionLook}>${caption}</div>`}
       ${tools && html`<div class="tc mono">${fmtTime(pb.time, true)}<span class="q-badge">${effective}</span></div>`}
       ${switching && html`<div class="q-switch"><span class="dot brand pulse" />Switching to ${effective}</div>`}
-      ${!pb.playing && !switching && html`<div class="big"><button aria-label="Play" onClick=${(e) => { e.stopPropagation(); pb.toggle(); }}><${Icon} name="play" /></button></div>`}
-      ${children}
+            ${children}
     </div></div>
     ${showControls && html`<div class="controls">
       <button class="btn icon sm quiet" aria-label=${pb.playing ? "Pause" : "Play"} onClick=${pb.toggle}><${Icon} name=${pb.playing ? "pause" : "play"} /></button>
       <span class="mono t-small" style="min-width:40px">${fmtTime(pb.time)}</span>
       <div class="scrub" ref=${scrubRef} onPointerDown=${onScrubDown} role="slider" aria-label="Seek" aria-valuenow=${Math.round(pb.time)} aria-valuemax=${duration}>
-        <div class="track" /><div class="fill" style=${{ width: pct + "%" }} />
+        <div class="track" /><div class="fill" style=${{ width: "100%", transform: `scaleX(${pct / 100})`, transformOrigin: "0 50%", willChange: "transform" }} />
         ${marks.map((m) => html`<div key=${m.id} class=${"mark" + (m.x != null && m.y != null ? " pin" + (m.mine === false ? " client" : "") : "")} title=${(m.author ? m.author + ": " : "") + m.text} style=${{ left: Math.min(100, (m.time / duration) * 100) + "%" }} onPointerDown=${(e) => { e.stopPropagation(); onMark?.(m); }}>${m.x != null && m.y != null ? initials(m.author) : null}</div>`)}
-        <div class="knob" style=${{ left: pct + "%" }} />
+        <div style=${{ position: "absolute", inset: 0, transform: `translateX(${pct}%)`, willChange: "transform", pointerEvents: "none" }}><div class="knob" style=${{ left: 0 }} /></div>
       </div>
       <span class="mono t-small muted" style="min-width:40px">${fmtTime(duration)}</span>
       ${tools && html`<div style="position:relative" onClick=${(e) => e.stopPropagation()}>
@@ -430,6 +458,6 @@ export {
   React, useState, useEffect, useRef, useMemo, useCallback, useContext, createContext,
   h, html, fmtTime, fmtLen, fmtAgo, initials, Icon, ICONS, Btn, Toggle, Seg, Chip, Field, StatusChip,
   ToastCtx, ToastHost, useToast, Modal, useAsync, forgetPages, Skeleton, GridSkeleton, MasonrySkeleton, MoreMenu, EmptyState, ErrorState, Async,
-  usePlayback, QUALITIES, drawFrame, Player, turnedVideoStyle, fitVideoStyle, Art, Thumb, OriIcon, readTheme, applyTheme, ThemeBtn, copyText,
+  usePlayback, useLiveTime, Live, QUALITIES, drawFrame, Player, turnedVideoStyle, fitVideoStyle, Art, Thumb, OriIcon, readTheme, applyTheme, ThemeBtn, copyText,
   Masonry, Dropdown, NavCtx, useNav, AppCtx, useApp,
 };

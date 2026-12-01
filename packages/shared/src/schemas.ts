@@ -120,6 +120,8 @@ export const PublishInput = z.object({
   title: z.string().max(200).optional().nullable(),
   platforms: z.array(z.enum(["instagram", "tiktok", "youtube", "linkedin"])).max(4).optional(),
   allowRecreate: z.boolean().optional(),
+  /** Any price the creator wants, in cents; 0 (or left out) makes it free. */
+  priceCents: z.number().int().min(0).max(1_000_000, "The highest price is $10,000.").optional(),
 });
 
 export const ProfilePatch = z.object({

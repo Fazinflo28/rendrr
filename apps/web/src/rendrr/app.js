@@ -2,7 +2,10 @@
 // Ported from ui/rendrr-ui-v2.html (app script). The route is the real URL (Next.js); `go` pushes it.
 // Screen paths:
 //   /explore (public)  /create/:cat (public, actions gated)  /styles (public)  /library  /library/:id  /projects  /projects/:id
-//   /pricing (public: the plans)  /editor/:id  /review/:token  /connect  /usage (Usage & billing)  /billing (its Billing tab)  /admin (team)  /settings
+//   /my-templates (templates saved, bought or made)  /earnings (what templates earned)
+//   Community (public to read): /feed, /feed/c/:slug (a channel), /feed/dm/:id (a direct message), /creators, /academy,
+//   /u/:handle (a profile); /profile opens your own (asks to log in).
+//   /pricing (public: the plans)  /download (public: the Mac and Windows apps)  /editor/:id  /review/:token  /connect  /usage (Usage & billing)  /billing (its Billing tab)  /admin (team)  /settings
 //   Login is a modal over Explore (Higgsfield-style): browse free, act after logging in. /login opens that modal.
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect, useCallback, html, ToastHost, useToast, readTheme, applyTheme, NavCtx, AppCtx, EmptyState, Btn, Icon, useNav, useApp, forgetPages } from "./ui";
@@ -14,9 +17,14 @@ import { LoginPage, HomePage, CreatePage, LibraryPage, FootagePage, ProjectsPage
 import { UsageBillingPage, LimitDialog, LockedPage } from "./billing";
 import { AdminPage } from "./admin";
 import { PricingPage } from "./pricing";
+import { DownloadPage } from "./download";
 import { TemplatesPage, TemplatePage } from "./templates";
+import { MyTemplatesPage, EarningsPage } from "./market";
 import { EditorPage } from "./editor";
+import { FeedPage, CreatorsPage, AcademyPage } from "./community";
+import { ProfilePage, MyProfilePage } from "./profile";
 import { api } from "./api";
+const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } }; // a bad %-escape in a link stays as typed
 const ROUTES = [
   [/^\/(explore|home)?$/, () => html`<${HomePage} />`, { pub: true }],
   [/^\/create\/([^/]+)$/, (m) => html`<${CreatePage} cat=${m[1]} />`, { pub: true }],
@@ -24,6 +32,16 @@ const ROUTES = [
   [/^\/templates$/, () => html`<${TemplatesPage} />`, { pub: true }],
   [/^\/templates\/([^/]+)$/, (m) => html`<${TemplatePage} key=${m[1]} id=${m[1]} />`, { pub: true }],
   [/^\/pricing$/, () => html`<${PricingPage} />`, { pub: true }],
+  [/^\/download$/, () => html`<${DownloadPage} />`, { pub: true }],
+  [/^\/my-templates$/, () => html`<${MyTemplatesPage} />`],
+  [/^\/earnings$/, () => html`<${EarningsPage} />`],
+  [/^\/feed$/, () => html`<${FeedPage} />`, { pub: true }],
+  [/^\/feed\/c\/([^/]+)$/, (m) => html`<${FeedPage} channel=${dec(m[1])} />`, { pub: true }],
+  [/^\/feed\/dm\/([^/]+)$/, (m) => html`<${FeedPage} dm=${dec(m[1])} />`, { pub: true }],
+  [/^\/creators$/, () => html`<${CreatorsPage} />`, { pub: true }],
+  [/^\/academy$/, () => html`<${AcademyPage} />`, { pub: true }],
+  [/^\/u\/([^/]+)$/, (m) => html`<${ProfilePage} key=${m[1]} handle=${dec(m[1])} />`, { pub: true }],
+  [/^\/profile$/, () => html`<${MyProfilePage} />`],
   [/^\/library$/, () => html`<${AssetsPage} section="videos" />`],
   [/^\/assets$/, () => html`<${AssetsPage} section="all" />`],
   [/^\/assets\/(videos|images|elements|audio|favorites|trash)$/, (m) => html`<${AssetsPage} key=${m[1]} section=${m[1]} />`],
@@ -163,7 +181,7 @@ function OAuthConsent() {
     ${host && html`<p class="dl-note" id="oauth-where">It sends you back to <b>${host}</b>.</p>`}
     ${host && !known && html`<p role="alert" id="oauth-warn" style="color:#ff6b6b"><b>Careful:</b> this is not Claude or ChatGPT. Only click Allow if you set up this app yourself.</p>`}
     <div class="dl-row"><${Btn} id="oauth-allow" disabled=${busy} onClick=${() => decide(true)}>${busy ? "One moment…" : "Allow"}<//><${Btn} kind="secondary" id="oauth-deny" disabled=${busy} onClick=${() => decide(false)}>Deny<//></div>
-    <p class="dl-note">You can turn it off any time in Rendrr › Connect AI.</p>`);
+    <p class="dl-note">You can turn it off any time in Rendrr › MCP.</p>`);
 }
 
 // Google Drive consent without a popup comes back here; finish it with this browser's own login.
@@ -317,7 +335,7 @@ function App() {
   const requireUser = useCallback((fn) => { if (user) fn(); else setLogin({ after: () => setTimeout(fn, 0), mode: "login" }); }, [user]);
   // A private page while the session is checked: the app's frame with a quiet placeholder, never a blank screen.
   // A locked account (the Free plan's 7 days over, no plan started): only the plans, Usage & billing and Settings open.
-  const locked = !!user?.access?.locked && !/^\/(usage|billing|pricing|settings|admin)$/.test(route);
+  const locked = !!user?.access?.locked && !/^\/(usage|billing|pricing|download|settings|admin)$/.test(route);
   const page = locked ? html`<${LockedPage} />` : guarded ? (auth === "checking" ? html`<div class="page" aria-busy="true"><div class="sk-wrap"><div class="skeleton sk-pill" style="width:180px;height:28px" /><div class="grid" style="margin-top:24px">${[0, 1, 2].map((i) => html`<div key=${i} class="skeleton" style="aspect-ratio:16/10;border-radius:16px" />`)}</div></div></div>` : html`<${HomePage} />`) : match[1](m);
   const ctx = { user, setUser, usage, refreshUsage, uploads, startUpload, addFromDrive, importDriveFolder, importDriveFolders, theme, setTheme, addOpen, openAdd: (kind, folder) => requireUser(() => setAddOpen({ kind: typeof kind === "string" ? kind : "footage", folder: folder && folder.id ? folder : null })), closeAdd: () => setAddOpen(false), openLogin, closeLogin, requireUser, auth, wasIn };
   // Closing the login on a private page goes back to Explore.

@@ -4,6 +4,7 @@ import { PLATFORMS, STYLE_TYPES } from "@rendrr/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authenticate } from "../auth";
 import { galleryOut, styleOut } from "../serialize";
+import { templatesOut } from "../services/marketplace";
 import { stylesById } from "../services/projects";
 import { attachWaiting, galleryMedia } from "../services/galleryMedia";
 import { galleryBreakdown, makeGalleryBreakdown } from "../services/styleFiles";
@@ -41,11 +42,9 @@ export default async function explore(app: FastifyInstance) {
   app.get("/gallery", async (req) => {
     const me = req.user?.id || "";
     const items = await prisma.galleryItem.findMany({ orderBy: { createdAt: "desc" }, take: 300 });
-    const likes = me ? new Set((await prisma.galleryLike.findMany({ where: { userId: me, galleryItemId: { in: items.map((i) => i.id) } } })).map((l) => l.galleryItemId)) : new Set<string>();
-    const styles = await stylesById(items.map((g) => g.styleId));
-    // Each video plays its real export; one whose export was still being made when published takes it now.
-    const shown = await attachWaiting(items.filter((g) => styles.has(g.styleId)));
-    return Promise.all(shown.map(async (g) => galleryOut(g, me, likes.has(g.id), styles.get(g.styleId), await galleryMedia(g))));
+    // Each video plays its real export (one still being made takes it now), with its price and whether it is in
+    // this user's template library.
+    return templatesOut(items, me);
   });
   // The style breakdown beside a published video: open to everyone (nothing private in it). Its publisher can make
   // it when there is none yet; publishing starts one on its own.

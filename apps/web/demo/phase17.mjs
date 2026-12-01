@@ -37,7 +37,7 @@ await page.evaluate(() => {
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
 
 // A text layer: Speed & motion has the anchor grid and motion blur.
-await page.locator("#tab-text").click(); await sleep(300);
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-text").click()); await sleep(300);
 await page.locator("#add-text-title").click(); await sleep(500);
 await page.locator("#tool-back").click({ timeout: 800 }).catch(() => {}); await sleep(200);
 await page.locator("#keys-panel").waitFor({ timeout: 3000 });

@@ -29,7 +29,7 @@ const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
 await page.locator(".clip.video").first().click(); await sleep(300);
-await page.locator("#tab-color").click(); await page.locator("#grade-light").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#grade-light").waitFor();
 const val = (id) => page.locator(`[data-val="${id}"]`).textContent();
 const slide = async (id, v) => { await page.evaluate(([id, v]) => { const el = document.getElementById(id); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); set.call(el, String(v)); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); }, [id, v]); await sleep(250); };
 

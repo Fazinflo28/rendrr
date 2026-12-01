@@ -84,7 +84,7 @@ describe("storyboards in Rendrr", { skip: !ready && "needs DATABASE_URL, REDIS_U
   });
 
   it("create_storyboard holds its panels and board; the same board joins it with new words; a bad panel draws nothing", async () => {
-    const out = await tool("create_storyboard", { projectId, title: "Launch board", panels: [{ at: 2, title: "Hook", caption: "Still downloading icons?" }, { at: 5, clip: true, title: "Reveal" }], rules: ["Captions centred"], palette: [{ hex: "#34c759", name: "brand green" }], images: false });
+    const out = await tool("create_storyboard", { useCloud: true, projectId, title: "Launch board", panels: [{ at: 2, title: "Hook", caption: "Still downloading icons?" }, { at: 5, clip: true, title: "Reveal" }], rules: ["Captions centred"], palette: [{ hex: "#34c759", name: "brand green" }], images: false });
     const r = await prisma.render.findFirstOrThrow({ where: { projectId, kind: "sample" } });
     const sp = (r.plan as { samples: { items: unknown[]; board: Record<string, unknown> } }).samples;
     assert.deepEqual(sp.items, [{ kind: "frame", at: 2, title: "Hook", caption: "Still downloading icons?" }, { kind: "clip", at: 5, end: 9, title: "Reveal" }]);
@@ -92,12 +92,12 @@ describe("storyboards in Rendrr", { skip: !ready && "needs DATABASE_URL, REDIS_U
     assert.deepEqual(r.steps, ["Reading timeline", "Measuring loudness", "Drawing the storyboard", "Packing the board"]);
     assert.equal(r.by, "claude");
     assert.equal((out.data as { samples: { renderId: string; board: { title: string } } }).samples.board.title, "Launch board");
-    await tool("create_storyboard", { projectId, title: "Launch board v2", panels: [{ at: 2, title: "Hook", caption: "Tired of icon packs?" }, { at: 5, clip: true, title: "Reveal" }], images: false });
+    await tool("create_storyboard", { useCloud: true, projectId, title: "Launch board v2", panels: [{ at: 2, title: "Hook", caption: "Tired of icon packs?" }, { at: 5, clip: true, title: "Reveal" }], images: false });
     assert.equal(await prisma.render.count({ where: { projectId, kind: "sample" } }), 1, "the same panels join it");
     const j = ((await prisma.render.findUniqueOrThrow({ where: { id: r.id } })).plan as { samples: { items: { caption?: string }[]; board: { title: string; rules: string[] } } }).samples;
     assert.equal(j.items[0].caption, "Tired of icon packs?");
     assert.deepEqual([j.board.title, j.board.rules], ["Launch board v2", []]);
-    const bad = await tool("create_storyboard", { projectId, panels: [{ at: 1, end: 9 }], images: false });
+    const bad = await tool("create_storyboard", { useCloud: true, projectId, panels: [{ at: 1, end: 9 }], images: false });
     assert.match(bad.text, /at most 6 s\. Nothing was drawn/);
     // Left to Rendrr: a board of its own (auto), not joined to the one with panels.
     const auto = await startStoryboard(userId, projectId, {}, null, "user");

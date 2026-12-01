@@ -41,8 +41,8 @@ export const APP_TOOLS: ToolDef[] = [
     input: z.object({ projectId: id("project"), commentId: id("comment"), resolved: z.boolean().optional() }) },
   { name: "app_share_link", title: "Share the video", app: true, write: true, description: "The Rendrr app: a review link (watch and comment, no account needed) for this version of an edit (projectId), or for a whole project folder (folderId: every edit in it, edits added later too): the one already made, or a new one.",
     input: z.object({ projectId: id("project").optional(), folderId: id("project folder").optional(), version: z.number().int().min(1).max(100_000).optional() }) },
-  { name: "app_render_preview", title: "Render a preview", app: true, write: true, description: "The Rendrr app: render a preview of the latest version when it has none.",
-    input: z.object({ projectId: id("project") }) },
+  { name: "app_render_preview", title: "Render a preview", app: true, write: true, description: "The Rendrr app: render a preview of the latest version when it has none. With no computer of the user's able to render, nothing is rendered and the card asks first (useCloud: true after the user presses Allow cloud).",
+    input: z.object({ projectId: id("project"), useCloud: z.boolean().optional() }) },
   { name: "app_log", title: "Card log", app: true, description: "The Rendrr app: what happened to the card (it started, the host closed it, an error), kept in the connector's log to find problems. Nothing is saved.",
     input: z.object({ event: z.enum(["start", "mode", "teardown", "error", "hide"]), detail: z.string().max(500).optional(), seconds: z.number().min(0).max(7 * 86400).optional() }) },
   { name: "app_get_samples", title: "Samples for the app", app: true, description: "The Rendrr app: a set of samples (render_samples) or a storyboard (create_storyboard): its progress, each frame's picture and each clip's video, and the user's changes on them.",
@@ -83,6 +83,10 @@ export type AppProjectView = {
   mac?: { online: boolean; device: string | null; renders?: boolean; platform?: "mac" | "windows"; count?: number };
   failed: { version: number; error: string } | null;
   comments: AppComment[];
+  /** No computer of the user's can render, and a render waits for the user's yes to Rendrr's cloud server (hard rule):
+   *  from "ai": the AI asked (Allow sends the user's yes to the chat); "app": the card's own Render preview (Allow
+   *  renders it on the cloud). why: what the card says. */
+  cloudAsk?: { from: "ai" | "app"; why: string; at: number } | null;
 };
 export type AppProjectCard = {
   id: string; name: string; folder: string; folderId: string; aspect: string; status: string; version: number; updated: number; seconds: number | null;

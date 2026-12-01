@@ -107,35 +107,35 @@ describe("one version and one render per change", { skip: !ready && "needs DATAB
     const fix = await tool("apply_edits", { projectId, edits: [{ op: "add_zoom", start: 10, end: 11, scale: 1.15, edit: true }] });
     assert.match(fix.text, new RegExp(`Done \\(v${v + 1}`));
     // Still rendering: it says so, and how to wait for it.
-    const busy = await tool("render_preview", { projectId });
+    const busy = await tool("render_preview", { useCloud: true, projectId });
     assert.match(busy.text, /^Not rendered: preview v\d+ of this edit is still rendering for this request/);
     assert.match(busy.text, /get_render \{renderId: "/);
     // Done: it says it was made for this request.
     await prisma.render.updateMany({ where: { projectId, kind: "preview" }, data: { status: "done" } });
-    const again = await tool("render_preview", { projectId });
+    const again = await tool("render_preview", { useCloud: true, projectId });
     assert.match(again.text, /^Not rendered: preview v\d+ of this edit was made \d+ min ago for this request/);
     assert.match(again.text, /newRequest: true/);
     assert.equal(await prisma.render.count({ where: { projectId, kind: "preview" } }), 1, "nothing new was rendered");
     // The user leaves a comment: the next preview goes ahead.
     await prisma.projectComment.create({ data: { projectId, userId, time: 2, text: "Bigger title" } });
-    const ok = await tool("render_preview", { projectId });
+    const ok = await tool("render_preview", { useCloud: true, projectId });
     assert.doesNotMatch(ok.text, /^Not rendered/);
     assert.equal(await prisma.render.count({ where: { projectId, kind: "preview" } }), 2);
     // Then again for the same request: refused; with newRequest (the user asked for something new in the chat): rendered.
     await tool("apply_edits", { projectId, edits: [{ op: "add_zoom", start: 12, end: 13, scale: 1.1, edit: true }] });
-    assert.match((await tool("render_preview", { projectId })).text, /^Not rendered/);
+    assert.match((await tool("render_preview", { useCloud: true, projectId })).text, /^Not rendered/);
     // again (render the same version once more) does not get round it either.
-    assert.match((await tool("render_preview", { projectId, again: true })).text, /^Not rendered/);
-    assert.doesNotMatch((await tool("render_preview", { projectId, newRequest: true })).text, /^Not rendered/);
+    assert.match((await tool("render_preview", { useCloud: true, projectId, again: true })).text, /^Not rendered/);
+    assert.doesNotMatch((await tool("render_preview", { useCloud: true, projectId, newRequest: true })).text, /^Not rendered/);
     assert.equal(await prisma.render.count({ where: { projectId, kind: "preview" } }), 3);
     // A client's note on the folder's review link (no edit named) is feedback on this edit too.
     await prisma.render.updateMany({ where: { projectId, kind: "preview" }, data: { status: "done" } });
     await tool("apply_edits", { projectId, edits: [{ op: "add_zoom", start: 14, end: 15, scale: 1.1, edit: true }] });
-    assert.match((await tool("render_preview", { projectId })).text, /^Not rendered/);
+    assert.match((await tool("render_preview", { useCloud: true, projectId })).text, /^Not rendered/);
     const folderId = (await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).folderId;
     const rv = await prisma.review.create({ data: { token: `one_${run}`, userId, folderId } });
     await prisma.reviewComment.create({ data: { reviewToken: rv.token, projectId: null, time: 0, text: "Shorter please", author: "Client" } });
-    assert.doesNotMatch((await tool("render_preview", { projectId })).text, /^Not rendered/);
+    assert.doesNotMatch((await tool("render_preview", { useCloud: true, projectId })).text, /^Not rendered/);
     assert.equal(await prisma.render.count({ where: { projectId, kind: "preview" } }), 4);
     // Previews the user asks for in the editor are never counted.
     assert.equal(await prisma.render.count({ where: { projectId, kind: "preview", by: "claude" } }), 4);

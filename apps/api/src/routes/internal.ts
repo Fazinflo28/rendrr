@@ -7,7 +7,7 @@ import { clip, TOOL_HANDLERS } from "../tools";
 import { APP_HANDLERS, appMediaOrigins } from "../services/claudeApp";
 import { handoffNotice } from "../services/handoff";
 
-// MCP tool calls arrive here from the MCP server (shared secret + the Clerk user it verified).
+// MCP tool calls arrive here from the MCP server (shared secret + the login it verified).
 export default async function internal(app: FastifyInstance) {
   app.register(async (a) => {
     a.addHook("preHandler", authenticate);

@@ -42,7 +42,7 @@ describe("the Rendrr app and one render per revision", { skip: !ready && "needs 
 
   it("render_preview with nothing changed returns that version's preview and renders nothing", async () => {
     const before = await prisma.render.count({ where: { projectId } });
-    const out = await tool("render_preview", { projectId });
+    const out = await tool("render_preview", { useCloud: true, projectId });
     console.log(out.text.split("\n").slice(0, 2).join("\n"));
     assert.match(out.text, /^Nothing changed since preview v1, so nothing was rendered\./);
     assert.match(out.text, /Make every change in one apply_edits \(check_edit checks it without rendering\), then render once\./);
@@ -64,11 +64,11 @@ describe("the Rendrr app and one render per revision", { skip: !ready && "needs 
   });
 
   it("render_preview of a changed version renders it (and again true renders a rendered version again)", async () => {
-    const out = await tool("render_preview", { projectId });
+    const out = await tool("render_preview", { useCloud: true, projectId });
     assert.match(out.text, /render is queued \(render id \w+/);
     const r = await prisma.render.findFirst({ where: { projectId, version: 2 } });
     assert.ok(r, "a render of v2");
-    const again = await tool("render_preview", { projectId: projectId, again: true });
+    const again = await tool("render_preview", { useCloud: true, projectId: projectId, again: true });
     assert.match(again.text, /render is queued/, "a running render of the same version is joined");
     assert.equal(await prisma.render.count({ where: { projectId, version: 2 } }), 1);
   });
@@ -294,18 +294,18 @@ describe("the Rendrr app and one render per revision", { skip: !ready && "needs 
     await prisma.projectVersion.update({ where: { id: ver.id }, data: { timeline: { ...(ver.timeline as object), timeline: tl } as never } });
     await prisma.render.create({ data: { projectId: pid, userId, kind: "preview", version: 1, status: "done", outputKey: `renders/${run}-bar.mp4`, seconds: 20, quality: "540p", steps: [], createdAt: new Date(Date.now() - 30_000) } });
     const count = () => prisma.render.count({ where: { projectId: pid } });
-    assert.match((await tool("render_preview", { projectId: pid })).text, /^Nothing changed since preview v1/);
+    assert.match((await tool("render_preview", { useCloud: true, projectId: pid })).text, /^Nothing changed since preview v1/);
     assert.equal(await count(), 1);
     // One line of its code fixed in place: same id, same edit.
     const fix = await tool("create_graphic", { codeFrom: g.id, edits: [{ find: "#FFC400", replace: "#38E07B" }], replace: true });
     assert.match(fix.text, /^Changed with 1 edit: same id/);
-    const again = await tool("render_preview", { projectId: pid });
+    const again = await tool("render_preview", { useCloud: true, projectId: pid });
     console.log(again.text.split("\n")[0]);
-    assert.match(again.text, new RegExp(`^"Bar ${run}" \\(${g.id}\\) changed since preview v1: rendering it again\\.`));
+    assert.match(again.text, new RegExp(`^"Bar ${run}" \\(${g.id}\\) changed since preview v1: rendering it again\\.`, "m"));
     assert.equal(await count(), 2, "rendered again");
     // That new preview done: asking again renders nothing.
     await prisma.render.updateMany({ where: { projectId: pid, status: { not: "done" } }, data: { status: "done", outputKey: `renders/${run}-bar2.mp4`, seconds: 20 } });
-    assert.match((await tool("render_preview", { projectId: pid })).text, /^Nothing changed since preview v1/);
+    assert.match((await tool("render_preview", { useCloud: true, projectId: pid })).text, /^Nothing changed since preview v1/);
     assert.equal(await count(), 2);
     for (const j of await queue("graphic").getJobs(["waiting", "delayed"])) if ((j.data as { graphicId?: string }).graphicId === g.id) await j.remove().catch(() => {});
   });
@@ -336,14 +336,14 @@ describe("the Rendrr app and one render per revision", { skip: !ready && "needs 
   it("render_final quality best: a render at the best quality (its label says so), apart from a standard one; asked again, the same", async () => {
     const finals = () => prisma.render.findMany({ where: { projectId, kind: "final" }, orderBy: { createdAt: "asc" } });
     const before = (await finals()).length;
-    await tool("render_final", { projectId, quality: "best" });
+    await tool("render_final", { useCloud: true, projectId, quality: "best" });
     let fs = await finals();
     const best = fs[fs.length - 1];
     assert.equal(fs.length, before + 1);
     assert.match(best.quality, /^1080p best$/, `vertical 1080p footage: 1080p, at the best quality (${best.quality})`);
-    await tool("render_final", { projectId, quality: "best" });
+    await tool("render_final", { useCloud: true, projectId, quality: "best" });
     assert.equal((await finals()).length, before + 1, "asked again while it renders: the same render");
-    await tool("render_final", { projectId });
+    await tool("render_final", { useCloud: true, projectId });
     fs = await finals();
     const std = fs[fs.length - 1];
     assert.equal(fs.length, before + 2, "a standard final of the same version is a render of its own");

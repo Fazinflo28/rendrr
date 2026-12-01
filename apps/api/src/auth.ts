@@ -14,7 +14,7 @@ const cache = new Map<string, { user: ReqUser; until: number }>();
 const SELECT = { id: true, clerkId: true, email: true, name: true } as const;
 
 /**
- * Finds the Rendrr user for a Clerk user: its own account, or the account this login was linked to (UserLogin).
+ * Finds the Rendrr user for a login: its own account, or the account this login was linked to (UserLogin).
  * A login Rendrr has never seen opens the account that already has its verified email (the website and the AI
  * connector then always share one account); otherwise it gets a new account (and a first folder).
  */

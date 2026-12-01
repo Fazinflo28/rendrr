@@ -29,7 +29,7 @@ const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
 await page.locator(".clip.video").first().click(); await sleep(300);
-await page.locator("#tab-color").click(); await page.locator("#objects-panel").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#objects-panel").waitFor();
 check(/Draw a box round/.test((await page.locator("#objects-panel").textContent()) || ""), "the Tracking section says what it does");
 // A box round something on the left of the picture.
 await page.locator("#track-add").click(); await sleep(200);
@@ -49,7 +49,7 @@ const x0 = await boxX();
 check(x0 != null && Math.abs(x0 - 0.2) < 0.02, `its box is outlined where it was drawn (${x0})`);
 await page.locator("body").click({ position: { x: 5, y: 5 } }).catch(() => {});
 await page.keyboard.press("l"); await sleep(400);
-await page.locator("#tab-color").click().catch(() => {});
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()).catch(() => {});
 await page.locator(".clip.video").first().click(); await sleep(300);
 const x1 = await boxX();
 check(x1 != null && x1 > x0, `the box moves with the object (${x0} -> ${x1})`);
@@ -64,7 +64,7 @@ await page.locator("#mask-0-follow-object").selectOption("o1"); await sleep(300)
 check(/Follows logo/.test((await page.locator("#mask-0-moving").textContent()) || ""), "a mask set to follow it moves with it");
 // Pin a text layer to it.
 await page.locator("#tool-back").click({ timeout: 800 }).catch(() => {}); await sleep(200);
-await page.locator("#tab-text").click(); await page.locator("#text-layers").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-text").click()); await page.locator("#text-layers").waitFor();
 await page.locator("#add-text-callout").click(); await sleep(400);
 await page.locator("#text-pin-object").waitFor();
 const opt = await page.locator("#text-pin-object option").nth(1).getAttribute("value");
@@ -76,7 +76,7 @@ console.log(`     (keyframe marks on the timeline: ${keyed})`);
 // Stop tracking it: the blur keeps its path, the text is unpinned.
 await page.locator("#tool-back").click({ timeout: 800 }).catch(() => {}); await sleep(200);
 await page.locator(".clip.video").first().click(); await sleep(300);
-await page.locator("#tab-color").click(); await page.locator("#objects-panel").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#objects-panel").waitFor();
 await page.locator("#obj-del-0").click(); await sleep(400);
 check(await page.locator('[data-object]').count() === 0, "stop tracking it");
 check(/Moves \(\d+ keys/.test((await page.locator('[data-effect]').last().textContent()) || ""), "the blur keeps its path as plain keyframes");

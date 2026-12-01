@@ -7,6 +7,7 @@ import { aiName, handoffPrompt, handoffUrl } from "../../../packages/shared/src/
 import { desktopApp, forgetVerifier, newChallenge, s256, savedVerifier } from "../src/rendrr/desktopLogin.ts";
 import { demoBillingApi } from "./billingDemo.js";
 import { demoAssetsApi } from "./assetsDemo.js";
+import { demoCommunityApi } from "./communityDemo.js";
 import { MOTION_TEMPLATES, motionTemplateLite, motionTemplateText } from "../../../packages/shared/src/motionTemplate.ts";
 import { referenceSpec } from "../../../packages/shared/src/recreate.ts";
 
@@ -77,6 +78,7 @@ function demoBreakdown(v) {
     sheets: b.frames.sheets.map((s) => ({ ...s, url: sheetImage(s.times, shotOf) })), text: breakdownAsText(b) };
 }
 const getReview = api.getReview;
+const addReviewComment0 = api.addReviewComment;
 const renderFinal0 = api.renderFinal;
 const hasLocalFile0 = api.hasLocalFile;
 const uploadOriginal0 = api.uploadOriginalForExport;
@@ -249,6 +251,8 @@ Object.assign(api, {
     return { ...r, media: Object.fromEntries(ids.filter(Boolean).map((id) => [id, { latest: clip, versions }])) };
   },
   getReviewMedia: async (t) => (await api.getReview(t)).media,
+  // The design's fake backend keeps only the time and words; the real one also keeps the client's name and a pin's spot.
+  addReviewComment: async (t, b) => ({ ...(await addReviewComment0(t, b)), ...(b.name ? { author: b.name } : {}), ...(b.x != null && b.y != null ? { x: b.x, y: b.y } : {}) }),
   watchProject: () => () => {},
   getLogins: async () => ({ logins: [{ id: "demo", email: "you@example.com", main: true }], current: "demo" }),
   deleteStyle: async () => ({ ok: true }),
@@ -368,7 +372,10 @@ Object.assign(api, {
     const q = brollMedia ? { ...q0, brollMedia: { ...(q0.brollMedia || {}), ...brollMedia } } : q0;
     // A check can mark the footage as measured sideways (the real API sends what the deeper measurements found).
     const side = globalThis.__rendrrDemoSideways ? { sideways: { [p.videoId]: globalThis.__rendrrDemoSideways } } : {};
-    return { ...(src ? { ...q, video: { ...q.video, proxyUrl: src } } : q), audioMedia: { ...sounds }, ...side, peaks: { [p.videoId]: demoPeaks(p) } };
+    const out = { ...(src ? { ...q, video: { ...q.video, proxyUrl: src } } : q), audioMedia: { ...sounds }, ...side, peaks: { [p.videoId]: demoPeaks(p) } };
+    // A check can make the project bigger or change it (globalThis.__rendrrDemoProjectHook: project -> project), e.g. a
+    // long edit with many cuts to measure the editor's speed (demo/speed.mjs).
+    return globalThis.__rendrrDemoProjectHook ? globalThis.__rendrrDemoProjectHook(out) : out;
   },
   // Recreate (reanimate's port): the attached reference's breakdown, measured on request (the real API measures it;
   // here a made-up style file run through the real spec code), and the edit checked against it.
@@ -572,6 +579,7 @@ Object.assign(api, demoBillingApi, { getProfile: async (...a) => {
 },  login: async (...a) => asAdmin(await login0(...a)), signup: async (...a) => asAdmin(await signup0(...a)) });
 
 demoAssetsApi(api); // the Assets page: favourites, the Trash, elements and audio
+demoCommunityApi(api); // the community: feed, chat, creators, Academy and profiles
 // The AI connector's consent page (Supabase's OAuth server): a test sets globalThis.__demoOAuth.
 Object.assign(api, {
   oauthDetails: async (id) => { const o = globalThis.__demoOAuth || {}; if (o.done) return { redirect_url: o.redirect }; if (!id || id === "bad") throw Object.assign(new Error("This connection request has expired. Start again from Claude or ChatGPT."), { friendly: true }); return { authorization_id: id, client: { client_name: o.name || "Claude" }, user: { email: "you@example.com" }, scope: "openid email", redirect_uri: "https://claude.ai/api/mcp/auth_callback" }; },
@@ -695,7 +703,27 @@ const listGallery0 = api.listGallery;
 api.listGallery = async (...a) => {
   const list = await listGallery0(...a);
   const m = globalThis.__demoGalleryVideo;
-  return m ? list.map((g, i) => (i === 0 ? { ...g, ori: "9:16", video: m.video, poster: m.poster ?? null } : g)) : list;
+  const out = m ? list.map((g, i) => (i === 0 ? { ...g, ori: "9:16", video: m.video, poster: m.poster ?? null } : g)) : list;
+  // Template marketplace: about one in ten is Premium (a price set by its creator); the library is kept in this tab.
+  return out.map((g, i) => ({ ...g, priceCents: g.id in mkPrices ? mkPrices[g.id] : (i % 10 === 3 ? 1200 : i % 10 === 7 ? 2900 : 0), gets: g.gets ?? (g.recreates || 0), saved: mkSaved.has(g.id) }));
+};
+// The template marketplace in the demo: free templates save in one tap, Premium answers "opens soon" (no checkout).
+const mkSaved = new Map(); const mkPrices = {};
+const mkFail = (msg, code, status) => Object.assign(new Error(msg), { friendly: msg, code, status });
+api.getMarketTemplate = async (id) => {
+  const g = (await api.listGallery()).find((x) => x.id === id);
+  if (!g) throw mkFail("That template is not on Explore any more.", "not-found", 404);
+  if (g.priceCents > 0 && !g.mine && !mkSaved.has(id)) throw mkFail("Premium templates open soon. Free templates work today, and we'll tell you the day Premium opens.", "premium-soon", 402);
+  const already = mkSaved.has(id); if (!already) mkSaved.set(id, Date.now());
+  return { saved: true, already, item: { ...g, saved: true, gets: (g.gets || 0) + (already ? 0 : 1) } };
+};
+api.setTemplatePrice = async (id, priceCents) => { mkPrices[id] = priceCents; return (await api.listGallery()).find((x) => x.id === id); };
+api.myTemplateLibrary = async () => (await api.listGallery()).filter((g) => mkSaved.has(g.id)).map((g) => ({ ...g, savedAt: mkSaved.get(g.id), paidCents: 0 }));
+api.forgetTemplate = async (id) => { mkSaved.delete(id); return { ok: true }; };
+api.myEarnings = async () => {
+  const mine = (await api.listGallery()).filter((g) => g.mine);
+  return { paymentsOn: false, creatorShare: 0.85, rendrrShare: 0.15, payoutMinCents: 5000, earnedCents: 0, balanceCents: 0, sales: 0, uses: mine.reduce((n, g) => n + (g.recreates || 0), 0), gets: mine.reduce((n, g) => n + (g.gets || 0), 0),
+    templates: mine.map((g) => ({ id: g.id, title: g.title, priceCents: g.priceCents, price: g.priceCents ? "$" + (g.priceCents / 100) : "Free", youGetCents: Math.floor(g.priceCents * 0.85), gets: g.gets || 0, uses: g.recreates || 0, likes: g.likes, sales: 0, earnedCents: 0, at: g.at })), recent: [] };
 };
 
 // Where a demo render is made (a test sets globalThis.__demoMadeOn = { on: "mac", device }): its progress and result say so.

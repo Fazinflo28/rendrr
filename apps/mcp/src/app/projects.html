@@ -305,6 +305,10 @@ html.fs .shade { display: block; position: fixed; inset: 0; z-index: 5; backgrou
 .at { height: 32px; padding: 0 10px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
 .at:hover { background: var(--accent); color: var(--on-accent); }
 .compose .btn { height: 32px; }
+/* The cloud ask: no computer can render, so a render waits for the user's yes to Rendrr's cloud server. */
+.cloudask { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+.cloudask-t { font-weight: 600; }
+.cloudask-acts { gap: 8px; flex: none; }
 /* The Transcript tab, as the editor's: the footage word by word. Drag over words (or tap one, then another) and Cut;
    tap a cut word to bring it back. Changes wait (red: to cut, lime: to bring back) until Apply makes them one new
    version, or Send to Claude asks the AI to make them. */
@@ -680,6 +684,9 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
   const state = { view: "list", page: null, query: "", loadingMore: false, project: null, folder: null, folders: null, filter: "open", draft: "", webUrl: null, err: null, pendingProject: null, busy: false,
     // The comment being written or edited: its moment (null: the player's), drawing, pictures; drawing on the player.
     compose: null, drawMode: false, pen: "#ff3b30", viewDrawing: null, confirmDelete: null, lightbox: null, sending: false, share: null,
+    // The cloud ask (hard rule: no computer can render, so a render waits for the user's yes): the card's own Render
+    // preview answer (appAsk), and the asks the user set aside with Not now.
+    appAsk: null, cloudNo: {},
     // Samples (render_samples): the set shown, the one picked, the change being written.
     samples: null, sampleSel: 0, sampleDraft: "",
     // The Transcript tab: the words loaded (tr), the changes waiting for Apply (trPend: word ids to cut and to bring
@@ -1245,7 +1252,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     const macOn = v.mac && v.mac.online;
     // "Mac" or "PC": the computer the Rendrr app runs on (the Windows app says so), or the one that made the render shown.
     const M = macOn && v.mac.platform === "windows" ? "PC" : "Mac", APP = M === "PC" ? "Rendrr Windows app" : "Rendrr Mac app";
-    const macWords = macOn ? "The " + APP + " is open" + (v.mac.device ? " on " + v.mac.device : "") + (v.mac.renders ? ": renders are made on that " + M + " and finals saved to its Downloads." : ": finals your AI exports are saved to that " + M + "'s Downloads.") : "The Rendrr app (Mac or Windows) is not open: renders run on Rendrr's cloud server, and finals your AI exports go to Google Drive or a download.";
+    const macWords = macOn ? "The " + APP + " is open" + (v.mac.device ? " on " + v.mac.device : "") + (v.mac.renders ? ": renders are made on that " + M + " and finals saved to its Downloads." : ": finals your AI exports are saved to that " + M + "'s Downloads.") : "The Rendrr app (Mac or Windows) is not open: renders ask you first before they use Rendrr's cloud server, and finals your AI exports go to Google Drive or a download.";
     const shownWhere = shownV && shownV.where ? shownV.where : "Made on Rendrr's cloud server";
     const madeOnMac = /^Made on (?!Rendrr's cloud server)/.test(shownWhere);
     const madeM = (shownV && shownV.machine) || M;
@@ -1327,7 +1334,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     requestAnimationFrame(placeInk);
     onTime(() => drawPins(v));
     requestAnimationFrame(() => drawPins(v)); // once the page is on screen (a paused player sends no time to draw them)
-    return h("div", { class: "pv" }, top, state.share ? h("div", { class: "shade", onClick: () => { state.share = null; render(); } }) : null, state.share ? shareView(v) : null, stage, strip, state.drawMode ? drawBar() : ctrl, notes, commentsView(v),
+    return h("div", { class: "pv" }, top, cloudAskView(v), state.share ? h("div", { class: "shade", onClick: () => { state.share = null; render(); } }) : null, state.share ? shareView(v) : null, stage, strip, state.drawMode ? drawBar() : ctrl, notes, commentsView(v),
       state.lightbox ? h("div", { class: "lightbox", role: "dialog", "aria-label": "Picture", onClick: () => { state.lightbox = null; render(); } }, h("img", { src: state.lightbox, alt: "" })) : null);
   }
 
@@ -2514,11 +2521,52 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     catch (e) { toast(e.message); }
   }
 
-  async function renderPreview() {
+  async function renderPreview(useCloud) {
     if (!state.project) return;
+    const id = state.project.project.id;
     state.busy = true; render();
-    try { const nv = await callTool("app_render_preview", { projectId: state.project.project.id }); state.busy = false; if (nv) showProject(nv); }
+    try {
+      const nv = await callTool("app_render_preview", useCloud === true ? { projectId: id, useCloud: true } : { projectId: id });
+      state.busy = false;
+      // No computer can render: the card asks before Rendrr's cloud (kept while the card refreshes).
+      state.appAsk = nv && nv.cloudAsk && nv.cloudAsk.from === "app" ? { projectId: id, why: nv.cloudAsk.why, at: nv.cloudAsk.at } : null;
+      if (nv) showProject(nv); else render();
+    }
     catch (e) { state.busy = false; render(); toast(e.message); }
+  }
+
+  // ---------------- the cloud ask (hard rule: Rendrr's cloud only with the user's yes) ----------------
+  // The AI asked (no computer could render its render): Allow sends the user's yes to the chat, and the AI renders on
+  // the cloud. The card's own Render preview: Allow renders it on the cloud now. Not now sets it aside.
+  function cloudAskOf(v) {
+    const a = v.cloudAsk || (state.appAsk && state.appAsk.projectId === v.project.id ? { from: "app", why: state.appAsk.why, at: state.appAsk.at } : null);
+    if (!a || v.rendering || state.cloudNo[v.project.id + ":" + a.at]) return null;
+    return a;
+  }
+  async function allowCloud(v, a) {
+    if (a.from === "app") { state.appAsk = null; await renderPreview(true); return; }
+    const text = "Yes, allow it: render my Rendrr edit \"" + v.project.name + "\" (" + v.project.id + ") on Rendrr's cloud server. I know it uses my cloud minutes.";
+    state.cloudNo[v.project.id + ":" + a.at] = true; render();
+    try { const r = await sendMessage(text); if (r && r.isError) throw new Error(); toast("Sent to " + aiName() + "."); }
+    catch { try { await navigator.clipboard.writeText(text); toast("Could not send. Copied: paste it in the chat."); } catch { toast("Could not send to " + aiName() + "."); } }
+  }
+  async function notNowCloud(v, a) {
+    state.cloudNo[v.project.id + ":" + a.at] = true;
+    if (a.from === "app") { state.appAsk = null; render(); return; }
+    render();
+    const text = "Not now: don't render \"" + v.project.name + "\" on Rendrr's cloud server. I'll open the Rendrr app on my computer.";
+    try { const r = await sendMessage(text); if (r && r.isError) throw new Error(); } catch { /* the user can say it in the chat */ }
+  }
+  function cloudAskView(v) {
+    const a = cloudAskOf(v);
+    if (!a) return null;
+    return h("div", { class: "note cloudask", role: "group", "aria-label": "Render on Rendrr's cloud server?" },
+      h("div", { class: "grow" },
+        h("div", { class: "cloudask-t" }, "Render on Rendrr's cloud server?"),
+        h("div", { class: "muted small" }, a.why + " It uses your cloud minutes.")),
+      h("div", { class: "row cloudask-acts" },
+        h("button", { class: "btn ghost", disabled: state.busy, onClick: () => notNowCloud(v, a) }, "Not now"),
+        h("button", { class: "btn primary", disabled: state.busy, onClick: () => allowCloud(v, a) }, state.busy ? "Starting…" : "Allow cloud")));
   }
 
   async function sendToAi(v, open) {

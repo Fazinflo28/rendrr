@@ -28,6 +28,8 @@ import fonts from "./routes/fonts";
 import reviews from "./routes/reviews";
 import downloads from "./routes/downloads";
 import picks from "./routes/picks";
+import marketplace from "./routes/marketplace";
+import community from "./routes/community";
 import { backfillOutputSeconds, refreshFillerFlags } from "./services/projects";
 import { removeDemoFootage } from "./services/cleanup";
 import { mergeDuplicateAccounts } from "./services/logins";
@@ -141,6 +143,8 @@ export async function buildServer() {
   await app.register(graphicUpload);
   await app.register(fonts);
   await app.register(reviews);
+  await app.register(marketplace);
+  await app.register(community);
   await app.register(downloads);
   await app.register(picks);
   await app.register(internal);
