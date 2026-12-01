@@ -29,7 +29,7 @@ await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(50
 const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
-await page.locator("#tab-color").click(); await page.locator("#adjust-list").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#adjust-list").waitFor();
 const v3Before = await page.locator('.clip[data-track="v3"]').count().catch(() => 0);
 check(await page.locator("[data-adjust-item]").count() === 0, "no adjustment layers yet");
 await page.locator("#adjust-add").click(); await page.locator("#adjust-panel").waitFor({ timeout: 3000 }).catch(() => {});
@@ -60,7 +60,7 @@ check(await page.locator("#adjust-panel").count() === 1, "picked on V3, the Colo
 await page.locator("#tool-back").click({ timeout: 800 }).catch(() => {}); await sleep(200);
 check((await page.locator("#adjust-hint").textContent().catch(() => "")).includes("Color tab"), "the Clip tab points to the Color tab");
 await page.locator("#tool-back").click({ timeout: 800 }).catch(() => {}); await sleep(200);
-await page.locator("#tab-color").click(); await page.locator("#adjust-panel").waitFor({ timeout: 3000 }).catch(() => {});
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#adjust-panel").waitFor({ timeout: 3000 }).catch(() => {});
 // Back to the whole edit: it is listed; open it again from the list.
 await page.locator("#adjust-back").click(); await page.locator("#adjust-list").waitFor();
 check(await page.locator("[data-adjust-item]").count() === 1, "listed in the whole-edit panel");

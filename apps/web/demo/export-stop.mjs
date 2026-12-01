@@ -35,19 +35,20 @@ for (const [label, viewport, phone] of [["desktop", { width: 1440, height: 900 }
   };
 
   await startFinal();
-  const modal = page.locator(".modal").filter({ has: page.locator("#export-run") });
-  await until(async () => /\d+%/.test(await page.locator("#render-eta").innerText()));
+  // Design system 2.0: the export runs in a small card at the bottom right (not a window over the editor).
+  const modal = page.locator("#render-pop").filter({ has: page.locator("#export-run") });
+  await until(async () => /\d+%/.test(await page.locator("#render-pct").innerText()));
   const text = await modal.innerText();
-  check(await modal.locator(".bar").count() === 1, `${label}: the export bar shows`);
+  check(await modal.locator(".rpop-bar").count() === 1, `${label}: the export bar shows`);
   check(await page.locator("#stop-export").isVisible() && /Stop export/.test(await page.locator("#stop-export").innerText()), `${label}: with a Stop export button`);
   check(await modal.locator(".steps, .step").count() === 0, `${label}: no list of steps`);
   check(!/Fetching|Reading timeline|Cutting clips|Burning captions|Encoding|We fetch|takes a little longer/.test(text), `${label}: no step names or explanation (${text.replace(/\s+/g, " ").slice(0, 80)})`);
-  check(/\d+% · /.test(await page.locator("#render-eta").innerText()), `${label}: percent and time left by the bar`);
+  check(/\d+%/.test(await page.locator("#render-pct").innerText()) && /left|Estimating/.test(await page.locator("#render-eta").innerText()), `${label}: percent and time left by the bar`);
   if (!phone) await modal.screenshot({ path: join(here, "dist", "export-window.png") });
 
   await page.locator("#stop-export").click();
   check(/Stopping/.test(await page.locator("#stop-export").innerText().catch(() => "")) || (await page.locator("#export-run").count()) === 0, `${label}: the button says Stopping…`);
-  check(await until(async () => (await page.locator("#export-run").count()) === 0), `${label}: the window closes`);
+  check(await until(async () => (await page.locator("#export-run").count()) === 0), `${label}: the card closes`);
   check(await until(async () => /Export stopped/.test(await page.locator(".toast, [role=status]").allInnerTexts().then((t) => t.join(" ")).catch(() => ""))), `${label}: a toast says the export stopped`);
   check(await page.evaluate(() => globalThis.__stopped) === 1, `${label}: the server was asked to stop it once`);
   await page.waitForTimeout(2500);

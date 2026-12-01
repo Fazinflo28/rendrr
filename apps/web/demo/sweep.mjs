@@ -109,6 +109,7 @@ for (const [vp, w, h] of VIEWPORTS) {
   await look("editor");
   await page.locator(".clip.video").first().click().catch(() => {}); await sleep(300);
   for (const t of TOOLS) {
+    await page.locator("#tools-btn").click().catch(() => {}); await sleep(150);
     const b = page.locator("#tab-" + t);
     if (!(await b.count())) { report.push({ vp, label: "editor " + t, issues: ["no button for this tool"] }); continue; }
     await b.click().catch(() => {}); await look("editor " + t);
@@ -116,7 +117,7 @@ for (const [vp, w, h] of VIEWPORTS) {
   }
   await page.locator("#side-comments").click().catch(() => {}); await look("editor comments");
   await page.locator("#side-ai").click().catch(() => {}); await look("editor your AI");
-  await page.locator("#tab-media").click({ timeout: 800 }).catch(() => {});
+  await page.locator("#tools-btn").click().catch(() => {}); await page.locator("#tab-media").click({ timeout: 800 }).catch(() => {});
   for (const [id, label] of [["#render-final", "export window"], ["#samples-btn", "samples window"]]) {
     if (id === "#samples-btn") { await page.locator("#editor-more").click().catch(() => {}); await sleep(200); }
     const b = page.locator(id).first();

@@ -29,7 +29,7 @@ const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
 await page.locator(".clip.video").first().click(); await sleep(300);
-await page.locator("#tab-color").click(); await page.locator("#effects-panel").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#effects-panel").waitFor();
 
 await page.locator("#fx-add-spotlight").click(); await page.locator("#fx-0-moving").waitFor({ timeout: 5000 }); await sleep(600);
 check((await page.locator('[data-effect="0"] .t-small').first().textContent()) === "Darken", "Spotlight adds a darken effect");

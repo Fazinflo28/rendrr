@@ -41,7 +41,7 @@ await page.locator("#transition-type").selectOption("iris"); await sleep(250);
 check(await page.locator("#transition-dir").count() === 0, "an iris has none");
 // The Color tab: the new effects.
 await page.locator("#tool-back").click({ timeout: 800 }).catch(() => {}); await sleep(200);
-await page.locator("#tab-color").click(); await page.locator("#fx-add-glow").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#fx-add-glow").waitFor();
 for (const t of ["glow", "grain", "rgbsplit", "pin"]) { await page.locator("#fx-add-" + t).click(); await sleep(200); }
 const names = await page.locator("[data-effect] .t-small").evaluateAll((es) => es.map((e) => e.textContent));
 // Phase 19: glow, grain and RGB split are shown live too; only the corner pin is marked as drawn in the render.

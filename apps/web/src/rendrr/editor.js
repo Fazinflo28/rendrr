@@ -12,7 +12,8 @@ import { ASPECT_RATIO, StyleRulesSchema, aiName, decodeClipPicks, encodeClipPick
 import { MediaBin, SourceMonitor, useLibrary } from "./media";
 import { ColorTab, MaskOverlay, pickColor, useLutData } from "./color";
 import { usePlan } from "./editor/plan";
-import { ExportModal, QualityMenu, qualityChip, timeLeft } from "./export";
+import { ExportModal, QualityMenu, RenderPop, qualityChip } from "./export";
+import { AddFootageBox, ReferenceCard, TemplatePicker } from "./editor/footageSide";
 import { MulticamTab } from "./multicam";
 import { OpSlider } from "./controls";
 import { Filmstrip } from "./filmstrip";
@@ -49,10 +50,10 @@ function EditorPage({ id }) {
   useEffect(() => { setChat(null); keep.current = { tab: "media", time: 0 }; }, [id]);
   // A new version from the AI brings its new messages with it.
   useEffect(() => { if (q.data?.aiChat) setChat(null); }, [q.data?.version]);
-  // The editor's own frame while it loads (top bar, tool rail, player, side panel, timeline), so nothing jumps; an
+  // The editor's own frame while it loads (top bar, left panel, player, side panel, timeline), so nothing jumps; an
   // edit that is gone offers the way back.
   const sk = html`<div class="editor" aria-busy="true"><div class="ed-top" style="height:56px"><div class="skeleton sk-pill" style="width:220px;height:36px" /><div class="grow" /><div class="skeleton sk-pill" style="width:200px;height:36px" /></div>
-    <div class="ed-body"><div class="ed-work lib-closed"><div class="skeleton" style="border-radius:16px" /><div class="skeleton" style="border-radius:16px;min-height:300px" /><div class="skeleton" style="border-radius:16px" /></div><div class="skeleton" style="border-radius:16px" /></div></div>`;
+    <div class="ed-body"><div class="ed-work"><div class="skeleton" style="border-radius:16px" /><div class="skeleton" style="border-radius:16px;min-height:300px" /><div class="skeleton" style="border-radius:16px" /></div><div class="skeleton" style="border-radius:16px" /></div></div>`;
   return html`<${Async} q=${q} skeleton=${sk} errorBack=${{ label: "Projects", onClick: () => go("/projects") }}>${(p) => html`<${EditorInner} key=${p.id + ":" + p.version + ":" + (p.updated || 0)} project=${p} reload=${q.reload} keep=${keep} ai=${{ chat: chat || p.aiChat || [], setChat: (f) => setChat((c) => f(c || p.aiChat || [])) }} />`}<//>`;
 }
 
@@ -124,19 +125,43 @@ function EditorInner({ project, reload, ai, keep }) {
   const setShowMarks = (v) => { writeFlag("rendrr.marks", v); setShowMarksNow(v); };
   useEffect(() => { let live = true; api.getProjectMarks(project.id).then((m) => live && setMarks(Array.isArray(m) ? m : [])).catch(() => {}); return () => { live = false; }; }, [project.id, project.version]);
   const [tool, setTool] = useState("select"); const [snapOn, setSnapOn] = useState(true); const [addOpen, setAddOpen] = useState(false);
-  const [render, setRender] = useState(null);
+  const [render, setRender] = useState(null); const renderingRef = useRef(false);
   const [share, setShare] = useState(false); const [help, setHelp] = useState(false); const [exportOpen, setExportOpen] = useState(false); const [samplesOpen, setSamplesOpen] = useState(false);
   // Storyboard mode: open on a board (Claude's link carries ?storyboard=<its id>), or on the latest.
   const [board, setBoard] = useState(() => { try { const q = new URLSearchParams(location.search).get("storyboard"); return q ? { id: q } : null; } catch { return null; } });
   const [viewVer, setViewVer] = useState(null);
   const [comments, setComments] = useState(project.comments);
   const [saved, setSaved] = useState("Saved");
+  const savedNow = useRef("Saved"); const reloadWhenSaved = useRef(false);
+  // (render flow) the save state as the finished preview reads it, and its reload once a change is saved.
+  useEffect(() => { savedNow.current = saved; if (saved === "Saved" && reloadWhenSaved.current) { reloadWhenSaved.current = false; reload(); } }, [saved]);
   const [status, setStatus] = useState(project.status);
   const cutSet = useMemo(() => new Set(S.cut), [S.cut]);
   // The reference the user attached for their AI (when the edit was made, or by the AI): never applied to the edit.
-  const reference = project.reference || null;
+  // Design system 2.0: Change on the Reference card picks another one (the template picker); kept here once saved.
+  const [refNow, setRefNow] = useState(undefined); const [pickOpen, setPickOpen] = useState(false);
+  const reference = refNow !== undefined ? refNow : project.reference || null;
   // The left column: the library (bin), the reference or a bin video playing in the monitor.
   const lib = useLibrary([project.id]); const [source, setSource] = useState(null); const { openAdd, user } = useApp();
+  // Add footage: videos dropped on the box go to the Library and into this edit's bin (add_media) once listed.
+  const [dropping, setDropping] = useState(false); const pendingMedia = useRef([]);
+  const dropFootage = async (files) => {
+    setDropping(true);
+    try {
+      const made = await api.addFromComputer(files);
+      const ids = (made || []).map((v) => v.id).filter(Boolean);
+      window.dispatchEvent(new Event("rendrr:library"));
+      if (ids.length) { pendingMedia.current = [...pendingMedia.current, ...ids]; lib.reload(); toast(ids.length === 1 ? `Adding "${made[0].name}" to this edit` : `Adding ${ids.length} videos to this edit`, { icon: "laptop" }); }
+    } catch (e) { toast(e.message, { icon: "alert" }); } finally { setDropping(false); }
+  };
+  // The reference picked in the template picker: attached for the AI on the server (nothing in the edit changes).
+  const pickReference = async (it) => {
+    try {
+      const r = await api.updateProject(project.id, { reference: it ? { kind: it.kind, id: it.id, name: it.name } : null });
+      setRefNow(it ? (r?.reference || { kind: it.kind, id: it.id, name: it.name }) : null); setPickOpen(false); setSource(null);
+      toast(it ? `Reference changed. Your AI will match "${it.name}"` : "Reference removed", { icon: it ? "spark" : "x", tone: it ? "brand" : undefined });
+    } catch (e) { toast(e.message); }
+  };
   const usedIds = useMemo(() => Array.from(new Set([...S.tracks.v1.map((c) => c.sourceVideoId).filter(Boolean), ...S.tracks.v2.filter((b) => b.kind === "broll" && b.videoId).map((b) => b.videoId)])).filter((x) => x !== project.videoId), [S.tracks]);
   // The style the AI applied (its caption rules shape the captions).
   const sq = useAsync(() => api.listStyles(), []);
@@ -219,6 +244,8 @@ function EditorInner({ project, reload, ai, keep }) {
   const opOn = (s, op) => { const r = applyOp(snapOf(s), op, ectx); const t = r.snap.timeline; return { state: { ...s, cut: t.cut, tracks: t.tracks, audio: t.audio, captionsOn: t.captionsOn, captionLook: t.captionLook, captionText: t.captionText, captionStyle: t.captionStyle, export: t.export, media: t.media, voice: t.voice ?? null, background: t.background ?? null, multicam: t.multicam ?? null, aspect: r.snap.aspect, name: r.snap.name }, summary: r.summary }; };
   const say = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   const doOp = (op, tell = true) => { try { const r = opOn(H.state, op); H.commit(r.state); if (tell) toast(say(r.summary), { icon: "scissors" }); return r; } catch (e) { toast(e.message); return null; } };
+  // Footage dropped on Add footage joins the bin once the Library lists it.
+  useEffect(() => { const want = pendingMedia.current; if (!want.length || !lib.library) return; const have = want.filter((id) => lib.library.some((v) => v.id === id)); if (!have.length) return; pendingMedia.current = want.filter((id) => !have.includes(id)); doOp({ op: "add_media", videoIds: have }, false); }, [lib.library]);
   // An element from the Assets page: on V3 at the playhead for 5 s, at the top right at about a fifth of the frame
   // (a graphic fills the frame by itself), then moved and sized like any graphic.
   const addElement = (el) => {
@@ -349,7 +376,7 @@ function EditorInner({ project, reload, ai, keep }) {
   const keyRef = useRef(null);
   keyRef.current = (e) => {
       const tag = e.target.tagName; if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target.isContentEditable) return;
-      if (render || share || addOpen || exportOpen || samplesOpen || board || help && e.key !== "?" && e.key !== "Escape") return;
+      if ((render && render.status !== "running" && render.status !== "done") || pickOpen || share || addOpen || exportOpen || samplesOpen || board || help && e.key !== "?" && e.key !== "Escape") return;
       if (e.target.closest?.(".scrim, .modal, .sb")) return; // a window's own keys
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? H.redo() : H.undo(); return; }
@@ -380,17 +407,26 @@ function EditorInner({ project, reload, ai, keep }) {
   useEffect(() => { const k = (ev) => keyRef.current && keyRef.current(ev); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
 
   // ---- render flow ----
+  // A finished preview reloads the edit (the player then plays the file); with a change not saved yet, after it is saved.
+  // The preview's done card outlives that reload (the editor remounts on it).
+  const [previewDone, setPreviewDone] = useState(() => keep.current.done || null);
+  const closePreviewDone = () => { keep.current.done = null; setPreviewDone(null); };
   const startRender = async (kind, opts = {}) => {
+    // One export at a time: the render card does not cover the editor, so its buttons stay pressable.
+    if (renderingRef.current) return;
+    renderingRef.current = true; closePreviewDone();
     pb.setPlaying(false);
     setRender({ kind, status: "running", progress: { step: 0, steps: [], percent: 0 } });
     try {
       const fn = kind === "preview" ? api.renderPreview : api.renderFinal;
       const result = await fn(project.id, (p) => setRender((r) => r && { ...r, progress: p }), opts);
+      renderingRef.current = false;
       setRender((r) => ({ ...r, status: "done", result })); setStatus(kind === "preview" ? "Preview ready" : "Final ready"); refreshUsage();
-      // A new preview of this version: reload so the player plays the file itself.
-      if (kind === "preview") { setRender(null); toast("Preview rendered. The player now plays the file.", { icon: "check", tone: "brand" }); reload(); return; }
+      // A new preview of this version: reload so the player plays the file itself; the done card says it is ready.
+      if (kind === "preview") { setRender(null); keep.current.done = { kind: "preview", status: "done", result }; setPreviewDone(keep.current.done); if (savedNow.current === "Saved") reload(); else reloadWhenSaved.current = true; return; }
       setChat((c) => [...c, { id: "r" + Date.now(), role: "ai", ai: "Rendrr", text: "Final rendered.", workflow: result.steps || ["Encoded 1080p", "Cleaned up raw file"], at: Date.now() }]);
     } catch (e) {
+      renderingRef.current = false;
       // Stop export: the window just closes.
       if (e.code === "stopped") { setRender(null); toast("Export stopped", { icon: "x" }); return; }
       // Local footage: full quality needs the original once. Ask for it, then run the final.
@@ -407,12 +443,15 @@ function EditorInner({ project, reload, ai, keep }) {
       catch (e) { setRender((r) => ({ ...r, status: "original", hasFile: false, error: e.message })); return; }
     }
     const upload = new AbortController();
+    renderingRef.current = true;
     setRender((r) => ({ ...r, status: "running", upload, progress: { step: 0, steps: ["Uploading original"], percent: 0 } }));
     try { await api.uploadOriginalForExport(project.id, file, (p) => setRender((r) => r && { ...r, progress: p }), upload.signal); }
     catch (e) {
+      renderingRef.current = false;
       if (e.code === "stopped") { setRender(null); toast("Export stopped", { icon: "x" }); return; }
       setRender((r) => ({ ...r, status: "original", hasFile: api.hasLocalFile(project.videoId), error: e.message })); return;
     }
+    renderingRef.current = false;
     startRender("final", opts);
   };
   // Stop export: the upload of the original stops here; a render on the server is stopped there (its window closes when
@@ -695,6 +734,7 @@ function EditorInner({ project, reload, ai, keep }) {
   const later = (f) => () => setTimeout(f, 0);
   const allTools = [
     ...RAIL.map(([k, l, ic]) => ({ label: l, icon: ic, where: "Panel", run: () => setRtab(k) })),
+    { label: "Change reference", icon: "rReference", where: "Reference", run: () => { setRtab("media"); setPickOpen(true); } },
     { label: "Comments", icon: "rComments", where: "Right panel", run: () => setSide("comments") },
     { label: "Your AI", icon: "rAI", where: "Right panel", run: () => setSide("ai") },
     { label: "Speed, motion and transitions", icon: "gauge", where: "Inspector", run: selAtPlayhead },
@@ -715,6 +755,7 @@ function EditorInner({ project, reload, ai, keep }) {
   return html`<div class=${"editor" + (cDraw ? " drawing" : "")}>
     <div class="ed-top">
       <${Btn} kind="quiet" icon="back" aria-label="Back to projects" onClick=${() => go("/projects/" + project.folderId)} />
+      <button class=${"tb-ico" + (rtab ? " on" : "")} id="lib-toggle" aria-pressed=${!!rtab} aria-label=${rtab ? "Hide the left panel" : "Show the left panel"} title=${rtab ? "Hide the left panel" : "Show the left panel (reference and footage)"} onClick=${() => setRtab(rtab ? null : "media")}><${Icon} name="sidebar" size="17" /></button>
       <input id="project-name" class="name" value=${S.name} aria-label="Project name" onInput=${(e) => H.replace((s) => ({ ...s, name: e.target.value }))} onBlur=${(e) => { if (e.target.value !== project.name) H.commitFrom({ ...S, name: project.name }); }} />
       <div style="position:relative" onClick=${(e) => e.stopPropagation()}>
         <button class="btn secondary sm" id="version-btn" aria-haspopup="menu" aria-expanded=${verMenu} onClick=${() => setVerMenu((m) => !m)}>V${viewVer || project.versions.length}<${Icon} name="down" size="14" /></button>
@@ -731,30 +772,34 @@ function EditorInner({ project, reload, ai, keep }) {
         <button class="tb-chip" id="quality-btn" aria-haspopup="dialog" aria-expanded=${topMenu === "quality"} title="Quality" onClick=${() => setTopMenu((m) => (m === "quality" ? null : "quality"))}><${Icon} name="quality" size="14" />${qualityChip({ timeline, aspect: S.aspect })}<${Icon} name="down" size="12" /></button>
         ${topMenu === "quality" && html`<div class="menu tb-menu wide" role="dialog" aria-label="Quality"><${QualityMenu} snap=${{ timeline, aspect: S.aspect }} video=${project.video} doOp=${doOp} onMore=${() => { setTopMenu(null); setExportOpen(true); }} /></div>`}
       </div>
+      <div class="tb-pop" onClick=${(e) => e.stopPropagation()}>
+        <button class=${"tb-chip" + (rtab && rtab !== "media" ? " on" : "")} id="tools-btn" aria-haspopup="menu" aria-expanded=${topMenu === "tools"} title="Tools: audio, text, captions, color, multicam, transcript" onClick=${() => setTopMenu((m) => (m === "tools" ? null : "tools"))}><${Icon} name=${rtab && rtab !== "media" ? PANEL_TOOLS[rtab][1] : "toolbox"} size="15" />${rtab && rtab !== "media" ? PANEL_TOOLS[rtab][0] : "Tools"}<${Icon} name="down" size="12" /></button>
+        ${topMenu === "tools" && html`<div class="menu tb-menu" id="tools-menu" role="menu" aria-label="Tools"><span class="t-small muted tb-menu-h">Open in the left panel</span>${RAIL.map(([k, l, ic]) => html`<button key=${k} role="menuitemradio" aria-checked=${rtab === k} aria-selected=${rtab === k} id=${"tab-" + k} aria-label=${l} class=${"tb-found" + (rtab === k ? " on" : "")} onClick=${() => { setTopMenu(null); setRtab(k); }}><${Icon} name=${ic} size="15" /><span class="tf-l">${k === "media" ? "Reference and footage" : l}</span><small class="muted">${toolHint[k] || ""}</small>${rtab === k ? html`<${Icon} name="check" size="13" />` : null}</button>`)}</div>`}
+      </div>
       <div class="tb-pop tb-search" onClick=${(e) => e.stopPropagation()}>
         <label class="tb-search-box"><${Icon} name="search" size="14" /><input id="tool-search" placeholder="Search tools" aria-label="Search tools" value=${toolQ} onFocus=${() => setTopMenu("search")} onInput=${(e) => { setToolQ(e.target.value); setTopMenu("search"); }} onKeyDown=${(e) => { if (e.key === "Enter" && foundTools[0]) { foundTools[0].run(); setToolQ(""); setTopMenu(null); e.target.blur(); } if (e.key === "Escape") { setToolQ(""); setTopMenu(null); e.target.blur(); } }} /></label>
         ${topMenu === "search" && html`<div class="menu tb-menu" id="tool-search-menu" role="menu">${foundTools.length ? foundTools.slice(0, 9).map((t) => html`<button key=${t.label} role="menuitem" class="tb-found" onClick=${() => { t.run(); setToolQ(""); setTopMenu(null); }}><${Icon} name=${t.icon} size="15" /><span class="grow">${t.label}</span><small class="muted">${t.where}</small></button>`) : html`<span class="t-small muted tb-menu-h">No tool called "${toolQ}"</span>`}</div>`}
       </div>
       <${MoreMenu} id="editor-more" label="More" items=${[
-        !fresh && { id: "render-preview", label: "Export preview", icon: "play", disabled: waiting || saved !== "Saved" || !plan, onClick: () => startRender("preview") },
+        !fresh && { id: "render-preview", label: "Export preview", icon: "play", disabled: waiting || render?.status === "running" || saved !== "Saved" || !plan, onClick: () => startRender("preview") },
         { id: "samples-btn", label: "Samples", icon: "image", title: "A few frames and short clips, drawn as the export draws them", disabled: saved !== "Saved" || !plan, onClick: () => { pb.setPlaying(false); setSamplesOpen(true); } },
         { id: "storyboard-btn", label: "Storyboard", icon: "film", title: "A board of the key moments and the style sheet, to review before the whole video", disabled: saved !== "Saved" || !plan, onClick: () => { pb.setPlaying(false); setBoard({ id: null }); } },
       ]} />
       <${Btn} kind="secondary" size="sm" id="share" icon="link" onClick=${() => setShare(true)}>Share<//>
-      <${Btn} size="sm" id="render-final" icon="download" disabled=${waiting} onClick=${() => setExportOpen(true)}>Export<//>
+      <${Btn} size="sm" id="render-final" icon="download" disabled=${waiting || render?.status === "running"} onClick=${() => setExportOpen(true)}>Export<//>
     </div>
 
     <div class="ed-body">
       <div class=${"ed-work" + (rtab ? "" : " lib-closed")}>
-        <nav class="ed-rail" id="edit-tools" role="tablist" aria-label="Tools" aria-orientation="vertical">
-          ${[RAIL].map((group, gi) => html`<div key=${gi} class="rail-group">${group.map(([k, l, ic]) => html`<button key=${k} role="tab" id=${"tab-" + k} aria-selected=${rtab === k} aria-label=${l} title=${l + (toolHint[k] ? " · " + toolHint[k] : "")} class=${"rail-btn" + (rtab === k ? " on" : "")} onClick=${() => setRtab(k)}><${Icon} name=${ic} size="19" /><span class="rail-l">${l}</span></button>`)}</div>`)}
-        </nav>
-        ${rtab && html`<section class="panel ed-lib" id="lib-panel" aria-label=${PANEL_TOOLS[rtab][0]}>
-          <div class="rp-head" id="tool-head"><span class="rp-ico"><${Icon} name=${PANEL_TOOLS[rtab][1]} size="15" /></span><b class="grow">${PANEL_TOOLS[rtab][0]}</b><button class="rp-back" id="tool-back" aria-label="Close" title="Close" onClick=${() => setRtab(null)}><${Icon} name="x" size="14" /></button></div>
+        ${rtab && html`<section class=${"panel ed-lib" + (rtab === "media" ? " lib-home" : "")} id="lib-panel" aria-label=${rtab === "media" ? "Reference and footage" : PANEL_TOOLS[rtab][0]}>
+          ${rtab === "media" ? html`<div class="rp-head lib-head" id="tool-head"><b class="grow e-sec">Reference</b><button class="rp-back" id="tool-back" aria-label="Close" title="Hide the left panel" onClick=${() => setRtab(null)}><${Icon} name="x" size="14" /></button></div>`
+          : html`<div class="rp-head" id="tool-head"><button class="rp-back" id="tool-home" aria-label="Back to reference and footage" title="Back to reference and footage" onClick=${() => setRtab("media")}><${Icon} name="back" size="14" /></button><span class="rp-ico"><${Icon} name=${PANEL_TOOLS[rtab][1]} size="15" /></span><b class="grow">${PANEL_TOOLS[rtab][0]}</b><button class="rp-back" id="tool-back" aria-label="Close" title="Close" onClick=${() => setRtab(null)}><${Icon} name="x" size="14" /></button></div>`}
           ${rtab === "media" && html`<div class="pb lib-media" id="media-panel">
-          <${SourceMonitor} projectId=${project.id} reference=${reference} source=${source} onCloseSource=${() => setSource(null)}
-            onInsert=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }], at: pb.time })} onAppend=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }] })} />
-          <${MediaBin} onAddClips=${() => setAddOpen(true)} library=${lib.library} used=${waiting ? [] : usedIds} bin=${S.media || []} mainId=${waiting ? null : project.videoId} previewing=${source?.id} onPreview=${(v) => setSource(v)}
+          <${ReferenceCard} reference=${reference} styles=${sq.data} library=${lib.library} aspect=${S.aspect} onChange=${() => { pb.setPlaying(false); setPickOpen(true); }} />
+          ${(source || reference?.kind === "video") && html`<${SourceMonitor} projectId=${project.id} reference=${reference} source=${source} onCloseSource=${() => setSource(null)}
+            onInsert=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }], at: pb.time })} onAppend=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }] })} />`}
+          <${AddFootageBox} busy=${dropping} onOpen=${() => setAddOpen(true)} onFiles=${dropFootage} />
+          <${MediaBin} library=${lib.library} used=${waiting ? [] : usedIds} bin=${S.media || []} mainId=${waiting ? null : project.videoId} previewing=${source?.id} onPreview=${(v) => setSource(v)}
             onAppend=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }] })} onAddToBin=${(v) => doOp({ op: "add_media", videoIds: [v.id] })} onRemoveFromBin=${(v) => doOp({ op: "remove_media", videoIds: [v.id] })}
             onImport=${() => openAdd("footage")} elements=${elements} onAddElement=${addElement} />
           </div>`}
@@ -868,6 +913,7 @@ function EditorInner({ project, reload, ai, keep }) {
           ${insp.kind === "other" && html`<p class="t-small muted pb" style="padding-top:16px">${selClip?.label || "This clip"}: drag it on the timeline to move it, or its edges to trim it.</p>`}
           </div>`}
         </aside>
+        ${pickOpen && html`<${TemplatePicker} current=${reference} styles=${sq.data} library=${lib.library} aspect=${S.aspect} onPick=${pickReference} onClose=${() => setPickOpen(false)} />`}
       </div>
       <div class="tl">
       <div class="tl-bar">
@@ -919,12 +965,10 @@ function EditorInner({ project, reload, ai, keep }) {
     </div>
     </div>
 
-    ${render && html`<${Modal} title=${render.kind === "preview" ? "Exporting preview" : "Exporting final"} onClose=${render.status !== "running" ? () => setRender(null) : undefined}>
-      ${render.status === "running" && html`<div class="col export-run" id="export-run" style="gap:14px"><div class="bar big"><i style=${{ width: render.progress.percent + "%" }} /></div>
-        <div class="row between"><span class="t-small mono muted" id="render-eta">${render.stopping ? "Stopping…" : render.progress.ahead > 0 && !render.progress.percent ? `Waiting its turn: ${render.progress.ahead} ${render.progress.ahead === 1 ? "render" : "renders"} ahead` : html`${render.progress.percent}% · ${timeLeft(render.progress.etaSec)}`}</span><${Btn} kind="secondary" size="sm" id="stop-export" disabled=${!!render.stopping} onClick=${stopExport}>${render.stopping ? "Stopping…" : "Stop export"}<//></div>
-        <span class="t-small muted where-line" id="render-where"><i class="dot on" />${render.progress.on === "mac" ? `Rendering on ${render.progress.device || `your ${render.progress.platform === "windows" ? "PC" : "Mac"}`} by the Rendrr ${render.progress.platform === "windows" ? "Windows" : "Mac"} app` : render.progress.next ? `Getting it ready on Rendrr's server; ${render.progress.next.device || `your ${render.progress.next.platform === "windows" ? "PC" : "Mac"}`} makes the video next` : render.progress.on === "cloud" ? "Rendering on Rendrr's cloud server, not on this computer" : "Starting the export…"}</span></div>`}
-      ${render.status === "done" && html`<div class="state" style="padding:24px 0;box-shadow:none;background:none"><div class="ico"><${Icon} name="check" /></div><h3 class="t-heading" id="render-done">Final is ready</h3><p id="render-note">${render.result.note + " · " + (render.result.quality || "1080p") + " · " + render.result.size}</p><p class="t-small muted" id="render-made">${render.result.where?.renders === "mac" ? `Made on ${render.result.where.device || `your ${render.result.where.platform === "windows" ? "PC" : "Mac"}`} · saved to Downloads` : "Made on Rendrr's cloud server"}</p>
-        <div class="row"><${Btn} icon="laptop" id="download" onClick=${() => { if (render.result.downloadUrl) { window.open(render.result.downloadUrl, "_blank", "noopener"); toast("Saving " + (render.result.fileName || "the final") + " to this computer", { icon: "download", tone: "brand" }); } }}>Save to this computer<//><${Btn} kind="secondary" icon="drive" id="save-drive" onClick=${async () => { try { const r = await api.saveFinalToDrive(render.result.renderId); toast(r.message, { icon: "drive", tone: "brand" }); } catch (e) { toast(e.message); } }}>Save to Google Drive<//><${Btn} kind="ghost" onClick=${() => setRender(null)}>Close<//></div></div>`}
+    ${render && (render.status === "running" || render.status === "done") && html`<${RenderPop} render=${render} name=${S.name} onStop=${stopExport} onClose=${() => setRender(null)}
+      onSaveFile=${() => { if (render.result?.downloadUrl) { window.open(render.result.downloadUrl, "_blank", "noopener"); toast("Saving " + (render.result.fileName || "the final") + " to this computer", { icon: "download", tone: "brand" }); } }} onSaveDrive=${async () => { try { const r = await api.saveFinalToDrive(render.result.renderId); toast(r.message, { icon: "drive", tone: "brand" }); } catch (e) { toast(e.message); } }} />`}
+    ${!render && previewDone && html`<${RenderPop} render=${previewDone} name=${S.name} onClose=${closePreviewDone} onWatch=${() => { closePreviewDone(); pb.seek(0); pb.setPlaying(true); }} />`}
+    ${render && (render.status === "error" || render.status === "original") && html`<${Modal} title=${render.kind === "preview" ? "Exporting preview" : "Exporting final"} onClose=${() => setRender(null)}>
       ${render.status === "error" && html`<div class="state" role="alert" style="padding:24px 0;box-shadow:none;background:none"><div class="ico err"><${Icon} name="alert" /></div><h3 class="t-heading" id="render-error">${render.code === "drive" ? "Drive file out of reach" : "Render did not finish"}</h3><p>${render.error}</p><div class="row">${render.code === "drive" && html`<${Btn} id="render-reconnect" icon="drive" onClick=${reconnectDrive}>Reconnect<//>`}<${Btn} kind=${render.code === "drive" ? "secondary" : "primary"} id="render-retry" icon="refresh" onClick=${() => startRender(render.kind)}>Try again<//><${Btn} kind="ghost" onClick=${() => setRender(null)}>Close<//></div></div>`}
       ${render.status === "original" && html`<div class="col" style="gap:16px" id="need-original"><div class="card flat row" style="gap:12px;align-items:flex-start"><${Icon} name="laptop" size="18" /><div><b class="t-label">Full quality needs your original file once.</b><p class="t-small muted">We delete it within 24 hours of the export. Your preview copy stays.</p></div></div>
         ${project.video && html`<p class="t-small muted">Looking for <b style="color:var(--ink)">${project.video.originalName}</b> · ${project.video.size}</p>`}

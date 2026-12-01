@@ -29,7 +29,7 @@ const email = page.locator('input[type="email"]').first();
 if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
 await page.locator(".clip.video").first().click(); await sleep(300);
-await page.locator("#tab-color").click(); await page.locator("#masks-panel").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()); await page.locator("#masks-panel").waitFor();
 const overlay = page.locator("#mask-overlay");
 const drawAt = async (pts) => { const b = await overlay.boundingBox(); for (const [x, y] of pts) { await page.mouse.click(b.x + x * b.width, b.y + y * b.height); await sleep(80); } };
 // A triangle on the left.
@@ -43,7 +43,7 @@ check(/Shape keys at [\d.]+s/.test(k1), `its shape keyed at the playhead (${k1.t
 // 5 s later (L), drawn again as a square on the right: a second key.
 await page.locator("body").click({ position: { x: 5, y: 5 } }).catch(() => {});
 await page.keyboard.press("l"); await sleep(400);
-await page.locator("#tab-color").click().catch(() => {});
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-color").click()).catch(() => {});
 await page.locator("#mask-0-redraw").click(); await sleep(200);
 await drawAt([[0.5, 0.1], [0.9, 0.1], [0.9, 0.9], [0.5, 0.9]]);
 const done = await page.locator("#path-done").textContent();

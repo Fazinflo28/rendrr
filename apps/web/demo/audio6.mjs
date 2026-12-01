@@ -36,7 +36,7 @@ await page.evaluate(() => {
 });
 await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor(); await sleep(1200);
 await page.locator(".clip.video").first().click(); await sleep(300);
-await page.locator("#tab-audio").click(); await page.locator("#clip-sound").waitFor();
+await page.locator("#tools-btn").click().then(() => page.locator("#tab-audio").click()); await page.locator("#clip-sound").waitFor();
 const val = (id) => page.locator(`[data-val="${id}"]`).textContent();
 const slide = async (id, v) => { await page.evaluate(([id, v]) => { const el = document.getElementById(id); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); set.call(el, String(v)); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); }, [id, v]); await sleep(250); };
 
@@ -65,7 +65,7 @@ if (live) {
   check(live.room === 80 && live.wet === 0.21, `reverb 35 in the 2.1 s room (wet ${live.wet}, room ${live.room})`);
 }
 await page.locator(".clip.video").first().click(); await sleep(300);
-if (!(await page.locator("#clip-sound").count())) { await page.locator("#tab-audio").click(); await page.locator("#clip-sound").waitFor(); }
+if (!(await page.locator("#clip-sound").count())) { await page.locator("#tools-btn").click().then(() => page.locator("#tab-audio").click()); await page.locator("#clip-sound").waitFor(); }
 await page.locator("#clip-key-add").click(); await sleep(300);
 check(await page.locator('#clip-keys [data-key="0"]').count() === 1, "+ Key adds a volume key at the playhead");
 await slide("clip-key-0", -9);
