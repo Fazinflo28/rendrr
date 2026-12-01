@@ -31,13 +31,14 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
   const browserLogin = async () => { setErr(null); setBl(null); try { setBl({ link: (await api.startBrowserLogin()).link }); } catch (e) { setBl(e.code === "desktop-old" ? { old: true } : { error: e.message }); } };
   useEffect(() => { const k = (e) => e.key === "Escape" && onClose?.(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   useEffect(() => { const t = setInterval(() => setSlide((i) => (i + 1) % SHOWCASE.length), 4000); return () => clearInterval(t); }, []);
-  // The box sits in the middle of the real screen: the scrim is inside #root's zoom (80 to 100%), so it is measured from the
+  // The box sits in the middle of the real screen: the scrim is inside #root's 80% zoom, so it is measured from the
   // visible viewport (the keyboard's room on a phone) into top, height and --vvh, as Modal does.
   const scrim = useRef(null);
   useEffect(() => {
     const vv = window.visualViewport, el = scrim.current;
     if (!vv || !el) return;
-    const fit = () => { const z = parseFloat(getComputedStyle(el.parentElement || el).zoom) || 1; const hgt = vv.height / z; el.style.top = vv.offsetTop / z + "px"; el.style.height = hgt + "px"; el.style.bottom = "auto"; el.style.setProperty("--vvh", hgt + "px"); };
+    const z = parseFloat(getComputedStyle(el.parentElement || el).zoom) || 1;
+    const fit = () => { const hgt = vv.height / z; el.style.top = vv.offsetTop / z + "px"; el.style.height = hgt + "px"; el.style.bottom = "auto"; el.style.setProperty("--vvh", hgt + "px"); };
     fit(); vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
     return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
   }, []);
