@@ -3,9 +3,18 @@
 While Rendrr for Mac or Rendrr for Windows is open, signed in and able to render, previews, finals and samples are made
 on that computer. (Inside Rendrr the computer is "mac" whichever it is: task keys, `Render.made.on`; the app's ping,
 the claim, `Render.made`, `delivery` and `Video.macOriginal` carry `platform: "mac" | "windows"`, and every text says
-"Mac" or "PC" by it: `packages/shared/src/where.ts` `machineWord`, `desktopAppName`.) With
-the app closed, or when the Mac cannot take a render, Rendrr's cloud server makes it as before. Nothing ever waits on a
-Mac that has gone.
+"Mac" or "PC" by it: `packages/shared/src/where.ts` `machineWord`, `desktopAppName`.) When the Mac cannot take a
+render it was given, Rendrr's cloud server makes it as before, and the AI's answer says so (tell the user "Switching to
+the cloud server"). Nothing ever waits on a Mac that has gone.
+
+**Hard rule: the cloud only with the user's yes.** With no computer able to render (the app closed, or open but unable),
+the AI's render tools (render_preview, render_final, render_samples, create_storyboard) render nothing: the answer
+asks the AI to ask the user, and the AI calls again with `useCloud: true` only after the yes (`apps/api/src/services/
+macExport.ts` `pickTarget`). The ask is kept 30 min (`mac:cloudask:<user>`) so the Rendrr card in the chat shows an
+Allow cloud button (it sends the user's yes to the chat); the card's own Render preview asks the same way. The web
+app's Export window is the user's own press and renders as before. After 2 renders in a row the computer could not
+make (`mac:fails:<user>`, 1 hour, `MAC_FAILS_TO_CLOUD`), renders go to the cloud by themselves and the AI tells the
+user; passing `device` with the computer's name tries it again, and one it makes starts the count again.
 
 ## Who does what
 

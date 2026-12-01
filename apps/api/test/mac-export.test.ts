@@ -1,7 +1,7 @@
 // The AI's export goes to the user's Mac when the Rendrr Mac app is open: the app pings, render_final queues the final
 // for it and says so, and the app takes it (once) when it is done, with a link that saves the file. With the app
-// closed (or to: drive), render_final says it is switching to Rendrr's cloud server and to ask which Google Drive
-// folder. Needs a database, Redis and storage (as in .env).
+// closed (or to: drive), render_final first asks the AI to ask the user before Rendrr's cloud server (hard rule), then
+// with useCloud says it is switching to the cloud and to ask which Google Drive folder. Needs a database, Redis and storage (as in .env).
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
@@ -33,7 +33,7 @@ describe("export to the Mac app, else the cloud and Drive", { skip: !ready && "n
   });
   after(async () => {
     for (const j of await queue("render").getJobs(["waiting", "delayed", "prioritized"])) if (await prisma.render.findFirst({ where: { id: (j.data as { renderId: string }).renderId, userId } })) await j.remove().catch(() => {});
-    await redis().del(`mac:on:${userId}`, `mac:devices:${userId}`, `mac:choice:${userId}`, `mac:exports:${userId}`).catch(() => {});
+    await redis().del(`mac:on:${userId}`, `mac:devices:${userId}`, `mac:choice:${userId}`, `mac:exports:${userId}`, `mac:cloudask:${userId}`, `mac:fails:${userId}`).catch(() => {});
     await prisma.render.deleteMany({ where: { userId } });
     await prisma.project.deleteMany({ where: { userId } });
     await prisma.folder.deleteMany({ where: { userId } });
@@ -47,9 +47,23 @@ describe("export to the Mac app, else the cloud and Drive", { skip: !ready && "n
     assert.equal(st.online, false);
     const proj = await TOOL_HANDLERS.get_project(c(), { projectId });
     assert.match(proj.text, /Exports: Renders run on Rendrr's cloud server\. The Rendrr app \(Mac or Windows\) is not open, so finals your AI exports go to Google Drive/);
-    const r = await TOOL_HANDLERS.render_final(c(), { projectId });
+    // Hard rule: no computer can render, so nothing renders until the user says yes to the cloud.
+    const asked = await TOOL_HANDLERS.render_final(c(), { projectId });
+    assert.match(asked.text, /^No Rendrr app \(Mac or Windows\) is open and connected on the user's computer, so nothing was rendered\./);
+    assert.match(asked.text, /Should I render it on Rendrr's cloud server instead\? It uses your cloud minutes\./);
+    assert.match(asked.text, /Only after the user says yes in this chat, call render_final again with useCloud: true/);
+    assert.equal(await prisma.render.count({ where: { userId } }), 0, "nothing rendered");
+    const ask = JSON.parse((await redis().get(`mac:cloudask:${userId}`))!);
+    assert.deepEqual([ask.projectId, ask.tool], [projectId, "render_final"], "kept for the card's Allow button");
+    const { appProject } = await import("../src/services/claudeApp");
+    assert.equal((await appProject(userId, projectId)).cloudAsk?.from, "ai", "the card shows Allow cloud");
+    // The user said yes: useCloud.
+    const r = await TOOL_HANDLERS.render_final(c(), { projectId, useCloud: true });
+    assert.match(r.text, /^Rendering on Rendrr's cloud server \(the user said yes\)/);
     assert.match(r.text, /Rendrr app \(Mac or Windows\) is not open/);
     assert.match(r.text, /Where: Rendering on Rendrr's cloud server \(US East\), not on your computer\./, "the answer says where it renders");
+    assert.equal(await redis().get(`mac:cloudask:${userId}`), null, "the ask is answered");
+    assert.equal((await appProject(userId, projectId)).cloudAsk, null);
     assert.match(r.text, /Switching to Rendrr's cloud server/);
     assert.match(r.text, /ask which Google Drive folder/);
     assert.equal(Object.keys(await redis().hgetall(`mac:exports:${userId}`)).length, 0, "nothing queued for the Mac");
@@ -68,8 +82,10 @@ describe("export to the Mac app, else the cloud and Drive", { skip: !ready && "n
     assert.equal(st.lastSeen.name, "MacBook Air");
     const proj = await TOOL_HANDLERS.get_project(c(), { projectId });
     assert.match(proj.text, /is not open, so finals your AI exports go to Google Drive \(or a download link\)\. Rendrr last heard from the Rendrr Mac app on "MacBook Air" 3 hours ago/);
-    const r = await TOOL_HANDLERS.render_preview(c(), { projectId, newRequest: true });
-    assert.match(r.text, /^Rendering on Rendrr's cloud server: no Rendrr app is open now\. Rendrr last heard from the Rendrr Mac app on "MacBook Air" 3 hours ago/);
+    const asked = await TOOL_HANDLERS.render_preview(c(), { projectId, newRequest: true });
+    assert.match(asked.text, /nothing was rendered\. .* Rendrr last heard from the Rendrr Mac app on "MacBook Air" 3 hours ago/);
+    const r = await TOOL_HANDLERS.render_preview(c(), { projectId, newRequest: true, useCloud: true });
+    assert.match(r.text, /^Rendering on Rendrr's cloud server \(the user said yes\): no computer of theirs can render now\. Rendrr last heard from the Rendrr Mac app on "MacBook Air" 3 hours ago/);
     await redis().del(`mac:devices:${userId}`);
     await prisma.render.updateMany({ where: { userId, status: { in: ["queued", "running"] } }, data: { status: "done", outputKey: `renders/test-${run}/b.mp4` } });
   });
@@ -81,7 +97,9 @@ describe("export to the Mac app, else the cloud and Drive", { skip: !ready && "n
     assert.equal(st.online, true); assert.equal(st.device, "Studio Mac", "the Mac's name, readable"); assert.equal(st.version, "0.1.7");
     const proj = await TOOL_HANDLERS.get_project(c(), { projectId });
     assert.match(proj.text, /Exports: Renders run on Rendrr's cloud server \(this Mac app cannot render yet: update it\)\. The Rendrr Mac app is open on "Studio Mac", so finals your AI exports go to that Mac's Downloads\./);
-    const r = await TOOL_HANDLERS.render_final(c(), { projectId });
+    const asked = await TOOL_HANDLERS.render_final(c(), { projectId });
+    assert.match(asked.text, /^The Rendrr app is open on "Studio Mac" \(Mac\) but cannot render now \(this Mac app cannot render yet: update it\), so nothing was rendered\./);
+    const r = await TOOL_HANDLERS.render_final(c(), { projectId, useCloud: true });
     assert.match(r.text, /Exporting to the user's Mac/);
     assert.match(r.text, /It renders on Rendrr's cloud server \(US East\) \(this Mac app cannot render yet: update it\); the Rendrr Mac app on "Studio Mac" is open/, "the AI is told it renders in the cloud, and why");
     assert.match(r.text, /Where: Rendering on Rendrr's cloud server \(US East\), not on your computer\. Goes to the Rendrr Mac app on "Studio Mac": it saves the file to Downloads the moment it is done\./);
@@ -158,7 +176,8 @@ describe("export to the Mac app, else the cloud and Drive", { skip: !ready && "n
 
   it("to: drive goes to the cloud even with the Mac app open", async () => {
     await prisma.render.updateMany({ where: { userId, status: { in: ["queued", "running"] } }, data: { status: "done", outputKey: `renders/test-${run}/c.mp4` } });
-    const r = await TOOL_HANDLERS.render_final(c(), { projectId, to: "drive" });
+    assert.match((await TOOL_HANDLERS.render_final(c(), { projectId, to: "drive" })).text, /nothing was rendered/);
+    const r = await TOOL_HANDLERS.render_final(c(), { projectId, to: "drive", useCloud: true });
     assert.match(r.text, /Switching to Rendrr's cloud server/);
     assert.doesNotMatch(r.text, /Exporting to the user's Mac/);
   });

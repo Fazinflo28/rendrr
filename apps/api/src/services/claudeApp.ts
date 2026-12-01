@@ -1,7 +1,7 @@
 // The Rendrr app inside the chat (an MCP App): every edit, each one's latest preview with its render progress, and its
 // comments. The app calls these through the host and the MCP server, as the signed-in user; comments land in the same
 // tables as the editor's (the Comments tab and the markers show them, and get_comments reads them for the AI).
-import { AppError, applyTimelineChange, notFound, signGet } from "@rendrr/core";
+import { AppError, applyTimelineChange, clearCloudAsk, cloudAskOf, notFound, signGet } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import { desktopAppName, machineWord, whereShort, type RenderWhere, type AppComment, type AppFolderCard, type AppOpen, type AppProjectCard, type AppProjectsPage, type AppProjectView } from "@rendrr/shared";
 import { macStatus, renderWhere } from "./macExport";
@@ -114,7 +114,11 @@ export async function appProject(userId: string, projectId: string, renderId?: s
     prisma.render.findMany({ where: { projectId: p.id, status: "done", outputKey: { not: null } }, orderBy: { createdAt: "desc" }, take: 120 }),
   ]);
   const st = live ? await renderStatus(live) : null;
-  const mac = await macStatus(userId);
+  const [mac, ask] = await Promise.all([macStatus(userId), cloudAskOf(userId).catch(() => null)]);
+  // The AI's render of this edit waits for the user's yes to the cloud (no computer could render): the card shows Allow
+  // while still no computer can render and nothing is rendering.
+  const canRender = (mac.devices ?? []).some((d) => d.renders);
+  const cloudAsk = ask && ask.projectId === p.id && !canRender && !live ? { from: "ai" as const, why: ask.why, at: ask.at } : null;
   // The versions to pick from: the newest render of each version and kind.
   // Only videos play in the card: a sound-only final (or a GIF, or ProRes on transparency) is left out of the list.
   const seen = new Set<string>(), watchable = all.filter((r) => isWatchableKey(r.outputKey));
@@ -136,6 +140,7 @@ export async function appProject(userId: string, projectId: string, renderId?: s
     // A failed render is only news while nothing newer worked.
     failed: failed && (!done || failed.createdAt > done.createdAt) && (!live || failed.createdAt > live.createdAt) ? { version: failed.version, error: failed.error || "The render failed." } : null,
     comments,
+    cloudAsk,
   };
 }
 
@@ -289,7 +294,16 @@ export const APP_HANDLERS: Record<string, (c: ToolCtx, input: any) => Promise<To
     return { text: d.client.libraryFolderId ? "Client folder set." : "Client folder cleared.", data: d };
   },
   async app_render_preview(c, i) {
-    await startRender(c.userId, i.projectId, "preview");
+    // Hard rule: with no computer of the user's able to render, the card asks before Rendrr's cloud (Allow cloud).
+    if (!i.useCloud) {
+      const mac = await macStatus(c.userId);
+      if (!(mac.devices ?? []).some((d) => d.renders)) {
+        const why = mac.online ? `Your computer can't render right now${mac.why ? ` (${mac.why})` : ""}.` : "The Rendrr app isn't open on your computer.";
+        return { text: `Nothing rendered: ${why} The card asks the user whether to render on Rendrr's cloud server.`, data: { ...(await appProject(c.userId, i.projectId)), cloudAsk: { from: "app" as const, why, at: Date.now() } } };
+      }
+    }
+    await startRender(c.userId, i.projectId, "preview", i.useCloud ? { target: "cloud" } : {});
+    if (i.useCloud) await clearCloudAsk(c.userId);
     return { text: "Rendering a preview.", data: await appProject(c.userId, i.projectId) };
   },
 };

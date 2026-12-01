@@ -14,6 +14,8 @@
 // Per user (one account can be open on several computers, Macs and Windows PCs, at once):
 //   mac:devices:<userId>  each computer's last ping by its id: name, platform, version, what it can render (7 days)
 //   mac:choice:<userId>   the computer the user picked to render on, or "cloud" (6 hours; Claude asks again after)
+//   mac:fails:<userId>    renders in a row the user's computer could not make (1 hour); 2: renders go to the cloud
+//   mac:cloudask:<userId> the render waiting for the user's yes to Rendrr's cloud (no computer could render; 30 min)
 // A task names the one computer that may take it (deviceId): the one the user picked, or the best free one.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mediaRequest } from "./drive";
@@ -71,6 +73,7 @@ const k = {
   task: (id: string) => `mac:task:${id}`, owner: (id: string) => `mac:task:${id}:owner`, run: (id: string) => `mac:task:${id}:run`,
   stop: (id: string) => `mac:task:${id}:stop`, waiting: (userId: string) => `mac:tasks:${userId}`, on: (userId: string) => `mac:on:${userId}`,
   devices: (userId: string) => `mac:devices:${userId}`, choice: (userId: string) => `mac:choice:${userId}`,
+  fails: (userId: string) => `mac:fails:${userId}`, cloudAsk: (userId: string) => `mac:cloudask:${userId}`,
 };
 /** The AI's finals waiting for the Mac app to save (apps/api services/macExport.ts). */
 export const macExportsKey = (userId: string) => `mac:exports:${userId}`;
@@ -138,6 +141,31 @@ export async function renderChoice(userId: string): Promise<string | null> { ret
 export async function setRenderChoice(userId: string, choice: string | null) {
   if (choice) await redis().set(k.choice(userId), choice, "EX", CHOICE_S); else await redis().del(k.choice(userId));
 }
+
+/** After this many renders in a row that the user's computer could not make, renders go straight to Rendrr's cloud
+ *  for a while (the AI is told to tell the user it is switching to the cloud server). A render the computer makes, or
+ *  an hour with no new failure, starts the count again. */
+export const MAC_FAILS_TO_CLOUD = Math.max(1, Number(process.env.MAC_FAILS_TO_CLOUD || 2));
+const FAILS_KEEP_S = 3600;
+/** A render handed to the user's computer: made there (ok, the count starts again) or not (one more in a row).
+ *  Returns how many in a row the computer could not make. */
+export async function noteMacOutcome(userId: string, ok: boolean): Promise<number> {
+  const r = redis();
+  if (ok) { await r.del(k.fails(userId)); return 0; }
+  const n = await r.incr(k.fails(userId));
+  await r.expire(k.fails(userId), FAILS_KEEP_S);
+  return n;
+}
+/** How many renders in a row the user's computer could not make (within the last hour). */
+export async function macFailStreak(userId: string): Promise<number> { return Number(await redis().get(k.fails(userId)).catch(() => 0)) || 0; }
+
+/** A render the AI asked for while no computer of the user's could render: Rendrr asked the AI to ask the user before
+ *  using its cloud server. The Rendrr card in the chat shows it with an Allow button (30 minutes). */
+export type CloudAsk = { projectId: string | null; tool: string; why: string; at: number };
+const CLOUD_ASK_S = 30 * 60;
+export async function setCloudAsk(userId: string, a: Omit<CloudAsk, "at">) { await redis().set(k.cloudAsk(userId), JSON.stringify({ ...a, at: Date.now() }), "EX", CLOUD_ASK_S); }
+export async function cloudAskOf(userId: string): Promise<CloudAsk | null> { return parse<CloudAsk>(await redis().get(k.cloudAsk(userId)).catch(() => null)); }
+export async function clearCloudAsk(userId: string) { await redis().del(k.cloudAsk(userId)).catch(() => {}); }
 
 /** The best computer for a render now (null: none; why says why not): one the user picked (target: its id), "cloud"
  *  (none), or with no target the free computer that can make it with the most cores. */

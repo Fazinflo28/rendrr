@@ -52,7 +52,7 @@ describe("sound-only exports", { skip: !ready && "needs DATABASE_URL, REDIS_URL 
   it("Claude exports the sound only: a sound file for this export, the edit unchanged", async () => {
     const before = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
     const versions = await prisma.projectVersion.count({ where: { projectId } });
-    const r = await TOOL_HANDLERS.render_final(c(), { projectId, format: "audio" });
+    const r = await TOOL_HANDLERS.render_final(c(), { projectId, format: "audio", useCloud: true });
     const row = await prisma.render.findFirstOrThrow({ where: { projectId, kind: "final" }, orderBy: { createdAt: "desc" } });
     soundId = row.id;
     assert.equal(row.format, "audio");
@@ -81,7 +81,7 @@ describe("sound-only exports", { skip: !ready && "needs DATABASE_URL, REDIS_URL 
   it("with the Rendrr app open it goes to that computer's Downloads as an .m4a", async () => {
     const ping = await app.inject({ method: "POST", url: "/desktop/ping", headers: headers(), payload: { version: "0.1.7", device: "Studio-Mac.local" } });
     assert.equal(ping.statusCode, 200, ping.body);
-    const r = await TOOL_HANDLERS.render_final(c(), { projectId, format: "audio" });
+    const r = await TOOL_HANDLERS.render_final(c(), { projectId, format: "audio", useCloud: true });
     assert.match(r.text, /Exporting to the user's Mac/);
     const queued = Object.values(await redis().hgetall(`mac:exports:${userId}`)).map((x) => JSON.parse(x) as { fileName: string });
     assert.ok(queued.length >= 1 && queued.every((q) => q.fileName.endsWith(".m4a")), `named .m4a for the Downloads folder (${queued.map((q) => q.fileName).join(", ")})`);

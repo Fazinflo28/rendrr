@@ -1,8 +1,8 @@
 // The AI tools, implemented on the API server. The MCP server forwards each call here with the user it verified.
 // Every response is small text; images only when asked for (images: true, get_frames, get_preview_frames).
 // Every write goes through applyTimelineChange.
-import { AppError, applyTimelineChange, readRender, clearVariantErrors, enqueue, graphicFailedOnServer, notFound, presetDriveRef, presetOf, presetText, prewarmGraphics, putObject, readGraphic, recordGraphicAgain, restoreVersion, signGet, type BreakdownJob, type ChangeActor, type GraphicJob, type HeardJob } from "@rendrr/core";
-import { prisma, Prisma } from "@rendrr/db";
+import { AppError, applyTimelineChange, clearCloudAsk, readRender, clearVariantErrors, enqueue, graphicFailedOnServer, notFound, presetDriveRef, presetOf, presetText, prewarmGraphics, putObject, readGraphic, recordGraphicAgain, restoreVersion, signGet, type BreakdownJob, type ChangeActor, type GraphicJob, type HeardJob } from "@rendrr/core";
+import { prisma, Prisma, type Render } from "@rendrr/db";
 import {
   AddFontInput, AddLutInput, allWords, isSoundFormat, asSequence, breakdownAsText, CreateGraphicInput, customParamsSchema, describeRules, graphicDefaults, editCheck, editOf, EditOpSchema, StyleRulesPatchSchema, fmtClock, fmtT, srcAt, GRAPHIC_TEMPLATES, mergeRules, MUSIC_TRACKS, outputDuration, sequenceView, SFX,
   heardDiff, heardDiffLine, wordsAsPlayed, type HeardTranscript, EDITING_SKILL,
@@ -334,6 +334,23 @@ async function driveTargetOrText(userId: string, folder: string | undefined, cre
 
 const CLOUD_WORDS = `${CLOUD} (${CLOUD_REGION})`;
 
+/** Footage from the user's computer whose original Rendrr does not have now (a final needs it once, or the computer
+ *  that keeps it). */
+async function originalMissing(userId: string, projectId: string): Promise<boolean> {
+  const p = await prisma.project.findFirst({ where: { id: projectId, userId }, select: { video: { select: { id: true, source: true, sample: true } } } });
+  if (!p?.video || p.video.source !== "local" || p.video.sample) return false;
+  return !(await prisma.tempOriginal.findFirst({ where: { projectId, videoId: p.video.id, completed: true, expiresAt: { gt: new Date() } }, select: { id: true } }));
+}
+
+/** A render the user's computer was given but could not make: Rendrr's cloud made it instead (the user's request, his
+ *  words: when the computer fails, switch to the cloud and tell the user). Nothing when it was made on the computer, or
+ *  no computer was meant to make it. */
+function switchedLine(r: { made: Render["made"] }): string {
+  const made = r.made && typeof r.made === "object" ? (r.made as { on?: string; why?: string | null }) : null;
+  if (!made || made.on === "mac" || !made.why) return "";
+  return `\nSwitched to ${CLOUD_WORDS}: the user's computer could not make this render (${made.why}). Tell the user in one line, in words like: "Switching to the cloud server: your computer couldn't make this render." It used their cloud minutes. If it keeps failing, Rendrr sends the next renders to the cloud by itself.`;
+}
+
 async function renderOut(renderId: string): Promise<ToolOut> {
   const r = await prisma.render.findUniqueOrThrow({ where: { id: renderId } });
   if (r.kind === "sample") return samplesAnswer(r.userId, r.id, false);
@@ -352,7 +369,7 @@ async function renderOut(renderId: string): Promise<ToolOut> {
   const dl = driveLine(r);
   // Phase 12: the captions files and YouTube chapters made with a final.
   const extra = [res.files.srt ? `Captions: SRT ${res.files.srt} , WebVTT ${res.files.vtt}` : "", res.chapters ? `YouTube chapters (paste into the description${res.chapterNote.length ? `; YouTube shows none until there are: ${res.chapterNote.join("; ")}` : ""}):\n${res.chapters}` : ""].filter(Boolean).join("\n");
-  const where = `Where: ${whereText(renderWhere(r), r.kind, true)}`;
+  const where = `Where: ${whereText(renderWhere(r), r.kind, true)}${switchedLine(r)}`;
   if (r.kind === "final") return { text: [head, where, extra, dl].filter(Boolean).join("\n"), data: { renderId: r.id } };
   const plan = r.plan as { loudness?: FileLoudness; measured?: FileMeasure; outputSeconds?: number; operations?: string[]; heard?: HeardTranscript } | null;
   // Phase 6: what the render itself said about HDR and missing LUTs goes into the check.
@@ -1294,8 +1311,9 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     const gate = i.newRequest || running ? null : await previewGate(p.id);
     if (gate) return { text: gate };
     // Which computer renders it (several of the user's computers online: the one picked, else ask), or the cloud.
-    const pick = await pickTarget(c.userId, i.device, { tool: "render_preview" });
+    const pick = await pickTarget(c.userId, i.device, { tool: "render_preview", cloudOk: i.useCloud === true, projectId: i.projectId });
     if (pick.ask) return { text: pick.ask };
+    if (i.useCloud) await clearCloudAsk(c.userId);
     const r = await startRender(c.userId, i.projectId, "preview", { by: c.ai ?? "claude", target: pick.target });
     await waitFor(async () => { const x = await prisma.render.findUnique({ where: { id: r.id }, select: { status: true } }); return x && (x.status === "done" || x.status === "failed") ? x : null; }, TOOL_WAIT_MS);
     const out = await renderOut(r.id);
@@ -1303,8 +1321,9 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     return lead ? { ...out, text: `${lead}\n${out.text}` } : out;
   },
   async render_samples(c, i) {
-    const pick = await pickTarget(c.userId, i.device, { tool: "render_samples" });
+    const pick = await pickTarget(c.userId, i.device, { tool: "render_samples", cloudOk: i.useCloud === true, projectId: i.projectId });
     if (pick.ask) return { text: pick.ask };
+    if (i.useCloud) await clearCloudAsk(c.userId);
     let r;
     try { r = await startSamples(c.userId, i.projectId, { frames: i.frames, clips: i.clips }, pick.target); } catch (e) {
       const err = e as AppError;
@@ -1315,8 +1334,9 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     return samplesAnswer(c.userId, r.id, i.images !== false);
   },
   async create_storyboard(c, i) {
-    const pick = await pickTarget(c.userId, i.device, { tool: "create_storyboard" });
+    const pick = await pickTarget(c.userId, i.device, { tool: "create_storyboard", cloudOk: i.useCloud === true, projectId: i.projectId });
     if (pick.ask) return { text: pick.ask };
+    if (i.useCloud) await clearCloudAsk(c.userId);
     let r;
     try { r = await startStoryboard(c.userId, i.projectId, { title: i.title, panels: i.panels, rules: i.rules, palette: i.palette, frames: i.frames }, pick.target, c.ai ?? "claude"); } catch (e) {
       const err = e as AppError;
@@ -1367,8 +1387,14 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     // Which computer makes it: the one that keeps the footage's original (only it can read it), the one the user
     // picked, the only one online, or (several) ask; else the cloud.
     const mo = macOriginalOf(await prisma.video.findFirst({ where: { projects: { some: { id: i.projectId } }, userId: c.userId }, select: { macOriginal: true } }));
-    const pick = await pickTarget(c.userId, i.device, { tool: "render_final", prefer: mo?.deviceId });
-    if (pick.ask) return { text: pick.ask };
+    const pick = await pickTarget(c.userId, i.device, { tool: "render_final", prefer: mo?.deviceId, cloudOk: i.useCloud === true, projectId: i.projectId });
+    if (pick.ask) {
+      // No computer can render, and the footage's original is not with Rendrr: the cloud cannot make it either, so
+      // the answer below says where the original is (nothing is rendered), not the cloud question.
+      if (!pick.cloud || !(await originalMissing(c.userId, i.projectId))) return { text: pick.ask };
+      await clearCloudAsk(c.userId);
+    }
+    if (i.useCloud) await clearCloudAsk(c.userId);
     let r;
     try { r = await startRender(c.userId, i.projectId, "final", { by: c.ai ?? "claude", best: i.quality === "best", target: pick.target, format: i.format }); } catch (e) {
       const code = (e as AppError).code;
