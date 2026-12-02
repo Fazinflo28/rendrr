@@ -11,7 +11,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { checkTask, probeFfmpeg, runTask } = require("../render");
+const { checkTask, probeFfmpeg, runTask, lightArgs, keepCopy } = require("../render");
 
 const FFMPEG = process.env.RENDRR_FFMPEG || "ffmpeg";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rendrr-render-test-"));
@@ -195,4 +195,40 @@ test("an FFmpeg the system stops (memory ran out) is reported as that, not as 'F
   assert.equal(r.ok, false);
   const failed = got.reports.filter((x) => x.what === "failed").at(-1);
   assert.match(failed.body.error, /^the (Mac|PC) could not render it: FFmpeg was stopped by the system \(SIGKILL\) at 0\.0 s, most likely out of memory$/);
+});
+
+test("a run the system stopped for memory is made once more, light (one thread each, H.264 looking 10 frames ahead), and the render goes on", { skip: process.platform === "win32" }, async () => {
+  // A stand-in FFmpeg: the first render run is ended by the system; the next ones are the real FFmpeg (their args kept).
+  const mark = path.join(tmp, "killed-once"), log = path.join(tmp, "light-args.txt");
+  const fake = path.join(tmp, "ffmpeg-killed-once.sh");
+  fs.writeFileSync(fake, `#!/bin/sh\ncase "$*" in *-version*) exec "${FFMPEG}" "$@";; esac\nif [ ! -f "${mark}" ]; then touch "${mark}"; kill -9 $$; fi\necho "$*" > "${log}"\nexec "${FFMPEG}" "$@"\n`, { mode: 0o755 });
+  const r = await runTask(task({ id: "11111111-2222-3333-4444-555555555556", outputs: [{ name: "out.mp4", url: `${base}/up/finals/u/p/light.mp4`, type: "video/mp4", save: "Light final.mp4" }] }), { ...opts(), ffmpeg: fake });
+  assert.equal(r.ok, true, r.error);
+  assert.ok(got.puts["/up/finals/u/p/light.mp4"].body.length > 1000, "made and uploaded");
+  const args = fs.readFileSync(log, "utf8");
+  assert.match(args, /-c:v libx264 -rc-lookahead 10 /);
+  assert.match(args, /-threads 2 out\.mp4/);
+});
+
+test("light: inputs one thread, the graph one, the encoder two; nothing else changes", () => {
+  const a = ["-threads", "6", "-i", "a.mp4", "-threads", "2", "-c:v", "libvpx-vp9", "-i", "g.webm", "-filter_complex_threads", "4", "-/filter_complex", "graph-0.txt", "-map", "[vout]", "-c:v", "libx264", "-crf", "16", "-threads", "6", "-progress", "pipe:1", "out.mp4"];
+  assert.deepEqual(lightArgs(a), ["-threads", "1", "-i", "a.mp4", "-threads", "1", "-c:v", "libvpx-vp9", "-i", "g.webm", "-filter_complex_threads", "1", "-/filter_complex", "graph-0.txt", "-map", "[vout]", "-c:v", "libx264", "-rc-lookahead", "10", "-crf", "16", "-threads", "2", "-progress", "pipe:1", "out.mp4"]);
+  // The Mac's graphics chip encoding: no lookahead to set; an encoder with no -threads gets two.
+  assert.deepEqual(lightArgs(["-i", "a.mp4", "-c:v", "h264_videotoolbox", "out.mp4"]), ["-i", "a.mp4", "-c:v", "h264_videotoolbox", "-threads", "2", "out.mp4"]);
+});
+
+test("a final Downloads will not take (the user said no to the Mac's question) goes to the next folder, and the render is still done", async () => {
+  const refused = path.join(tmp, "not-a-folder");
+  fs.writeFileSync(refused, "a file where Downloads would be: nothing can be written in it");
+  const spare = path.join(tmp, "Movies", "Rendrr");
+  const r = await runTask(task({ id: "11111111-2222-3333-4444-555555555557", outputs: [{ name: "out.mp4", url: `${base}/up/finals/u/p/spare.mp4`, type: "video/mp4", save: "Spare final.mp4" }] }), { ...opts(), saveDir: refused, saveDirs: [spare] });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.savedPath, path.join(spare, "Spare final.mp4"));
+  assert.equal(fs.statSync(r.savedPath).size, got.puts["/up/finals/u/p/spare.mp4"].body.length);
+  // No folder takes it: the render is done all the same (Rendrr has the file), saved nowhere.
+  const r2 = await runTask(task({ id: "11111111-2222-3333-4444-555555555558", outputs: [{ name: "out.mp4", url: `${base}/up/finals/u/p/none.mp4`, type: "video/mp4", save: "None.mp4" }] }), { ...opts(), saveDir: refused, saveDirs: [path.join(refused, "x")] });
+  assert.equal(r2.ok, true, r2.error);
+  assert.equal(r2.savedPath, null);
+  assert.deepEqual(got.reports.filter((x) => x.what === "done").at(-1).body.saved, null);
+  assert.equal(await keepCopy(path.join(tmp, "clip.mp4"), "c.mp4", [null, refused]), null);
 });

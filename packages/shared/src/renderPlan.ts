@@ -2553,12 +2553,16 @@ function encodeArgs(plan: RenderPlan, inputs: string[], files: PlanFiles, opts: 
   // carries the hvc1 tag so Apple devices play it; at 4K x265 runs one preset faster.
   // Best quality: one preset slower and a lower CRF (finer), each codec.
   const best = !preview && !!plan.best;
+  // Above 1440p (a 4K final) the encoders look 10 frames ahead, not 40 (x264) or 20 (x265): at 4K each frame they
+  // hold is about 12 MB several times over, and a 4K final with graphics ran FFmpeg out of memory (6 GB) on the cloud
+  // and on a MacBook. Measured: x264 at 4K went from 1.9 GB to 1.1 GB, at the same CRF.
+  const big = plan.width * plan.height > 4e6;
   const R = plan.rate || "30", gop = String(Math.round((plan.fps || 30) * 2)), x265Preset = plan.width * plan.height > 4e6 ? (best ? "fast" : "faster") : best ? "medium" : "fast";
   const video0 = plan.hdr
-    ? ["-c:v", "libx265", "-preset", x265Preset, "-crf", best ? "16" : "20", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", "-x265-params", `log-level=error:colorprim=bt2020:transfer=${trc}:colormatrix=bt2020nc:range=limited:repeat-headers=1${plan.hdr.transfer === "pq" ? ":hdr10=1:hdr10-opt=1" : ""}`, "-r", R, "-g", gop, "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", trc]
+    ? ["-c:v", "libx265", "-preset", x265Preset, "-crf", best ? "16" : "20", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", "-x265-params", `log-level=error${big ? ":rc-lookahead=10" : ""}:colorprim=bt2020:transfer=${trc}:colormatrix=bt2020nc:range=limited:repeat-headers=1${plan.hdr.transfer === "pq" ? ":hdr10=1:hdr10-opt=1" : ""}`, "-r", R, "-g", gop, "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", trc]
     : plan.codec === "hevc"
-      ? ["-c:v", "libx265", "-preset", x265Preset, "-crf", best ? "18" : "22", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-x265-params", "log-level=error:colorprim=bt709:transfer=bt709:colormatrix=bt709:range=limited", "-r", R, "-g", gop, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
-      : ["-c:v", "libx264", "-preset", preview ? "ultrafast" : best ? "medium" : "veryfast", "-crf", preview ? "28" : best ? "16" : "20", "-pix_fmt", "yuv420p", "-r", R, "-g", gop, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
+      ? ["-c:v", "libx265", "-preset", x265Preset, "-crf", best ? "18" : "22", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-x265-params", `log-level=error${big ? ":rc-lookahead=10" : ""}:colorprim=bt709:transfer=bt709:colormatrix=bt709:range=limited`, "-r", R, "-g", gop, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+      : ["-c:v", "libx264", "-preset", preview ? "ultrafast" : best ? "medium" : "veryfast", "-crf", preview ? "28" : best ? "16" : "20", ...(big ? ["-rc-lookahead", "10"] : []), "-pix_fmt", "yuv420p", "-r", R, "-g", gop, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
   // On the user's own computer, its graphics chip encodes H.264 previews and standard finals (audit #11); best
   // quality, HEVC and HDR keep the software encoders.
   const hw = opts.hwEncoder && !best && !plan.hdr && plan.codec !== "hevc" ? opts.hwEncoder : null;
