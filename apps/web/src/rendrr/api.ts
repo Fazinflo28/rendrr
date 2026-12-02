@@ -416,10 +416,15 @@ export const api: any = {
   // taking one to save.
   // platform: "windows" from the Rendrr Windows app (a Mac app sends "mac").
   // deviceId: this computer's own id (one account can be open on several computers).
-  macPing: (version: string, device = "", render: any = null, platform = "mac", deviceId = "") => post("/desktop/ping", { version, device, platform, ...(deviceId ? { deviceId } : {}), ...(render ? { render } : {}) }),
+  macPing: (version: string, device = "", render: any = null, platform = "mac", deviceId = "", files = false) => post("/desktop/ping", { version, device, platform, ...(deviceId ? { deviceId } : {}), ...(render ? { render } : {}), ...(files ? { files: true } : {}) }),
   // Renders waiting for this Mac, and taking one (its files, runs and token come back for the Mac app to make it).
   macTasks: async (deviceId = "") => { try { return ((await get(`/desktop/tasks${deviceId ? `?device=${enc(deviceId)}` : ""}`)) as any).tasks || []; } catch (e: any) { if (isMissingRoute(e)) return []; throw e; } },
   macClaimTask: (id: string, device = "", platform = "mac", deviceId = "") => post(`/desktop/tasks/${enc(id)}/claim`, { device, platform, ...(deviceId ? { deviceId } : {}) }) as Promise<{ task: any }>,
+  // Files on this computer the user's AI asked for (add_audio / add_footage fromComputer): the app sends them.
+  macFileTasks: async (deviceId = "") => { try { return ((await get(`/desktop/files${deviceId ? `?device=${enc(deviceId)}` : ""}`)) as any).tasks || []; } catch (e: any) { if (isMissingRoute(e)) return []; throw e; } },
+  macClaimFile: (id: string) => post(`/desktop/files/${enc(id)}/claim`, {}) as Promise<{ task: any }>,
+  macFileDone: (id: string, result: any) => post(`/desktop/files/${enc(id)}/done`, { result }),
+  macFileFailed: (id: string, error: string) => post(`/desktop/files/${enc(id)}/failed`, { error }),
   // The computer to render on, picked in the web app (its id, or "cloud"): remembered as Claude's pick is.
   setRenderChoice: (device: string) => post("/desktop/choice", { device }),
   // Whether the Rendrr Mac app is open (on which Mac), whether renders are made on it, and where the AI's finals go.

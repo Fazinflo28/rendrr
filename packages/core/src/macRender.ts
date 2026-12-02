@@ -82,7 +82,9 @@ const parse = <T>(s: string | null): T | null => { if (!s) return null; try { re
 
 /** One of the user's computers with the Rendrr app open: its id, name, platform, app version, last ping and what it
  *  can render (null: an app too old to render). */
-export type MacDevice = { id: string; name: string | null; platform: "mac" | "windows"; version: string | null; at: number; render: MacRenderInfo | null };
+export type MacDevice = { id: string; name: string | null; platform: "mac" | "windows"; version: string | null; at: number; render: MacRenderInfo | null;
+  /** The app can send a file on this computer to Rendrr (add_audio / add_footage fromComputer). */
+  files?: boolean };
 /** A computer that can be handed a render: what it can do, with its id, name and platform. */
 export type MacTarget = MacRenderInfo & { id: string; device: string | null; platform: "mac" | "windows" };
 /** The app pings every 20 s: a computer silent for longer than this counts as closed. */
@@ -110,7 +112,7 @@ export async function macDevices(userId: string, freshMs = DEVICE_ONLINE_MS): Pr
     if (now - d.at > freshMs) continue;
     const ri = d.render && d.render.protocol === MAC_RENDER_PROTOCOL ? d.render : null;
     out.push({ id, name: d.name ?? null, platform: d.platform === "windows" ? "windows" : "mac", version: d.version ?? null, at: d.at,
-      render: ri ? { protocol: ri.protocol, ready: !!ri.ready, enabled: ri.enabled !== false, busy: !!ri.busy, cpus: Math.max(1, Math.min(64, Math.round(Number(ri.cpus) || 4))), have: Array.isArray(ri.have) ? ri.have.map(String) : [], ffmpeg: ri.ffmpeg ? String(ri.ffmpeg) : null, why: ri.why ? String(ri.why) : null } : null });
+      render: ri ? { protocol: ri.protocol, ready: !!ri.ready, enabled: ri.enabled !== false, busy: !!ri.busy, cpus: Math.max(1, Math.min(64, Math.round(Number(ri.cpus) || 4))), have: Array.isArray(ri.have) ? ri.have.map(String) : [], ffmpeg: ri.ffmpeg ? String(ri.ffmpeg) : null, why: ri.why ? String(ri.why) : null } : null, ...(d.files ? { files: true } : {}) });
   }
   return out.sort((x, y) => y.at - x.at);
 }

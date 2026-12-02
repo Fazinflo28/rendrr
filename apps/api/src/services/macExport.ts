@@ -27,9 +27,9 @@ export function cleanRenderInfo(x: unknown): MacRenderInfo | null {
 
 /** The desktop app is open on a computer (and signed in as this user); device: the computer's name; render: what it can
  *  render; platform: "windows" from the Windows app (a Mac app says "mac" or nothing); deviceId: the app's own id. */
-export async function macPing(userId: string, version?: string, device?: string, render?: unknown, platform?: string, deviceId?: string) {
+export async function macPing(userId: string, version?: string, device?: string, render?: unknown, platform?: string, deviceId?: string, files?: boolean) {
   const name = deviceName(device);
-  await noteMacDevice(userId, { id: deviceIdOf(deviceId, name), name, platform: platformOf(platform), version: (version || "").slice(0, 20) || null, render: cleanRenderInfo(render) });
+  await noteMacDevice(userId, { id: deviceIdOf(deviceId, name), name, platform: platformOf(platform), version: (version || "").slice(0, 20) || null, render: cleanRenderInfo(render), ...(files ? { files: true } : {}) });
 }
 /** Every computer with the Rendrr app open now, and the main one: the one the user picked to render on, else the first
  *  that can render, else the latest to ping. choice: the pick ("cloud", a computer's id) while it lasts. */

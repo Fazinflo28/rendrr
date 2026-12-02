@@ -43,6 +43,7 @@ import { resolveMulticam, resolveMulticamAuto } from "./services/multicam";
 import { clipRefsText } from "./services/footagePicker";
 import { ensureLibraryFolderPath, findLibraryFolder, folderFootage, listLibraryFolders, moveVideos, projectFromLibraryFolder } from "./services/libraryFolders";
 import { syncDriveFolder, syncText } from "./services/driveLibrary";
+import { fileTaskText, noFileDeviceText, queueFileTask, waitFileTask } from "./services/desktopFiles";
 import { AUDIO_FILE, footageFromSource, footageText, footageUploadLink, intoEdit, resolveFootageRefs, uploadBlockedHelp, waitForFootage } from "./services/footage";
 import { resolveSoundRefs, soundFromSource, soundLine, soundOut, soundsText, soundUploadLink } from "./services/sounds";
 import { drawingText, storedDrawing, storedImages } from "./services/commentMedia";
@@ -1174,6 +1175,12 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
   },
 
   async add_audio(c, i) {
+    // A file the AI has on the user's computer: the Rendrr app there sends it (its own network; the user allows it).
+    if (i.fileTaskId) return fileTaskText(await waitFileTask(c.userId, i.fileTaskId, Math.min(120, i.wait_seconds ?? 60) * 1000), "add_audio");
+    if (i.fromComputer) {
+      const t = await queueFileTask(c.userId, i.fromComputer, { name: i.name ?? null, ai: c.ai === "chatgpt" ? "chatgpt" : "claude", aiName: c.aiName });
+      return t ? fileTaskText(await waitFileTask(c.userId, t.id, 60_000), "add_audio") : { text: noFileDeviceText };
+    }
     if (i.upload) {
       const u = await soundUploadLink(c.userId, i.name);
       return { text: `Upload link for one audio file, for 30 minutes: ${u.url}\nSend the file from your code workspace (up to 500 MB):\n  curl -sS -T "<file>" "${u.url}"${i.name ? "" : "\n(add ?name=<a name> to the link to name it; else it is called Audio)"}\nThe reply is JSON with the file's id and length once it is ready (a few seconds; a long file up to a minute). Then apply_edits set_voice{soundId} or add_music{soundId}. The link takes a video or a picture too (one the user attached to the chat): send it to "${u.url}?kind=footage&filename=<its file name>"; it goes into the library and the reply names its videoId for apply_edits add_broll{videoId, start, end}. ${uploadBlockedHelp(c.ai, u.host)}`, data: { uploadUrl: u.url } };
@@ -1185,6 +1192,12 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
   async add_footage(c, i) {
     const o = { name: i.name ?? null, kind: i.kind ?? null, libraryFolder: i.libraryFolder ?? null, projectId: i.projectId ?? null, ai: c.ai === "chatgpt" ? "chatgpt" as const : "claude" as const, aiName: c.aiName };
     const waitMs = Math.min(120, i.wait_seconds ?? 0) * 1000;
+    // A file the AI has on the user's computer: the Rendrr app there sends it (its own network; the user allows it).
+    if (i.fileTaskId) return fileTaskText(await waitFileTask(c.userId, i.fileTaskId, Math.min(120, i.wait_seconds ?? 60) * 1000), "add_footage");
+    if (i.fromComputer) {
+      const t = await queueFileTask(c.userId, i.fromComputer, { ...o, as: i.as === "element" ? "element" : null });
+      return t ? fileTaskText(await waitFileTask(c.userId, t.id, 60_000), "add_footage") : { text: noFileDeviceText };
+    }
     // Files the user has elsewhere: a link they open in Rendrr to add them; what arrived is asked for with pickId.
     if (i.from) return pickAnswer(await createPick(c.userId, i.from, { projectId: i.projectId, kind: i.kind, ai: o.ai, aiName: c.aiName }), true);
     if (i.pickId) {

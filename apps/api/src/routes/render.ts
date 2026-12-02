@@ -60,7 +60,7 @@ export default async function render(app: FastifyInstance) {
   app.get("/renders/:id", async (req) => renderStatus(await ownedRender(req.user!.id, (req.params as { id: string }).id)));
 
   // The Rendrr Mac app: it is open (every 20 s), the finals queued for it, and taking one to save to Downloads.
-  app.post("/desktop/ping", async (req) => { const b = (req.body as { version?: unknown; device?: unknown; render?: unknown; platform?: unknown; deviceId?: unknown } | null) ?? {}; await macPing(req.user!.id, String(b.version ?? ""), String(b.device ?? ""), b.render, String(b.platform ?? ""), typeof b.deviceId === "string" ? b.deviceId : undefined); return { ok: true }; });
+  app.post("/desktop/ping", async (req) => { const b = (req.body as { version?: unknown; device?: unknown; render?: unknown; platform?: unknown; deviceId?: unknown; files?: unknown } | null) ?? {}; await macPing(req.user!.id, String(b.version ?? ""), String(b.device ?? ""), b.render, String(b.platform ?? ""), typeof b.deviceId === "string" ? b.deviceId : undefined, b.files === true || b.files === 1); return { ok: true }; });
   // Whether the Rendrr Mac app is open (and on which Mac): where the AI's next final goes.
   app.get("/desktop/status", async (req) => macStatus(req.user!.id));
   // Which computer asks: its app's id (?device=, or the claim's deviceId); a final queued for another computer is left for it.

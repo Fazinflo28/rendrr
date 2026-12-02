@@ -7,10 +7,12 @@ import { deviceName } from "@rendrr/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authenticate } from "../auth";
 import { deviceIdOf } from "../services/macExport";
+import { claimFileTask, endFileTask, waitingFileTasks } from "../services/desktopFiles";
 
 const ID = /^[0-9a-f-]{36}$/;
 const tokenOf = (req: FastifyRequest) => String(req.headers["x-rendrr-task-token"] || "");
 const gone = (reply: FastifyReply) => reply.code(404).send({ error: { message: "That render is not yours to report on, or it is over.", code: "not-found" } });
+const fileIdOf = (req: FastifyRequest) => { const id = String((req.params as { id?: string }).id || ""); return /^[\w-]{8,40}$/.test(id) ? id : "-"; };
 const idOf = (req: FastifyRequest) => { const id = String((req.params as { id?: string }).id || ""); return ID.test(id) ? id : null; };
 
 export default async function macRender(app: FastifyInstance) {
@@ -45,6 +47,11 @@ export default async function macRender(app: FastifyInstance) {
   await app.register(async (a) => {
     a.addHook("preHandler", authenticate);
     // ?device=: this computer's id (from its app): a render meant for another of the user's computers is left for it.
+    // Files on this computer the user's AI asked for (add_audio / add_footage fromComputer): the app sends them.
+    a.get("/desktop/files", async (req) => ({ tasks: await waitingFileTasks(req.user!.id, String((req.query as { device?: unknown }).device ?? "").slice(0, 100)) }));
+    a.post("/desktop/files/:id/claim", async (req) => claimFileTask(req.user!.id, fileIdOf(req)));
+    a.post("/desktop/files/:id/done", async (req) => endFileTask(req.user!.id, fileIdOf(req), { result: (req.body as { result?: unknown } | null)?.result }));
+    a.post("/desktop/files/:id/failed", async (req) => endFileTask(req.user!.id, fileIdOf(req), { error: (req.body as { error?: unknown } | null)?.error }));
     a.get("/desktop/tasks", async (req) => ({ tasks: await listMacTasks(req.user!.id, String((req.query as { device?: unknown }).device ?? "") || null) }));
     a.post("/desktop/tasks/:id/claim", async (req) => {
       const id = idOf(req);
