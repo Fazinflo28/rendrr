@@ -1,0 +1,123 @@
+/* ===================== pins: comments on the picture (pins.js) ===================== */
+.pin-screen { cursor: crosshair; }
+.pin-screen button { cursor: pointer; }
+.pin-layer { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
+.pin-layer > * { pointer-events: auto; }
+
+.pin-dot { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50% 50% 50% 4px; display: grid; place-items: center;
+  background: var(--accent); color: #0b0d06; font: 700 11px/1 Inter, system-ui, sans-serif; letter-spacing: .02em; border: 0; padding: 0;
+  box-shadow: 0 0 0 2px rgba(0,0,0,.55), 0 6px 16px rgba(0,0,0,.45); transform-origin: 50% 50%;
+  animation: pin-pop .32s cubic-bezier(.2,1.4,.35,1) both; transition: transform .2s var(--ease), opacity .25s var(--ease), box-shadow .2s var(--ease); }
+.pin-dot:hover { transform: scale(1.12); }
+.pin-dot.on { box-shadow: 0 0 0 2px rgba(0,0,0,.55), 0 0 0 6px var(--accent-ring), 0 6px 16px rgba(0,0,0,.45); }
+.pin-dot.client { background: #fff; }
+.pin-dot.new { pointer-events: none; animation: pin-pop .32s cubic-bezier(.2,1.4,.35,1) both, pin-pulse 1.6s ease-out .35s infinite; }
+
+.pin-box { position: absolute; width: min(260px, 72%); padding: 10px 12px; border-radius: 12px; z-index: 2; cursor: default;
+  background: rgba(16,17,19,.9); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2);
+  color: var(--ink); border: 1px solid rgba(255,255,255,.08); box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  animation: pin-open .3s cubic-bezier(.16,1,.3,1) both; }
+.pin-box.closing { animation: pin-close .17s cubic-bezier(.4,0,1,1) both; }
+/* The box opens from the dot: its corner sits next to the dot, and it grows out of that corner. */
+.pin-rd { margin: 18px 0 0 18px; transform-origin: 0 0; }
+.pin-ld { margin: 18px 0 0 0; translate: calc(-100% - 18px) 0; transform-origin: 100% 0; }
+.pin-ru { margin: 0 0 0 18px; translate: 0 calc(-100% - 18px); transform-origin: 0 100%; }
+.pin-lu { translate: calc(-100% - 18px) calc(-100% - 18px); transform-origin: 100% 100%; }
+
+.pin-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-width: 0; }
+.pin-av { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #0b0d06; font: 700 10px/1 Inter, system-ui, sans-serif; }
+.pin-who { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-when { font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pin-x { margin-left: auto; width: 24px; height: 24px; border-radius: 50%; border: 0; background: transparent; color: var(--ink-dim); font-size: 18px; line-height: 1; cursor: pointer; }
+.pin-x:hover { background: var(--raised-strong); color: var(--ink); }
+/* The box to write one: just the words, growing as you type (pins.js fit), and a quiet row under them. */
+.pin-text { display: block; width: 100%; min-height: 20px; max-height: 160px; resize: none; border: 0; outline: none; padding: 2px 0; margin: 0; background: transparent; color: var(--ink); font: 400 14px/20px Inter, system-ui, sans-serif; overflow-y: hidden; transition: height .12s var(--ease); }
+.pin-text::placeholder { color: var(--ink-ghost); }
+.pin-foot { display: flex; align-items: center; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.06); }
+.pin-foot .pin-when { margin-right: auto; }
+.pin-foot .pin-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 500; }
+.pin-send { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: var(--accent); color: #0b0d06; cursor: pointer; transition: transform .15s var(--ease), opacity .2s var(--ease), background-color .2s var(--ease); }
+.pin-send:hover { background: var(--accent-hi); }
+.pin-send:active { transform: scale(.92); }
+.pin-send:disabled { opacity: .35; cursor: default; }
+.pin-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(0,0,0,.25); border-top-color: #0b0d06; animation: pin-rot .7s linear infinite; }
+@keyframes pin-rot { to { transform: rotate(360deg); } }
+.pin-body { margin: 0; font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
+.pin-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.pin-btn { height: 30px; padding: 0 12px; border-radius: 9px; border: 0; font: 600 13px/1 Inter, system-ui, sans-serif; cursor: pointer; transition: background-color .2s var(--ease), opacity .2s var(--ease), transform .15s var(--ease); }
+.pin-btn:active { transform: scale(.97); }
+.pin-btn.quiet { background: transparent; color: var(--ink-dim); }
+.pin-btn.quiet:hover { background: var(--raised-strong); color: var(--ink); }
+.pin-btn.go { background: var(--accent); color: #0b0d06; }
+.pin-btn.go:hover { background: var(--accent-hi); }
+.pin-btn:disabled { opacity: .45; cursor: default; }
+
+/* The seek bar: a pinned comment's marker is a lime dot with its author's initials. */
+.scrub .mark.pin { top: 5px; width: 18px; height: 18px; display: grid; place-items: center; background: var(--accent); color: #0b0d06; font: 700 8px/1 Inter, system-ui, sans-serif; box-shadow: 0 0 0 2px var(--surface); transition: transform .2s var(--ease); }
+.scrub .mark.pin.client { background: #fff; }
+
+/* Phones: the box to write one is a card on the page, in the middle of what shows above the keyboard (pins.js Sheet
+   sets its top). 16 px words: a phone zooms in on anything smaller when it is tapped. */
+.pin-box.pin-sheet { position: fixed; top: 30%; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+  width: auto; max-width: 480px; margin: 0 auto; translate: none; transform-origin: 50% 50%; z-index: 90; padding: 12px 14px;
+  background: rgba(16,17,19,.97); box-shadow: 0 0 0 1px rgba(255,255,255,.06), 0 18px 48px rgba(0,0,0,.6); transition: top .18s var(--ease); }
+.pin-sheet .pin-text { font-size: 16px; line-height: 22px; min-height: 22px; }
+.pin-sheet .pin-foot .pin-btn { height: 34px; padding: 0 12px; font-size: 14px; }
+.pin-sheet .pin-send { width: 34px; height: 34px; }
+@media (max-width: 760px), (pointer: coarse) { .pin-text { font-size: 16px; } }
+
+@keyframes pin-pop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes pin-pulse { 0% { box-shadow: 0 0 0 2px rgba(0,0,0,.55), 0 0 0 0 var(--accent-ring); } 100% { box-shadow: 0 0 0 2px rgba(0,0,0,.55), 0 0 0 14px rgba(189,232,22,0); } }
+@keyframes pin-open { from { transform: scale(.4); opacity: 0; filter: blur(6px); } 60% { opacity: 1; } to { transform: scale(1); opacity: 1; filter: blur(0); } }
+@keyframes pin-close { from { transform: scale(1); opacity: 1; } to { transform: scale(.5); opacity: 0; filter: blur(4px); } }
+@keyframes pin-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .pin-dot, .pin-dot.new { animation: none; }
+  .pin-box { animation: pin-fade .15s linear both; }
+  .pin-box.closing { animation: pin-fade .12s linear reverse both; }
+}
+
+/* ===================== the @ footage picker (footagePicker.js) ===================== */
+.fp-pop { position: fixed; z-index: 1000; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px;
+  background: rgba(16,17,19,.97); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: var(--ink);
+  border: 1px solid rgba(255,255,255,.1); box-shadow: 0 16px 40px rgba(0,0,0,.5); font: 400 13px/18px Inter, system-ui, sans-serif;
+  animation: fp-in .16s cubic-bezier(.16,1,.3,1) both; }
+@keyframes fp-in { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+.fp-top { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px 7px; border-bottom: 1px solid rgba(255,255,255,.06); }
+.fp-top b { font-weight: 600; font-size: 13px; }
+.fp-top span { font-size: 11px; color: var(--ink-faint); }
+.fp-list { overflow-y: auto; padding: 4px 0 6px; overscroll-behavior: contain; }
+.fp-head { display: flex; align-items: center; gap: 6px; padding: 8px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
+.fp-guess { text-transform: none; letter-spacing: 0; font-weight: 500; padding: 1px 6px; border-radius: 6px; background: var(--raised-strong); color: var(--ink-dim); }
+.fp-note { margin: 0; padding: 4px 12px; font-size: 12px; color: var(--ink-faint); }
+.fp-err { color: #ff8a80; }
+.fp-row { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 8px; margin: 0 4px; border-radius: 8px; cursor: pointer; }
+.fp-row.on { background: rgba(255,255,255,.08); }
+.fp-row .fp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-count { flex: none; font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fp-chev { flex: none; width: 12px; color: var(--ink-faint); transition: transform .15s var(--ease); font-size: 15px; line-height: 1; text-align: center; }
+.fp-chev.open { transform: rotate(90deg); }
+.fp-ico { flex: none; display: grid; place-items: center; color: var(--ink-dim); }
+.fp-film { color: var(--accent); }
+.fp-clip.notready .fp-name { color: var(--ink-faint); }
+.fp-star { flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-faint); font-size: 14px; cursor: pointer; opacity: 0; }
+.fp-row:hover .fp-star, .fp-row.on .fp-star, .fp-star.set { opacity: 1; }
+.fp-star.set { color: var(--accent); }
+.fp-star:hover { background: var(--raised-strong); color: var(--accent); }
+/* The preview over the cursor: the whole frame in its own shape, never cut. */
+.fp-hover { position: fixed; z-index: 1001; pointer-events: none; border-radius: 10px; overflow: hidden; background: #000;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 14px 34px rgba(0,0,0,.55); animation: fp-in .14s ease-out both; transition: width .15s var(--ease), height .15s var(--ease); }
+.fp-hover img, .fp-hover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.fp-hover video { opacity: 0; transition: opacity .15s linear; }
+.fp-hover video.on { opacity: 1; }
+.fp-hover-none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-faint); }
+.fp-hover-tag { position: absolute; left: 6px; top: 6px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; }
+.fp-hover-len { position: absolute; right: 6px; bottom: 6px; padding: 1px 5px; border-radius: 5px; background: rgba(0,0,0,.6); color: #fff; font: 600 10px/14px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+/* A clip named in a comment. */
+.clip-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 6px; margin: 0 1px; border-radius: 6px; vertical-align: baseline;
+  background: var(--accent-tint); color: var(--ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clip-chip svg { flex: none; color: var(--accent); }
+/* The hover preview while its clip loads: a small ring turning in the middle, no words. */
+.fp-hover-spin { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
+  border: 2.5px solid rgba(255,255,255,.25); border-top-color: #fff; animation: fp-spin .8s linear infinite; z-index: 1; }
+@keyframes fp-spin { to { transform: rotate(360deg); } }
