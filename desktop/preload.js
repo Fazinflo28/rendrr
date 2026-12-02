@@ -20,6 +20,9 @@ if (arg("rendrr-locked") !== "1" || isRendrrPage) contextBridge.exposeInMainWorl
   // Footage added here keeps its original on this Mac: the app remembers where the file is (by its video) and reads
   // what it is; finals made on this Mac use it, so it is never uploaded. Only the file the user picked or dropped.
   keepOriginal: (videoId, file) => { let p = ""; try { p = webUtils.getPathForFile(file); } catch { /* not a file from this Mac */ } return p ? ipcRenderer.invoke("rendrr:keep-original", String(videoId), p) : Promise.resolve(null); },
+  // A file on this computer the user's AI asked Rendrr to bring in: the app checks the folder, asks the user, and sends
+  // it itself (the page never touches the file). send(task): { ok, result } or { ok: false, error }.
+  files: Object.freeze({ send: (task) => ipcRenderer.invoke("rendrr:file-send", task) }),
   // Renders on this Mac: what it can make, turning it on or off, making one Rendrr handed it, and hearing when it
   // starts or finishes one. The page never touches the files or FFmpeg itself.
   // The computer woke from sleep or its screen unlocked: the page tells Rendrr at once that this computer is here.

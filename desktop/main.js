@@ -4,7 +4,7 @@
 // browser, links to other sites in the default browser, an offline page, full speed while the window is hidden, and
 // renders made on this computer (render.js: Rendrr hands the app each render's encode while it is open; its own FFmpeg
 // makes it).
-const { app, BrowserWindow, Menu, Notification, ipcMain, powerMonitor, powerSaveBlocker, screen, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, Notification, dialog, ipcMain, powerMonitor, powerSaveBlocker, screen, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 // Security: the downloaded app never takes its start page or its FFmpeg from the environment (another program on the
@@ -16,6 +16,7 @@ if (LOCKED) lockToRendrr();
 const os = require("node:os");
 const { execFileSync } = require("node:child_process");
 const render = require("./render");
+const files = require("./files");
 const IS_WIN = process.platform === "win32";
 // "Mac" or "PC", for what the app says ("Made on this PC").
 const MACHINE = IS_WIN ? "PC" : "Mac";
@@ -171,6 +172,32 @@ ipcMain.handle("rendrr:preview-upload", async (e, job, id, urls) => {
 ipcMain.handle("rendrr:preview-drop", (e, id) => { if (fromApp(e)) dropPreview(id); return null; });
 
 // A render Rendrr handed this computer (the web app took it for this user): made in the background, one at a time.
+// A file on this computer the user's AI asked Rendrr to bring in (files.js): the AI's own network could not reach
+// Rendrr, so the app sends it, once the user allows it. Only from Downloads, Desktop, Movies (Videos) or Music.
+// task: { path, uploadUrl, ai, project }. Answers { ok, result } (the upload link's JSON) or { ok: false, error }.
+const sendingFiles = new Set();
+ipcMain.handle("rendrr:file-send", async (e, task) => {
+  if (!fromApp(e) || !task || typeof task !== "object") return { ok: false, error: "Not from Rendrr." };
+  const f = files.checkFile(task.path, files.allowedRoots((n) => app.getPath(n)));
+  if (!f.ok) return { ok: false, error: f.why };
+  if (sendingFiles.has(f.real)) return { ok: false, error: "That file is already being sent." };
+  const win = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
+  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  const who = String(task.ai || "Your AI").slice(0, 40), where = task.project ? ` to "${String(task.project).slice(0, 80)}"` : "";
+  const mb = f.size >= 1e9 ? (f.size / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(f.size / 1e6)) + " MB";
+  const opts = { type: "question", buttons: ["Allow", "Don't allow"], defaultId: 0, cancelId: 1, noLink: true, title: "Add a file to Rendrr",
+    message: `${who} asked Rendrr to add ${f.name} (${mb}) from ${f.folder}${where}.`,
+    detail: "Rendrr sends this one file to your Rendrr account. It does not read anything else on this " + MACHINE + "." };
+  const { response } = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
+  if (response !== 0) return { ok: false, error: "The user said no." };
+  sendingFiles.add(f.real);
+  try {
+    const result = await files.sendFile(f.real, String(task.uploadUrl || ""), { onPct: (x) => { if (win && !win.isDestroyed()) win.setProgressBar(Math.min(1, x)); } });
+    return { ok: true, result };
+  } catch (err) { return { ok: false, error: String((err && err.message) || err).slice(0, 300) }; }
+  finally { sendingFiles.delete(f.real); if (win && !win.isDestroyed()) win.setProgressBar(-1); }
+});
+
 ipcMain.handle("rendrr:render-run", (e, task) => {
   if (!fromApp(e) || !renders.ready || !renders.enabled || renders.busy) return { started: false };
   try { render.checkTask(task); } catch (err) { return { started: false, error: String(err.message || err) }; }

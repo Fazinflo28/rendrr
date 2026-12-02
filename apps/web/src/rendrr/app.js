@@ -226,6 +226,7 @@ function App() {
   const toast = useToast();
   useMacExports(user, toast);
   useMacRenders(user, toast);
+  useMacFiles(user, toast);
   const update = useDesktopUpdate();
   useClientErrors(user);
   // A plan limit reached anywhere (a render, an upload): one dialog says what ran out and where to top up.
@@ -394,7 +395,7 @@ function useMacExports(user, toast) {
     const tick = async () => {
       try {
         try {
-          await api.macPing(d.version || "", d.device || "", d.render ? await d.render.info().catch(() => null) : null, d.app === "windows" ? "windows" : "mac", deviceIdOf(d));
+          await api.macPing(d.version || "", d.device || "", d.render ? await d.render.info().catch(() => null) : null, d.app === "windows" ? "windows" : "mac", deviceIdOf(d), !!d.files);
         } catch (e) {
           // Online, yet Rendrr cannot be reached for a minute (a network or firewall blocking it): say so once, as
           // Rendrr and your AI then count this computer as closed and render in the cloud.
@@ -421,7 +422,7 @@ function useMacExports(user, toast) {
     window.addEventListener("online", now);
     document.addEventListener("visibilitychange", vis);
     // The Mac starting or finishing a render (or rendering turned on or off) is told to Rendrr at once.
-    const off = d.render?.onState ? d.render.onState((info) => { api.macPing(d.version || "", d.device || "", info || null, d.app === "windows" ? "windows" : "mac", deviceIdOf(d)).catch(() => {}); }) : null;
+    const off = d.render?.onState ? d.render.onState((info) => { api.macPing(d.version || "", d.device || "", info || null, d.app === "windows" ? "windows" : "mac", deviceIdOf(d), !!d.files).catch(() => {}); }) : null;
     return () => { live = false; clearInterval(t); if (off) off(); if (offWake) offWake(); window.removeEventListener("online", now); document.removeEventListener("visibilitychange", vis); };
   }, [user?.id]);
 }
@@ -446,6 +447,35 @@ function useMacRenders(user, toast) {
         if (!task) return;
         const r = await d.render.run(task);
         if (r?.started) toast(`Making ${next.label} on this ${d.app === "windows" ? "PC" : "Mac"}`, { icon: "laptop", tone: "brand" });
+      } catch { /* offline or signed out: the next tick tries again */ }
+      finally { busy = false; }
+    };
+    tick();
+    const t = setInterval(tick, 3000);
+    return () => clearInterval(t);
+  }, [user?.id]);
+}
+
+// In the Mac or Windows app: a file on this computer the user's AI asked Rendrr to bring in (add_audio / add_footage
+// fromComputer; the AI's own network could not reach Rendrr). Every few seconds this takes the next one and hands it
+// to the app, which checks the folder, asks the user and sends the file itself; then tells Rendrr how it ended. Only
+// in an app that can (window.rendrrDesktop.files); one at a time.
+function useMacFiles(user, toast) {
+  useEffect(() => {
+    const d = typeof window !== "undefined" ? window.rendrrDesktop : null;
+    if (!d?.files?.send || !user) return;
+    let busy = false;
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const next = (await api.macFileTasks(deviceIdOf(d)))[0];
+        if (!next) return;
+        const { task } = await api.macClaimFile(next.id);
+        if (!task) return;
+        const r = await d.files.send(task).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+        if (r?.ok) { await api.macFileDone(task.id, r.result); toast(`Added ${String(task.path).split(/[\\/]/).pop()} to Rendrr`, { icon: "laptop", tone: "brand" }); }
+        else await api.macFileFailed(task.id, r?.error || "The file could not be sent.");
       } catch { /* offline or signed out: the next tick tries again */ }
       finally { busy = false; }
     };
