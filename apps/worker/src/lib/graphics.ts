@@ -92,9 +92,9 @@ async function closeOneIdle() {
   await closeBrowser(x.b);
   return true;
 }
-/** A browser for a recording: a kept one, else a new one. */
-async function browserFor(): Promise<Browser> {
-  const b = reuseBrowser() ?? (await launchLocked());
+/** A browser for a recording: a kept one, else a new one (its start given up when `stop` fires). */
+async function browserFor(stop?: AbortSignal): Promise<Browser> {
+  const b = reuseBrowser() ?? (await launchLocked(stop));
   const u = uses.get(b) ?? { uses: 0, born: Date.now() };
   u.uses++;
   uses.set(b, u);
@@ -172,9 +172,23 @@ export function browserEnv(src: NodeJS.ProcessEnv = process.env): Record<string,
   return out;
 }
 
-async function launchLocked() {
+/** The longest a browser may take to start, all of it: puppeteer's own 90 s covers only the wait for its address. */
+export const LAUNCH_LIMIT_MS = 100_000;
+async function launchLocked(stop?: AbortSignal) {
+  // A Chromium that dies after giving its address but before puppeteer has attached to it leaves puppeteer.launch
+  // waiting for ever (seen when a crashed browser's stand-in died starting: the recording outlived its own time limit,
+  // since a browser still starting is not one it can kill). So the whole start has a limit, and is given up when the
+  // recording ends; either way the browser is killed (puppeteer's signal) and the start fails.
+  const ac = new AbortController();
+  const giveUp = (why: string) => { if (!ac.signal.aborted) ac.abort(new Error(why)); };
+  const timer = setTimeout(() => giveUp(`Chromium did not start within ${LAUNCH_LIMIT_MS / 1000} s.`), LAUNCH_LIMIT_MS);
+  const onStop = () => giveUp("The recording is ending.");
+  if (stop?.aborted) onStop();
+  stop?.addEventListener("abort", onStop, { once: true });
+  const given = new Promise<never>((_, reject) => ac.signal.addEventListener("abort", () => reject(ac.signal.reason), { once: true }));
   // Waits longer than puppeteer's 30 s (a busy worker starts Chromium slowly) and lets one call take 5 min.
-  return puppeteer.launch({
+  const launching = puppeteer.launch({
+    signal: ac.signal,
     executablePath: chromiumPath(), headless: true, timeout: 90_000, protocolTimeout: 300_000, env: browserEnv(),
     args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--no-first-run", "--disable-extensions", "--disable-background-networking",
       "--disable-crash-reporter", "--disable-breakpad", // no crash handler process (more threads, and its fork fails first when they run out)
@@ -186,7 +200,11 @@ async function launchLocked() {
       // Every capture shows the page as the clock left it: animations are not run on the compositor thread (whose
       // picture can lag the clock by a frame or two), and images are decoded before they are drawn.
       "--disable-threaded-animation", "--disable-threaded-scrolling", "--disable-checker-imaging"],
-  }).catch((e) => { throw threadsGone(e) ? busyError() : e; });
+  });
+  launching.catch(() => {}); // when the limit wins, its own failure comes later and is not wanted
+  try { return await Promise.race([launching, given]); }
+  catch (e) { throw threadsGone(e) ? busyError() : e; }
+  finally { clearTimeout(timer); stop?.removeEventListener("abort", onStop); }
 }
 
 /** The graphic loaded in a page at w x h with the virtual clock, fonts ready (every @font-face loaded before the first
@@ -325,11 +343,13 @@ async function recordNow(html: string, o: { width: number; height: number; durat
   // then would never be closed.
   const browsers: Browser[] = [], pooled: Browser[] = [];
   let phase: "scan" | "record" = sampled ? "scan" : "record", timedOut: "scan" | "record" | null = null, stopped = false, failing = false;
-  const killAll = () => { for (const b of browsers) killBrowser(b); };
+  // A browser still starting is not in `browsers` yet: killAll gives up its start too (launchLocked).
+  const starting = new AbortController();
+  const killAll = () => { starting.abort(); for (const b of browsers) killBrowser(b); };
   const ending = () => stopped || !!timedOut || failing;
   const launch = async () => {
     if (ending()) throw new Error("The recording is ending.");
-    const b = await browserFor();
+    const b = await browserFor(starting.signal);
     browsers.push(b);
     if (ending()) killAll();
     return b;
