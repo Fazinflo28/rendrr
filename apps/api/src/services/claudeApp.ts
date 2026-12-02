@@ -152,6 +152,14 @@ async function setResolved(userId: string, commentId: string, resolved: boolean)
   return prisma.projectComment.update({ where: { id: n.id }, data: { resolved } });
 }
 
+/**
+ * The same view on app.rendrr.live, for the AI to give the user when the chat cannot show the app (not every Claude
+ * surface shows MCP Apps: a project thread, for one, shows only the text). Without it the AI had nothing to offer and
+ * told the user the preview could not be opened.
+ */
+const webLink = (url: string | null | undefined) => (url ? ` If the Rendrr app does not show in this chat, give the user this link to open it in their browser (do not say it cannot be opened): ${url}` : "");
+const webPath = (path: string) => (WEB() ? `${WEB()}${path}` : null);
+
 /** A short line for the AI next to the app (open_projects): what the user sees. */
 function openText(page: AppProjectsPage | null, open: AppProjectView | null): string {
   const nf = page?.folders?.length ?? 0;
@@ -177,7 +185,7 @@ export async function openProjects(c: ToolCtx, i: { projectId?: string; folderId
       const data: AppOpen = { open: null, webUrl: WEB(), samples: v };
       const what = v.board ? `the storyboard "${v.board.title}"` : "the samples";
       const open = v.comments.filter((x) => !x.resolved).length;
-      return { text: `Showing ${what} of "${v.project.name}" (${v.renderId}, v${v.version}) in the Rendrr app: ${v.items.length} ${v.board ? "panels" : "samples"}, ${v.status === "done" ? (v.board ? (v.board.status === "approved" ? "approved" : "in review") : "done") : v.status}${open ? `, ${open} ${open === 1 ? "change" : "changes"} asked` : ""}. The user can look at each one, ask a change on it, ${v.board ? "approve it and render the video" : "and render the preview"} there. get_samples reads it.`, data };
+      return { text: `Showing ${what} of "${v.project.name}" (${v.renderId}, v${v.version}) in the Rendrr app: ${v.items.length} ${v.board ? "panels" : "samples"}, ${v.status === "done" ? (v.board ? (v.board.status === "approved" ? "approved" : "in review") : "done") : v.status}${open ? `, ${open} ${open === 1 ? "change" : "changes"} asked` : ""}. The user can look at each one, ask a change on it, ${v.board ? "approve it and render the video" : "and render the preview"} there. get_samples reads it.${webLink(v.project.editorUrl && (v.board ? `${v.project.editorUrl}?storyboard=${v.renderId}` : v.project.editorUrl))}`, data };
     }
     note = rid ? ` No storyboard or samples have the id "${rid.slice(0, 40)}".` : " This edit has no storyboard yet: create_storyboard makes one.";
   }
@@ -190,19 +198,19 @@ export async function openProjects(c: ToolCtx, i: { projectId?: string; folderId
     if (edit) {
       const open = await appProject(c.userId, edit.id);
       const data: AppOpen = { open, webUrl: WEB() };
-      return { text: openText(null, open) + note, data };
+      return { text: openText(null, open) + note + webLink(open.project.editorUrl), data };
     }
     const folder = await prisma.folder.findFirst({ where: { userId: c.userId, OR: [{ id: asked }, { name: named }] }, orderBy: { createdAt: "desc" }, select: { id: true } });
     if (folder) {
       const page = await appProjects(c.userId, { folderId: folder.id, limit: OPEN_PAGE });
       const data: AppOpen = { ...page, open: null, webUrl: WEB() };
-      return { text: folderText(page), data };
+      return { text: folderText(page) + webLink(webPath(`/projects/${folder.id}`)), data };
     }
     note += ` No edit or project is called "${asked.slice(0, 80)}", so the list is shown (list_projects has the ids).`;
   }
   const page = await appProjects(c.userId, { limit: OPEN_PAGE });
   const data: AppOpen = { ...page, open: null, webUrl: WEB() };
-  return { text: openText(page, null) + note, data };
+  return { text: openText(page, null) + note + webLink(webPath("/projects")), data };
 }
 
 /** The line for the AI when one project (folder) is open in the app: its edits. */

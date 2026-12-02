@@ -141,6 +141,16 @@ describe("the Rendrr app and one render per revision", { skip: !ready && "needs 
     assert.ok(JSON.stringify(one.data).length < JSON.stringify(all.data).length + JSON.stringify((one.data as any).open).length);
   });
 
+  it("open_projects gives a link to the same view on the web app, for a chat that cannot show the app", async () => {
+    const web = (process.env.PUBLIC_WEB_URL || "").replace(/\/$/, "");
+    assert.ok(web, "PUBLIC_WEB_URL is set");
+    const link = (url: string) => new RegExp(` If the Rendrr app does not show in this chat, give the user this link to open it in their browser \\(do not say it cannot be opened\\): ${url.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`);
+    assert.match((await tool("open_projects", { projectId })).text, link(`${web}/editor/${projectId}`));
+    const folder = await prisma.folder.findFirstOrThrow({ where: { userId, name: "Client A" } });
+    assert.match((await tool("open_projects", { folderId: folder.id })).text, link(`${web}/projects/${folder.id}`));
+    assert.match((await tool("open_projects", {})).text, link(`${web}/projects`));
+  });
+
   it("open_projects opens what it is given: a project (folder) by id or name, an edit by name; an id that names nothing shows the list", async () => {
     const folder = await prisma.folder.findFirstOrThrow({ where: { userId, name: "Client A" } });
     for (const input of [{ projectId: folder.id }, { folderId: folder.id }, { projectId: "client a" }]) {
@@ -152,7 +162,7 @@ describe("the Rendrr app and one render per revision", { skip: !ready && "needs 
     const byName = await tool("open_projects", { projectId: `reel ${run}` });
     assert.equal((byName.data as any).open.project.id, projectId);
     const none = await tool("open_projects", { projectId: "cm-not-a-thing" });
-    assert.match(none.text, /^Showing the Rendrr app: .* No edit or project is called "cm-not-a-thing", so the list is shown \(list_projects has the ids\)\.$/);
+    assert.match(none.text, /^Showing the Rendrr app: .* No edit or project is called "cm-not-a-thing", so the list is shown \(list_projects has the ids\)\. If the Rendrr app does not show in this chat/);
     assert.equal((none.data as any).open, null);
     // Someone else's project is not opened.
     const theirs = await prisma.folder.create({ data: { userId: otherId, name: `Theirs ${run}`, workspace: "Other's Workspace" } });
