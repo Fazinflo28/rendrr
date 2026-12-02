@@ -35,6 +35,9 @@ import { removeDemoFootage } from "./services/cleanup";
 import { mergeDuplicateAccounts } from "./services/logins";
 import { migrateToSequences } from "./services/sequence";
 
+/** The one-time upload links: /footage/upload/<token> and /audio/upload/<token>. */
+export const isUploadLinkPath = (url = "") => /^\/(footage|audio)\/upload\/[^/?#]+(\?|$)/.test(url);
+
 export async function buildServer() {
   const e = env();
   const app = Fastify({
@@ -55,15 +58,21 @@ export async function buildServer() {
   });
 
   const origins = webOrigins();
-  await app.register(cors, {
-    origin: (origin, cb) => {
+  const webCors = {
+    origin: (origin: string | undefined, cb: (e: Error | null, ok: boolean) => void) => {
       if (!origin) return cb(null, true);
       cb(null, isWebOrigin(origin, origins));
     },
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["authorization", "content-type", "x-review-key", "x-rendrr-task-token"],
     maxAge: 600,
-  });
+  };
+  // The one-time upload links (add_footage / add_audio upload, and the Rendrr card's Add files) take a file from any
+  // page: the card runs in the AI host's sandbox, whose origin is not Rendrr's. The token in the link is the key (no
+  // login, no cookies), so any origin may send to it; every other route keeps the web app's origins.
+  const uploadCors = { origin: true, methods: ["POST", "PUT", "OPTIONS"], allowedHeaders: ["content-type"], credentials: false, maxAge: 600 };
+  await app.register(cors, () => (req: { url?: string }, cb: (e: Error | null, o: unknown) => void) =>
+    cb(null, isUploadLinkPath(req.url) ? uploadCors : webCors));
   // Review pages are public, so they get a tighter limit. This hook must be added before the rate limit
   // plugin's own onRoute hook, which reads route.config when each route is registered.
   app.addHook("onRoute", (route) => {

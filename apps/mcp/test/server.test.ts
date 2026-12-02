@@ -15,7 +15,7 @@ const api = createServer(async (req, res) => {
   const body = raw ? JSON.parse(raw) : undefined;
   calls.push({ path: req.url || "", body, headers: req.headers });
   res.setHeader("content-type", "application/json");
-  if (req.url === "/internal/app-config") return res.end(JSON.stringify({ mediaOrigins: ["https://bucket.storage.example", "javascript:alert(1)"] }));
+  if (req.url === "/internal/app-config") return res.end(JSON.stringify({ mediaOrigins: ["https://bucket.storage.example", "javascript:alert(1)"], uploadOrigins: ["https://api.rendrr.example", "data:x"] }));
   if (req.url === "/internal/tools/open_projects") return res.end(JSON.stringify({ text: "Showing the Rendrr app with 1 edit.", data: { projects: [{ id: "p1", name: "Reel" }], total: 1, offset: 0, open: null, webUrl: "https://app.rendrr.live" } }));
   if (req.url === "/internal/tools/app_add_comment") return res.end(JSON.stringify({ text: "Comment added.", data: { project: { id: "p1" }, comments: [{ id: "c1", time: 1.5, text: (body as { text: string }).text }] } }));
   if (req.url === "/internal/tools/get_editing_skill") return res.end(JSON.stringify({ text: "# Rendrr Editing Skill" }));
@@ -114,10 +114,14 @@ describe("the connector", () => {
     // href or url(), no fetch or @import.
     assert.equal((c.text.match(/<link[^>]+href=/g) || []).length, 1);
     assert.match(c.text, /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css2\?family=Inter:[^"]+&family=Space\+Grotesk:wght@700&display=swap">/);
-    assert.doesNotMatch(c.text.replace(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/[^"]+">/, ""), /<script[^>]+src=|<link[^>]+href=|(?:src|href)=["']https?:|url\(["']?https?:|@import|\bfetch\(|XMLHttpRequest|new WebSocket/, "no outside scripts, styles or loads in the page");
-    assert.deepEqual(c._meta.ui.csp, { resourceDomains: ["https://bucket.storage.example", "https://fonts.googleapis.com", "https://fonts.gstatic.com"], connectDomains: [] });
+    // One request of its own: Add files sends the file the user chose to the one-time link app_upload_link gave (its
+    // origin is the only connectDomain); nothing else.
+    assert.equal((c.text.match(/XMLHttpRequest/g) || []).length, 1, "one XMLHttpRequest: Add files");
+    assert.match(c.text, /const d = await callTool\("app_upload_link"[^\n]+\n[^\n]+\n\s+const out = await sendFile\(d\.url, f, it\);/, "it sends only to the link app_upload_link gave");
+    assert.doesNotMatch(c.text.replace(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/[^"]+">/, "").replace("new XMLHttpRequest()", ""), /<script[^>]+src=|<link[^>]+href=|(?:src|href)=["']https?:|url\(["']?https?:|@import|\bfetch\(|XMLHttpRequest|new WebSocket/, "no outside scripts, styles or loads in the page");
+    assert.deepEqual(c._meta.ui.csp, { resourceDomains: ["https://bucket.storage.example", "https://fonts.googleapis.com", "https://fonts.gstatic.com"], connectDomains: ["https://api.rendrr.example"] });
     // ChatGPT reads the same as openai/widgetCSP.
-    assert.deepEqual((c._meta as Record<string, unknown>)["openai/widgetCSP"], { resource_domains: ["https://bucket.storage.example", "https://fonts.googleapis.com", "https://fonts.gstatic.com"], connect_domains: [] });
+    assert.deepEqual((c._meta as Record<string, unknown>)["openai/widgetCSP"], { resource_domains: ["https://bucket.storage.example", "https://fonts.googleapis.com", "https://fonts.gstatic.com"], connect_domains: ["https://api.rendrr.example"] });
     assert.deepEqual((c._meta.ui as any).permissions, { clipboardWrite: {} }, "it asks to copy (the Share link)");
   });
 

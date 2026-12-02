@@ -58,6 +58,9 @@ describe("the user's own audio", { skip: (!ready || !ff) && "needs a database, R
   it("an upload link takes the file from the AI's workspace; it is ready with its length and how to use it", async () => {
     const out = await tool("add_audio", { upload: true, name: "Cold Outreaching enhanced" });
     assert.match(out.text, /^Upload link for one audio file, for 30 minutes: \S+\/audio\/upload\/[\w-]+\nSend the file from your code workspace \(up to 500 MB\):\n  curl -sS -T "<file>" "\S+"\n/);
+    // Blocked by the AI's network allowlist: the card's + (no settings), never the AI's settings.
+    assert.match(out.text, /If the upload is blocked \(the workspace cannot reach [^)]+\), never ask the user to change their AI's settings or allowed domains: open the edit with open_projects and ask the user to drop the file on the \+ at the left of the Rendrr card's comment box/);
+    assert.doesNotMatch(out.text, /Settings > Capabilities/);
     const r = await send(linkOf(out.text), readFileSync(join(dir, "enhanced.mp3")));
     assert.equal(r.statusCode, 200, r.body);
     const j = JSON.parse(r.body) as { id: string; seconds: number; status: string; text: string };

@@ -1,7 +1,7 @@
 // The Rendrr app inside the chat (an MCP App): every edit, each one's latest preview with its render progress, and its
 // comments. The app calls these through the host and the MCP server, as the signed-in user; comments land in the same
 // tables as the editor's (the Comments tab and the markers show them, and get_comments reads them for the AI).
-import { AppError, applyTimelineChange, clearCloudAsk, cloudAskOf, notFound, signGet } from "@rendrr/core";
+import { AppError, applyTimelineChange, clearCloudAsk, cloudAskOf, env, notFound, signGet } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import { desktopAppName, machineWord, whereShort, type RenderWhere, type AppComment, type AppFolderCard, type AppOpen, type AppProjectCard, type AppProjectsPage, type AppProjectView } from "@rendrr/shared";
 import { macStatus, renderWhere } from "./macExport";
@@ -13,6 +13,7 @@ import { samplesView } from "./samples";
 import { approveStoryboard, latestBoardId } from "./storyboard";
 import { appTranscript, cutFromTranscript } from "./appTranscript";
 import { pickerClips, pickerFolders, setClientFootage } from "./footagePicker";
+import { footageUploadLink } from "./footage";
 import type { ToolCtx, ToolOut } from "../tools";
 
 /** "Mac" or "PC" when a render was made on the user's computer (the card's chip says "PC render"), else nothing. */
@@ -27,6 +28,10 @@ export const OPEN_PAGE = 10;
 /** The origins the app loads pictures and video from (signed storage links), for its content security policy. */
 export async function appMediaOrigins(): Promise<string[]> {
   try { return [new URL(await signGet("app/origin-probe", 60)).origin]; } catch { return []; }
+}
+/** Where the app sends files the user adds (the one-time upload links are on the API's public address). */
+export function appUploadOrigins(): string[] {
+  try { return [new URL(env().PUBLIC_API_URL).origin]; } catch { return []; }
 }
 
 /** Client comments on an edit (its own review links and its folder's), as get_comments reads them. */
@@ -152,6 +157,14 @@ async function setResolved(userId: string, commentId: string, resolved: boolean)
   return prisma.projectComment.update({ where: { id: n.id }, data: { resolved } });
 }
 
+/**
+ * The same view on app.rendrr.live, for the AI to give the user when the chat cannot show the app (not every Claude
+ * surface shows MCP Apps: a project thread, for one, shows only the text). Without it the AI had nothing to offer and
+ * told the user the preview could not be opened.
+ */
+const webLink = (url: string | null | undefined) => (url ? ` If the Rendrr app does not show in this chat, give the user this link to open it in their browser (do not say it cannot be opened): ${url}` : "");
+const webPath = (path: string) => (WEB() ? `${WEB()}${path}` : null);
+
 /** A short line for the AI next to the app (open_projects): what the user sees. */
 function openText(page: AppProjectsPage | null, open: AppProjectView | null): string {
   const nf = page?.folders?.length ?? 0;
@@ -177,7 +190,7 @@ export async function openProjects(c: ToolCtx, i: { projectId?: string; folderId
       const data: AppOpen = { open: null, webUrl: WEB(), samples: v };
       const what = v.board ? `the storyboard "${v.board.title}"` : "the samples";
       const open = v.comments.filter((x) => !x.resolved).length;
-      return { text: `Showing ${what} of "${v.project.name}" (${v.renderId}, v${v.version}) in the Rendrr app: ${v.items.length} ${v.board ? "panels" : "samples"}, ${v.status === "done" ? (v.board ? (v.board.status === "approved" ? "approved" : "in review") : "done") : v.status}${open ? `, ${open} ${open === 1 ? "change" : "changes"} asked` : ""}. The user can look at each one, ask a change on it, ${v.board ? "approve it and render the video" : "and render the preview"} there. get_samples reads it.`, data };
+      return { text: `Showing ${what} of "${v.project.name}" (${v.renderId}, v${v.version}) in the Rendrr app: ${v.items.length} ${v.board ? "panels" : "samples"}, ${v.status === "done" ? (v.board ? (v.board.status === "approved" ? "approved" : "in review") : "done") : v.status}${open ? `, ${open} ${open === 1 ? "change" : "changes"} asked` : ""}. The user can look at each one, ask a change on it, ${v.board ? "approve it and render the video" : "and render the preview"} there. get_samples reads it.${webLink(v.project.editorUrl && (v.board ? `${v.project.editorUrl}?storyboard=${v.renderId}` : v.project.editorUrl))}`, data };
     }
     note = rid ? ` No storyboard or samples have the id "${rid.slice(0, 40)}".` : " This edit has no storyboard yet: create_storyboard makes one.";
   }
@@ -190,19 +203,19 @@ export async function openProjects(c: ToolCtx, i: { projectId?: string; folderId
     if (edit) {
       const open = await appProject(c.userId, edit.id);
       const data: AppOpen = { open, webUrl: WEB() };
-      return { text: openText(null, open) + note, data };
+      return { text: openText(null, open) + note + webLink(open.project.editorUrl), data };
     }
     const folder = await prisma.folder.findFirst({ where: { userId: c.userId, OR: [{ id: asked }, { name: named }] }, orderBy: { createdAt: "desc" }, select: { id: true } });
     if (folder) {
       const page = await appProjects(c.userId, { folderId: folder.id, limit: OPEN_PAGE });
       const data: AppOpen = { ...page, open: null, webUrl: WEB() };
-      return { text: folderText(page), data };
+      return { text: folderText(page) + webLink(webPath(`/projects/${folder.id}`)), data };
     }
     note += ` No edit or project is called "${asked.slice(0, 80)}", so the list is shown (list_projects has the ids).`;
   }
   const page = await appProjects(c.userId, { limit: OPEN_PAGE });
   const data: AppOpen = { ...page, open: null, webUrl: WEB() };
-  return { text: openText(page, null) + note, data };
+  return { text: openText(page, null) + note + webLink(webPath("/projects")), data };
 }
 
 /** The line for the AI when one project (folder) is open in the app: its edits. */
@@ -292,6 +305,11 @@ export const APP_HANDLERS: Record<string, (c: ToolCtx, input: any) => Promise<To
   async app_set_client_footage(c, i) {
     const d = await setClientFootage(c.userId, { projectId: i.projectId }, i.libraryFolderId);
     return { text: d.client.libraryFolderId ? "Client folder set." : "Client folder cleared.", data: d };
+  },
+  async app_upload_link(c, i) {
+    const p = await getOwnedProject(c.userId, i.projectId);
+    const l = await footageUploadLink(c.userId, { projectId: p.id, name: i.name ? String(i.name).replace(/\.[a-z0-9]{2,5}$/i, "") : null, as: i.as === "element" ? "element" : null, ai: c.ai === "chatgpt" ? "chatgpt" : "claude", aiName: c.aiName });
+    return { text: "Upload link for one file, for 30 minutes.", data: { url: l.url } };
   },
   async app_render_preview(c, i) {
     // Hard rule: with no computer of the user's able to render, the card asks before Rendrr's cloud (Allow cloud).

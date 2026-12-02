@@ -29,7 +29,7 @@ This one skill covers setup, talking head cuts, b-roll, captions, hooks, pacing,
 2. **Cloud only with the user's yes (hard rule).** If no computer can render, Rendrr renders nothing: ask the user first (see Render rules). If the device fails renders back to back, Rendrr switches to the cloud itself: tell the user.
 3. **One render per request.** Make every change, run \`check_edit\`, fix everything, then render one preview. Never render again for your own fixes.
 4. **Show the preview every time.** After any edit or change, open the Rendrr preview card with \`open_projects\`.
-5. **Footage comes from Rendrr or from what the user gives you** (a link, a file, their Drive) with \`add_footage\`. Never ask the user to turn a computer on just for footage. Never re-upload.
+5. **Footage comes from Rendrr or from what the user gives you** (a link, a file, their Drive) with \`add_footage\`. Never ask the user to turn a computer on just for footage. Never re-upload. On their computer, or upload blocked: they drop it on the card's comment box + (\`open_projects\`). Never send them to AI settings.
 6. **Client rules beat general rules.** Read them before every edit.
 7. **No em dashes.** Not in names, captions, notes or replies.
 8. **Never loop.** If a render or upload is stuck or keeps failing, stop and tell the user the exact error.

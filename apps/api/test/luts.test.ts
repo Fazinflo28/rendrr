@@ -76,7 +76,7 @@ describe("add_lut", { skip: !ready && "needs DATABASE_URL, REDIS_URL and storage
       const url = (out.data as { uploadUrl: string }).uploadUrl;
       assert.match(url, /^https?:\/\/[^/]+\/luts\/upload\/[\w-]{32}$/);
       assert.match(out.text, /curl -sS -X PUT --data-binary @"<file>\.cube"/);
-      assert.match(out.text, /allowed domains/);
+      assert.match(out.text, /never ask the user to change their AI's settings or allowed domains: use url or driveFileId instead/);
       const local = (u: string) => u.replace(/^https?:\/\/[^/]+/, `http://127.0.0.1:${(app.server.address() as { port: number }).port}`);
       // A big LUT (33 points, about 1 MB) the way curl sends it: --data-binary with curl's own content type.
       const big = ["TITLE \"from the workspace\"", "LUT_3D_SIZE 33", ...Array.from({ length: 33 ** 3 }, (_, i) => { const r = i % 33, g = Math.floor(i / 33) % 33, b = Math.floor(i / 1089); return `${(r / 32).toFixed(6)} ${(g / 32 * 0.95).toFixed(6)} ${(b / 32).toFixed(6)}`; })].join("\n");

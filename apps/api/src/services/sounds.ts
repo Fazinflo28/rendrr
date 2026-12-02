@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { driveIdOf } from "./luts";
 import { fetchPublicTo } from "./fetchPublic";
+import { uploadBlockedHelp } from "./footage";
 
 // The user's own audio files (add_audio): a voice they made better outside Rendrr (Adobe Podcast Enhance, a mix), a
 // voice-over, their own music. The file comes from the AI's code workspace (a one-time upload link), a share link or
@@ -130,7 +131,7 @@ export async function resolveSoundRefs<T extends { op: string }>(userId: string,
     const { url, driveFileId, upload, name, ...rest } = x;
     if (upload) {
       const u = await soundUploadLink(userId, name);
-      throw new AppError(`Nothing changed yet. Upload link for the audio file, for 30 minutes: ${u.url}\nSend the file from your code workspace (up to 500 MB):\n  curl -sS -T "<file>" "${u.url}"\nThe reply is JSON with its soundId once it is ready (a few seconds; a long file up to a minute). Then apply_edits ${e.op}{soundId: "<that id>"}. ${ai === "chatgpt" ? "ChatGPT's code sandbox has no internet, so it cannot send the file: send url (a share link) or driveFileId instead." : `If the workspace cannot reach ${u.host}, the user allows that host in their AI's settings (Claude: Settings > Capabilities, code execution, allowed domains), or send url (a share link) or driveFileId instead.`}`, 400, "sound-upload-link");
+      throw new AppError(`Nothing changed yet. Upload link for the audio file, for 30 minutes: ${u.url}\nSend the file from your code workspace (up to 500 MB):\n  curl -sS -T "<file>" "${u.url}"\nThe reply is JSON with its soundId once it is ready (a few seconds; a long file up to a minute). Then apply_edits ${e.op}{soundId: "<that id>"}. ${uploadBlockedHelp(ai, u.host)}`, 400, "sound-upload-link");
     }
     const s = await soundFromSource(userId, { url, driveFileId, name });
     if (s.status !== "ready") throw err(soundOut(s));

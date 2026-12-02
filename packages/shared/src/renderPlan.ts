@@ -2005,9 +2005,11 @@ function ffmpegArgsB(plan: RenderPlan, files: PlanFiles, source: SourceInfo, opt
       if (xf) {
         // Phase 12: FFmpeg's xfade over the window, both sides on the same frames. A film dissolve mixes in linear light.
         const n = Math.max(1, Math.round(D * FPS)), film = t.type === "film-dissolve";
+        // setpts before fps: on FFmpeg 7.1 (the live worker's) a setpts after fps leaves the frame rate unknown, and
+        // xfade refuses a side without a constant frame rate.
         const lin = (e: string) => `format=gbrp16le,lutrgb=r='${e}':g='${e}':b='${e}'`;
-        g.push(`[${a}]fps=${R},settb=${TB},setpts=PTS-STARTPTS,${film ? lin("pow(val/65535,2.2)*65535") : `format=${PF}`}[xa${i}]`);
-        g.push(`[${b}]fps=${R},settb=${TB},setpts=PTS-STARTPTS,${film ? lin("pow(val/65535,2.2)*65535") : `format=${PF}`}[xb${i}]`);
+        g.push(`[${a}]setpts=PTS-STARTPTS,fps=${R},settb=${TB},${film ? lin("pow(val/65535,2.2)*65535") : `format=${PF}`}[xa${i}]`);
+        g.push(`[${b}]setpts=PTS-STARTPTS,fps=${R},settb=${TB},${film ? lin("pow(val/65535,2.2)*65535") : `format=${PF}`}[xb${i}]`);
         g.push(`[xa${i}][xb${i}]xfade=transition=${xf}:duration=${n6(D)}:offset=0,trim=end_frame=${n}${film ? `,${lin("pow(val/65535,1/2.2)*65535")}` : ""},format=${PF}[tx${i}]`);
       }
       else if (t.type === "dissolve") g.push(`[${b}]format=${PFA},fade=t=in:st=0:d=${n6(D)}:alpha=1[tbf${i}];[${a}][tbf${i}]overlay=format=auto,format=${PF}[tx${i}]`);

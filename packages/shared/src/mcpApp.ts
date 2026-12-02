@@ -59,6 +59,10 @@ export const APP_TOOLS: ToolDef[] = [
     input: z.object({ projectId: id("project") }) },
   { name: "app_footage_clips", title: "Footage clips", app: true, description: "The Rendrr app: the footage picker: one library folder's clips (folderId), the videos in no folder (loose), or clips found by name (query), each with a tiny hover preview.",
     input: z.object({ folderId: id("library folder").optional(), loose: z.boolean().optional(), query: z.string().max(80).optional() }) },
+  // Add files: the user drops music, a voice-over, a video, a picture or a logo on the card; the card sends it straight
+  // to the one-time link (the file never goes through the AI), and tells the AI in one line what arrived.
+  { name: "app_upload_link", title: "Add a file", app: true, write: true, description: "The Rendrr app: a one-time link (30 minutes) the card sends one file to (POST, the file as the body): music or a voice comes back as a sound (soundId), a video or a picture goes into the edit's Media panel (videoId), and as: element keeps a picture as a logo or overlay (graphicId).",
+    input: z.object({ projectId: id("project"), name: z.string().max(200).optional(), as: z.enum(["element"]).optional() }) },
   { name: "app_set_client_footage", title: "Client footage folder", app: true, write: true, description: "The Rendrr app: the footage picker: show this library folder first for the edit's client (null: none).",
     input: z.object({ projectId: id("project"), libraryFolderId: id("library folder").nullable() }) },
 ];
