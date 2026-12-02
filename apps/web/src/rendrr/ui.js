@@ -184,9 +184,8 @@ function Modal({ title, sub, onClose, children, wide, footer }) {
   useEffect(() => {
     const vv = window.visualViewport, el = scrim.current;
     if (!vv || !el) return;
-    // Inside #root's zoom (80% on a computer), so lengths are divided by it to cover the real screen.
-    const z = parseFloat(getComputedStyle(el.parentElement || el).zoom) || 1;
-    const fit = () => { const hgt = vv.height / z; el.style.top = vv.offsetTop / z + "px"; el.style.height = hgt + "px"; el.style.bottom = "auto"; el.style.setProperty("--vvh", hgt + "px"); };
+    // Inside #root's zoom (80 to 100% on a computer, by window width; read on every fit), so lengths are divided by it to cover the real screen.
+    const fit = () => { const z = parseFloat(getComputedStyle(el.parentElement || el).zoom) || 1; const hgt = vv.height / z; el.style.top = vv.offsetTop / z + "px"; el.style.height = hgt + "px"; el.style.bottom = "auto"; el.style.setProperty("--vvh", hgt + "px"); };
     fit(); vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
     return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
   }, []);
