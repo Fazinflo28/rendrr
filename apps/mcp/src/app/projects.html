@@ -198,16 +198,25 @@ html.fs .shade { display: block; position: fixed; inset: 0; z-index: 5; backgrou
 .share b { font-weight: 600; font-size: 15px; }
 .share input { width: 100%; height: 40px; border: 0; background: var(--raised); color: var(--ink); border-radius: var(--r-btn); padding: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; outline: none; }
 .share input:focus { box-shadow: 0 0 0 2px var(--accent-ring); }
-.add .hide { display: none; }
-.add .drop { border: 1.5px dashed var(--line); border-radius: var(--r-lg); padding: 18px 14px; display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; cursor: pointer; }
-.add .drop:hover, .add .drop.on { border-color: var(--accent-ring); background: var(--accent-soft); }
-.add .drop b { font-size: 14px; }
-.add .logo { gap: 8px; cursor: pointer; }
-.add .logo input { width: auto; height: auto; }
-.add .upf { display: flex; flex-direction: column; gap: 4px; background: var(--raised); border-radius: var(--r-btn); padding: 8px 10px; }
-.add .upf .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.add .upbar { height: 4px; border-radius: 2px; background: var(--raised-strong); overflow: hidden; }
-.add .upbar i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
+.upsec { display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 8px; }
+.updrop { border: 1.5px dashed var(--line); border-radius: var(--r-md); padding: 16px 12px; display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; cursor: pointer; }
+.updrop:hover, .compose.drop .updrop { border-color: var(--accent-ring); background: var(--accent-soft); }
+.updrop b { font-size: 14px; font-weight: 600; }
+.updrop .lims { display: flex; gap: 6px 14px; flex-wrap: wrap; justify-content: center; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.uplogo { gap: 8px; cursor: pointer; padding: 0 2px; }
+.upplus { margin-right: 6px; }
+.upplus.on { background: var(--accent-soft); color: var(--accent); }
+.upchip { display: inline-flex; align-items: center; gap: 6px; height: 30px; max-width: 100%; padding: 0 4px 0 10px; border-radius: var(--pill); background: var(--raised-strong); font-size: 12px; }
+.upchip .nm { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.upchip .kd { color: var(--dim); }
+.upchip .mk { color: var(--accent); font-weight: 700; }
+.upchip.err { box-shadow: 0 0 0 1px rgba(255,99,99,.5); }
+.upchip.err .mk, .upchip .why { color: #ff7b7b; }
+.upchip .why { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upchip .x { width: 22px; height: 22px; border-radius: 50%; background: transparent; color: var(--dim); padding: 0; }
+.upchip .x:hover { background: var(--raised-strong); color: var(--ink); }
+.upspin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid var(--raised-strong); border-top-color: var(--accent); animation: prot .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .upspin { animation-duration: 2.4s; } }
 .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; padding: 20px; }
 .lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--r-md); }
 
@@ -413,7 +422,6 @@ html.fs .shade { display: block; position: fixed; inset: 0; z-index: 5; backgrou
   .cm .chk { width: 30px; height: 30px; }
   .pen { width: 30px; height: 30px; }
 }
-@media (pointer: coarse) { .keyhint { display: none; } }
 
 /* Storyboard (create_storyboard): one big preview card pinned at the top (the frame picked, previous and next, its
    comment box), every frame as a small picture under it. Frames keep the video's own shape and show whole. */
@@ -703,7 +711,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     // back), the words picked (trSel: indexes, touch: picked by taps), Apply under way, and the last change (to undo it).
     tr: null, trPend: null, trSel: null, trApplying: false, trLast: null };
   // pin: the spot on the picture a new comment was left on (a click on the video), shares of the frame.
-  const freshCompose = () => ({ editingId: null, time: null, drawing: null, drawingChanged: false, images: [], removeImages: [], pin: null });
+  const freshCompose = () => ({ editingId: null, time: null, drawing: null, drawingChanged: false, images: [], removeImages: [], pin: null, files: [], upOpen: false, logo: false });
   state.compose = freshCompose();
   const freshPend = () => ({ cut: new Set(), restore: new Set() });
   state.trPend = freshPend();
@@ -1274,7 +1282,6 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       h("div", { class: "acts" }, videoNav(v), pick,
         fsButton(),
         iconBtn("share", "Share: a link to watch and comment, no account needed", () => toggleShare(v)),
-        iconBtn("add", "Add files: music, a voice-over, a video, a picture or a logo, straight into Rendrr", () => toggleAdd(v)),
         shownV ? iconBtn("download", "Download: " + (shownV.kind === "final" ? "the final" : "this preview") + " (v" + shownV.version + ", " + shownV.quality + ")", () => download(shownV)) : null,
         p.editorUrl ? iconBtn("external", "Open in Rendrr", () => openLink(p.editorUrl)) : null));
 
@@ -1345,7 +1352,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     requestAnimationFrame(placeInk);
     onTime(() => drawPins(v));
     requestAnimationFrame(() => drawPins(v)); // once the page is on screen (a paused player sends no time to draw them)
-    return h("div", { class: "pv" }, top, cloudAskView(v), state.share ? h("div", { class: "shade", onClick: () => { state.share = null; render(); } }) : null, state.share ? shareView(v) : null, state.add && state.add.projectId === v.project.id ? addView(v) : null, stage, strip, state.drawMode ? drawBar() : ctrl, notes, commentsView(v),
+    return h("div", { class: "pv" }, top, cloudAskView(v), state.share ? h("div", { class: "shade", onClick: () => { state.share = null; render(); } }) : null, state.share ? shareView(v) : null, stage, strip, state.drawMode ? drawBar() : ctrl, notes, commentsView(v),
       state.lightbox ? h("div", { class: "lightbox", role: "dialog", "aria-label": "Picture", onClick: () => { state.lightbox = null; render(); } }, h("img", { src: state.lightbox, alt: "" })) : null);
   }
 
@@ -1686,7 +1693,6 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
   // The review link for the version being watched: anyone with it can watch and comment, no account needed.
   async function toggleShare(v) {
     if (state.share) { state.share = null; render(); return; }
-    if (state.add && !state.add.files.some((x) => x.status === "up")) state.add = null;
     state.share = { loading: true }; render();
     try {
       const d = await callTool("app_share_link", { projectId: v.project.id, ...(v.preview ? { version: v.preview.version } : {}) });
@@ -1727,45 +1733,44 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
         h("span", { class: "grow" })));
   }
 
-  // ---------------- add files ----------------
-  // Music, a voice-over, a video, a picture or a logo, dropped on the card: each goes straight to a one-time upload
-  // link (app_upload_link) on Rendrr's server, so the file never goes through the AI (no attachment for it to send on,
-  // no tokens for a picture it would read). Rendrr keeps audio as a sound and puts a video or picture in the edit's
-  // Media panel; the AI is told in one line what arrived (its id and how to use it).
-  const ADD_MAX = 2 * 1024 * 1024 * 1024;
+  // ---------------- add files (the + in the comment box) ----------------
+  // Music, a voice-over, a video, a picture or a logo, dropped in the comment box's upload section: each goes straight
+  // to a one-time upload link (app_upload_link) on Rendrr's server, so the file never goes through the AI (no
+  // attachment for it to send on, no tokens for a picture it would read). Rendrr keeps audio as a sound and puts a
+  // video or picture in the edit's Media panel. Each file is a chip in the comment box (a spinner while it goes up);
+  // the comment carries their ids, so the AI knows exactly which files the words are about.
+  const UP_LIMIT = { audio: 500 * 1024 * 1024, video: 2 * 1024 * 1024 * 1024, picture: 50 * 1024 * 1024 };
+  const UP_WORDS = { audio: "500 MB", video: "2 GB", picture: "50 MB" };
   const kindOf = (f) => (/^audio\//.test(f.type) || /\.(mp3|wav|m4a|aac|flac|ogg|opus|aiff?)$/i.test(f.name) ? "audio" : /^image\//.test(f.type) ? "picture" : "video");
   const sizeText = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB");
-  function toggleAdd(v) {
-    state.share = null;
-    if (state.add && state.add.projectId === v.project.id) { state.add = null; render(); return; }
-    state.add = { projectId: v.project.id, name: v.project.name, files: [], logo: false, told: [] };
-    render();
-  }
-  function addFiles(list) {
-    const a = state.add;
-    if (!a) return;
+  const fileRef = (it) => "\"" + ((it.out && it.out.name) || it.name) + "\" (" + (it.out.soundId ? "soundId " + it.out.soundId : it.out.graphicId ? "graphicId " + it.out.graphicId : "videoId " + it.out.videoId) + ")";
+  function addUploads(list, projectId) {
+    const c = state.compose;
     for (const f of Array.from(list || [])) {
-      const it = { key: Math.random().toString(36).slice(2, 10), name: f.name, size: f.size, kind: kindOf(f), pct: 0, status: "up", msg: "" };
+      const it = { key: Math.random().toString(36).slice(2, 10), name: f.name, size: f.size, kind: kindOf(f), pct: 0, status: "up", msg: "", xhr: null };
+      const lim = UP_WORDS[it.kind];
       if (!f.size) { it.status = "err"; it.msg = "The file is empty."; }
-      else if (f.size > ADD_MAX) { it.status = "err"; it.msg = "Over 2 GB: ask " + aiName() + " to bring it in from your Google Drive."; }
-      a.files.push(it);
-      if (it.status === "up") void uploadOne(a, it, f, a.logo && it.kind === "picture");
+      else if (f.size > UP_LIMIT[it.kind]) { it.status = "err"; it.msg = "Over " + lim + ": " + (it.kind === "audio" ? "audio goes" : it.kind + "s go") + " up to " + lim + "."; }
+      c.files.push(it);
+      if (it.status === "up") void uploadOne(projectId, c, it, f, c.logo && it.kind === "picture");
     }
     render();
   }
   function sendFile(url, f, it) {
     return new Promise((res, rej) => {
       const x = new XMLHttpRequest();
+      it.xhr = x;
       x.open("POST", url + (url.includes("?") ? "&" : "?") + "filename=" + encodeURIComponent(f.name.slice(0, 300)));
       x.setRequestHeader("content-type", f.type || "application/octet-stream");
-      x.upload.onprogress = (e) => {
-        if (!e.lengthComputable) return;
+      const step = (pct) => {
         const was = it.pct;
-        it.pct = e.loaded / e.total;
-        const bar = document.getElementById("up-" + it.key);
-        if (bar) bar.style.width = Math.round(it.pct * 100) + "%";
-        if (was < 1 && it.pct >= 1) render(); // sent: "Getting it ready"
+        it.pct = pct;
+        const pc = document.getElementById("up-" + it.key);
+        if (pc) pc.textContent = upWords(it);
+        if (was < 1 && pct >= 1) render(); // all sent: Rendrr gets it ready
       };
+      x.upload.onprogress = (e) => { if (e.lengthComputable) step(e.loaded / e.total); };
+      x.upload.onload = () => step(1); // a small file can be sent before any progress is told
       x.onload = () => {
         let j = null;
         try { j = JSON.parse(x.responseText); } catch { /* not JSON */ }
@@ -1773,53 +1778,51 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
         else rej(new Error((j && j.error && (j.error.message || j.error)) || (j && j.message) || "The upload failed (" + x.status + ")."));
       };
       x.onerror = () => rej(Object.assign(new Error("This chat did not let the card send the file."), { blocked: true }));
+      x.onabort = () => rej(Object.assign(new Error("Taken off."), { aborted: true }));
       x.send(f);
     });
   }
-  async function uploadOne(a, it, f, logo) {
+  async function uploadOne(projectId, c, it, f, logo) {
     try {
-      const d = await callTool("app_upload_link", { projectId: a.projectId, name: f.name.slice(0, 200), ...(logo ? { as: "element" } : {}) });
+      const d = await callTool("app_upload_link", { projectId, name: f.name.slice(0, 200), ...(logo ? { as: "element" } : {}) });
       if (!d || !d.url) throw new Error("No upload link came back.");
       const out = await sendFile(d.url, f, it);
-      it.status = "done"; it.out = out;
+      if (!c.files.includes(it)) return; // taken off meanwhile
+      it.status = "done"; it.out = out; it.xhr = null;
       it.kind = out.soundId ? "audio" : out.graphicId ? "logo" : out.still ? "picture" : "video";
-      // The AI's view of the card: every file added here so far (each call replaces the last).
-      a.told.push("\"" + (out.name || it.name) + "\" (" + (out.soundId ? "soundId " + out.soundId : out.graphicId ? "graphicId " + out.graphicId : "videoId " + out.videoId) + "): " + (out.text || ""));
-      tellModel("In the Rendrr app the user added " + (a.told.length === 1 ? "a file" : a.told.length + " files") + " to \"" + a.name + "\" (" + a.projectId + ") from their computer; nothing is placed in the edit yet. " + a.told.join(" "));
-    } catch (e) { it.status = "err"; it.msg = e.message || "The upload failed."; it.blocked = !!e.blocked; }
+    } catch (e) {
+      if (e.aborted || !c.files.includes(it)) return;
+      it.status = "err"; it.msg = e.message || "The upload failed."; it.blocked = !!e.blocked; it.xhr = null;
+    }
+    if (state.compose === c) render();
+  }
+  function takeOff(it) {
+    const c = state.compose;
+    c.files = c.files.filter((x) => x !== it);
+    if (it.xhr) { try { it.xhr.abort(); } catch { /* gone */ } }
     render();
   }
-  function askToUse(a) {
-    const done = a.files.filter((x) => x.status === "done" && x.out);
-    if (!done.length) return;
-    const names = done.map((x) => "\"" + (x.out.name || x.name) + "\" (" + (x.out.soundId ? "soundId " + x.out.soundId : x.out.graphicId ? "graphicId " + x.out.graphicId : "videoId " + x.out.videoId) + ")").join(", ");
-    sendMessage("I added " + names + " to \"" + a.name + "\" (" + a.projectId + ") in Rendrr. Use " + (done.length === 1 ? "it" : "them") + " in the edit.")
-      .then((r) => { if (r && r.isError) throw new Error(); toast("Sent to " + aiName() + "."); })
-      .catch(() => toast("Could not send it: tell " + aiName() + " in the chat."));
+  const upWords = (it) => (it.pct >= 1 ? "getting it ready" : it.pct > 0 ? Math.round(it.pct * 100) + "%" : "uploading");
+  const KIND_MARK = { audio: "♪", video: "▶", picture: "▣", logo: "◆" };
+  function upChip(it) {
+    const meta = it.status === "up" ? h("span", { class: "muted", id: "up-" + it.key }, upWords(it)) : it.status === "err" ? h("span", { class: "why" }, it.msg) : h("span", { class: "muted" }, sizeText(it.size));
+    return h("span", { class: "upchip " + it.status, title: it.name + (it.status === "err" ? ": " + it.msg : it.status === "up" ? ": uploading" : ": in Rendrr"), "data-up": it.status },
+      it.status === "up" ? h("i", { class: "upspin", "aria-label": "Uploading" }) : h("b", { class: "mk" }, it.status === "done" ? "✓" : "!"),
+      h("span", { class: "kd", "aria-hidden": "true" }, KIND_MARK[it.kind] || ""), h("span", { class: "nm" }, it.name), meta,
+      h("button", { class: "x", "aria-label": it.status === "up" ? "Stop this upload" : "Take this file off", onClick: () => takeOff(it) }, "×"));
   }
-  function addView(v) {
-    const a = state.add;
-    const input = h("input", { type: "file", multiple: true, class: "hide", "aria-label": "Choose files", accept: "audio/*,video/*,image/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.mov,.mkv", onChange: (e) => { addFiles(e.target.files); e.target.value = ""; } });
-    const drop = h("div", { class: "drop", role: "button", tabindex: "0", onClick: () => input.click(), onKeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } },
-      onDragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("on"); }, onDragleave: (e) => e.currentTarget.classList.remove("on"),
-      onDrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove("on"); addFiles(e.dataTransfer && e.dataTransfer.files); } },
-      h("b", {}, "Drop files here, or choose them"),
-      h("span", { class: "muted small" }, "Music or a voice-over (up to 500 MB), videos and pictures (up to 2 GB). They go straight into Rendrr, not through the chat."));
-    const row = (it) => h("div", { class: "upf" + (it.status === "err" ? " err" : "") },
-      h("div", { class: "row" }, h("span", { class: "grow nm", title: it.name }, it.name), h("span", { class: "muted small" }, it.kind + " · " + sizeText(it.size))),
-      it.status === "up" ? h("div", { class: "upbar" }, h("i", { id: "up-" + it.key, style: "width:" + Math.round(it.pct * 100) + "%" })) : null,
-      h("span", { class: "small " + (it.status === "err" ? "note err" : "muted") }, it.status === "up" ? (it.pct >= 1 ? "Getting it ready…" : "Uploading…") : it.status === "done" ? (it.kind === "audio" ? "Added to your audio." : it.kind === "logo" ? "Added to your elements." : "Added to this edit's Media panel.") : it.msg));
-    const done = a.files.filter((x) => x.status === "done").length, blocked = a.files.some((x) => x.blocked);
-    return h("div", { class: "share add" },
-      h("div", { class: "row" }, h("b", { class: "grow" }, "Add files"), h("button", { class: "act", "aria-label": "Close", onClick: () => { state.add = null; render(); } }, "×")),
-      drop, input,
-      h("label", { class: "row small muted logo" }, h("input", { type: "checkbox", checked: a.logo, onChange: (e) => { a.logo = e.target.checked; } }), "Keep pictures as logos or overlays (transparent)"),
-      a.files.map(row),
-      blocked && v.project.editorUrl ? h("span", { class: "small muted" }, "This chat blocks uploads from the card. Add them in Rendrr instead: open the edit and use its Media panel.") : null,
-      h("div", { class: "row" },
-        done ? h("button", { class: "btn primary", onClick: () => askToUse(a) }, "Ask " + aiName() + " to use " + (done === 1 ? "it" : "them")) : null,
-        blocked && v.project.editorUrl ? h("button", { class: "btn", onClick: () => openLink(v.project.editorUrl) }, "Open in Rendrr") : null,
-        h("span", { class: "grow" })));
+  function upSection(v) {
+    const c = state.compose;
+    const input = h("input", { type: "file", multiple: true, style: "display:none", "aria-label": "Choose files", accept: "audio/*,video/*,image/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.mov,.mkv", onChange: (e) => { addUploads(e.target.files, v.project.id); e.target.value = ""; } });
+    const blocked = c.files.some((x) => x.blocked);
+    return h("div", { class: "upsec" },
+      h("div", { class: "updrop", role: "button", tabindex: "0", onClick: () => input.click(), onKeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } } },
+        h("b", {}, "Drop files here, or choose them"),
+        h("span", { class: "lims" }, h("span", {}, "♪ Audio up to 500 MB"), h("span", {}, "▶ Video up to 2 GB"), h("span", {}, "▣ Pictures up to 50 MB")),
+        h("span", { class: "muted small" }, "They go straight into Rendrr, not through the chat, and come with your comment.")),
+      input,
+      h("label", { class: "row small muted uplogo" }, h("input", { type: "checkbox", checked: c.logo, onChange: (e) => { c.logo = e.target.checked; } }), "Keep pictures as logos or overlays (transparent)"),
+      blocked && v.project.editorUrl ? h("div", { class: "row small" }, h("span", { class: "grow muted" }, "This chat blocks uploads from the card. Add them in Rendrr instead, in the edit's Media panel."), h("button", { class: "btn", onClick: () => openLink(v.project.editorUrl) }, "Open in Rendrr")) : null);
   }
 
   // ---------------- drawing on the picture ----------------
@@ -2323,7 +2326,9 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     const c = state.compose;
     const at = h("button", { class: "at mono", title: "Go to this moment", onClick: () => seek(momentOf()) }, "at " + fmtTime(momentOf()));
     onTime(() => { at.textContent = "at " + fmtTime(momentOf()); });
-    const canSend = () => !state.sending && (state.draft.trim() || (c.drawing && c.drawing.strokes.length) || c.images.length);
+    const uploading = () => c.files.some((x) => x.status === "up");
+    const doneFiles = () => c.files.filter((x) => x.status === "done");
+    const canSend = () => !state.sending && !uploading() && (state.draft.trim() || (c.drawing && c.drawing.strokes.length) || c.images.length || doneFiles().length);
     const ta = h("textarea", { placeholder: v.preview ? "Write a comment at this moment, type @ to add a clip…" : "Write a comment, type @ to add a clip…", "aria-label": "Comment", maxlength: "2000", "data-key": "draft",
       onFocus: () => { if (player && !player.paused) player.pause(); },
       onInput: (e) => { state.draft = e.target.value; add.disabled = !canSend(); syncDraftPin(); },
@@ -2331,11 +2336,12 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       onKeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } else if (e.key === "Escape" && c.editingId) cancelEdit(); } });
     ta.value = state.draft;
     attachMention(ta, v.project.id);
-    const add = h("button", { class: "btn primary", disabled: !canSend(), onClick: () => submit() }, state.sending ? "Saving…" : c.editingId ? "Save" : "Comment");
-    const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", multiple: true, style: "display:none", onChange: (e) => { addImages(e.target.files); e.target.value = ""; } });
+    const add = h("button", { class: "btn primary", disabled: !canSend(), onClick: () => submit() }, state.sending ? "Saving…" : uploading() ? "Uploading…" : c.editingId ? "Save" : "Comment");
     async function submit() {
       if (!canSend()) return;
-      const text = encodeClips("draft", state.draft.trim()), time = Math.round(momentOf() * 1000) / 1000;
+      const files = doneFiles();
+      const words = encodeClips("draft", state.draft.trim());
+      const text = files.length ? (words ? words + "\n" : "") + "Files: " + files.map(fileRef).join(", ") : words, time = Math.round(momentOf() * 1000) / 1000;
       const fresh = c.images.filter((im) => !im.existing).map((im) => ({ type: im.type, data: im.data, name: im.name || undefined, w: im.w, h: im.h }));
       const drawing = c.drawing && c.drawing.strokes.length ? { w: c.drawing.w, h: c.drawing.h, strokes: c.drawing.strokes, png: drawingPng(c.drawing) } : null;
       state.sending = true; add.disabled = true; add.textContent = "Saving…";
@@ -2344,7 +2350,9 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
           ? await callTool("app_edit_comment", { projectId: v.project.id, commentId: c.editingId, text, ...(c.drawingChanged ? { drawing } : {}), ...(c.removeImages.length ? { removeImages: c.removeImages } : {}), ...(fresh.length ? { images: fresh } : {}) })
           : await callTool("app_add_comment", { projectId: v.project.id, time, text, ...(v.preview ? { renderId: v.preview.renderId } : {}), ...(drawing ? { drawing } : {}), ...(fresh.length ? { images: fresh } : {}), ...(c.pin ? { x: c.pin.x, y: c.pin.y } : {}) });
         const what = [drawing ? "a drawing" : "", c.images.length ? c.images.length + (c.images.length === 1 ? " picture" : " pictures") : ""].filter(Boolean).join(" and ");
-        tellModel("In the Rendrr app the user " + (c.editingId ? "changed their comment" : "added a comment") + " on \"" + v.project.name + "\" (" + v.project.id + ") at " + fmtTime(time) + (v.preview ? " of preview v" + v.preview.version : "") + ": " + (text || "(no words)") + (what ? " (with " + what + "; get_comments images true shows them)" : ""));
+        // The files added with it: what each became and how to use it (the upload route's own words).
+        const filesSaid = files.length ? " Files the user added to Rendrr with it (nothing placed yet): " + files.map((x) => fileRef(x) + ": " + (x.out.text || "")).join(" ") : "";
+        tellModel("In the Rendrr app the user " + (c.editingId ? "changed their comment" : "added a comment") + " on \"" + v.project.name + "\" (" + v.project.id + ") at " + fmtTime(time) + (v.preview ? " of preview v" + v.preview.version : "") + ": " + (text || "(no words)") + (what ? " (with " + what + "; get_comments images true shows them)" : "") + filesSaid);
         toast(c.editingId ? "Comment saved." : "Comment added. It is in Rendrr too.");
         state.draft = ""; state.compose = freshCompose(); state.filter = "open"; state.sending = false;
         if (nv) showProject(nv); else render();
@@ -2353,17 +2361,29 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     const atts = [];
     if (c.pin && !c.editingId) atts.push(h("span", { class: "badge", title: "Pinned to the spot you clicked on the picture" }, "● Pinned on the picture ", h("button", { class: "act", "aria-label": "Take the pin off", onClick: () => { c.pin = null; if (!state.draft.trim() && !c.images.length && !(c.drawing && c.drawing.strokes.length)) c.time = null; render(); } }, "×")));
     if (c.drawing && c.drawing.strokes.length) atts.push(h("span", { class: "badge", title: "Shown on the picture at " + fmtTime(c.time || 0) }, "✎ Drawing ", h("button", { class: "act", "aria-label": "Take the drawing off", onClick: () => { c.drawing = null; c.drawingChanged = true; render(); } }, "×")));
+    for (const it of c.files) atts.push(upChip(it));
     for (const im of c.images) atts.push(h("span", { class: "att" }, im.existing ? h("img", { src: im.url, alt: im.name || "Picture" }) : im.thumb,
       h("button", { class: "x", "aria-label": "Take this picture off", onClick: () => { c.images = c.images.filter((x) => x !== im); if (im.existing) c.removeImages.push(im.id); render(); } }, "×")));
     const compose = h("div", { class: "compose",
       onDragover: (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) { e.preventDefault(); e.currentTarget.classList.add("drop"); } },
       onDragleave: (e) => e.currentTarget.classList.remove("drop"),
-      onDrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove("drop"); addImages(e.dataTransfer && e.dataTransfer.files); } },
+      onDrop: (e) => {
+        e.preventDefault(); e.currentTarget.classList.remove("drop");
+        // With the upload section open everything goes to Rendrr; otherwise pictures stay comment pictures and audio
+        // or video opens the section and goes up.
+        const all = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+        const up = c.upOpen || c.editingId ? (c.editingId ? [] : all) : all.filter((f) => kindOf(f) !== "picture");
+        const pics = all.filter((f) => !up.includes(f));
+        if (pics.length) addImages(pics);
+        if (up.length) { c.upOpen = true; addUploads(up, v.project.id); }
+      } },
       c.editingId ? h("div", { class: "row editing-bar" }, h("span", { class: "grow" }, "Editing your comment at " + fmtTime(c.time || 0)), h("button", { class: "act", onClick: cancelEdit }, "Cancel")) : null,
+      c.upOpen && !c.editingId ? upSection(v) : null,
       ta, atts.length ? h("div", { class: "atts" }, atts) : null,
-      h("div", { class: "row" }, at,
-        h("button", { class: "btn ghost step", title: "Add a picture (or paste or drop one)", disabled: c.images.length >= 4, onClick: () => file.click() }, "🖼 Picture"), file,
-        h("span", { class: "grow muted small keyhint" }, navigator.platform.includes("Mac") ? "⌘ Enter" : "Ctrl Enter"), h("span", { class: "grow" }), add));
+      h("div", { class: "row" },
+        c.editingId ? null : h("button", { class: "ibtn upplus" + (c.upOpen ? " on" : ""), title: "Add files: audio, video or pictures, straight into Rendrr", "aria-label": "Add files", "aria-expanded": c.upOpen ? "true" : "false", onClick: () => { c.upOpen = !c.upOpen; render(); } }, icon("add")),
+        at,
+        h("span", { class: "grow" }), add));
 
     const tabs = sideTabs(v, h("button", { class: "btn primary", disabled: !open.length, title: open.length ? "Ask your AI to work through the open comments" : "No open comments", onClick: () => sendToAi(v, open) }, "Send to " + aiName()));
 

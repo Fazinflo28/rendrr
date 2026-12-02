@@ -337,10 +337,14 @@ const inked = await frame().evaluate(() => { const c = document.querySelector(".
 check(inked > 200, `the stroke shows on the picture (${inked} px)`);
 await app.locator(".ctrl button", { hasText: "Done" }).click(); await sleep(150);
 check((await app.locator(".compose .badge", { hasText: "Drawing" }).count()) === 1, "the comment box holds the drawing");
-const chooser = page.waitForEvent("filechooser");
-await app.locator(".compose button", { hasText: "Picture" }).click();
-await (await chooser).setFiles(picFile); await sleep(500);
-check((await app.locator(".compose .att canvas").count()) === 1, "a picture added from a file shows in the box");
+// A picture dropped on the comment box (the Picture button is gone: + adds files to Rendrr) stays a comment picture.
+await frame().evaluate(async (b64) => {
+  const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)), dt = new DataTransfer();
+  dt.items.add(new File([bytes], "pic.png", { type: "image/png" }));
+  document.querySelector(".compose").dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+}, readFileSync(picFile).toString("base64"));
+await sleep(500);
+check((await app.locator(".compose .att canvas").count()) === 1, "a picture dropped on the box shows in it");
 // A picture pasted into the box too, then taken off again.
 await app.locator("textarea").click();
 await frame().evaluate(async () => { const b = new Blob([Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (ch) => ch.charCodeAt(0))], { type: "image/png" }); const dt = new DataTransfer(); dt.items.add(new File([b], "pasted.png", { type: "image/png" })); document.querySelector("textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); });
