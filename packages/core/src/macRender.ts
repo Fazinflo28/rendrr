@@ -14,6 +14,7 @@
 // Per user (one account can be open on several computers, Macs and Windows PCs, at once):
 //   mac:devices:<userId>  each computer's last ping by its id: name, platform, version, what it can render (7 days)
 //   mac:choice:<userId>   the computer the user picked to render on, or "cloud" (6 hours; Claude asks again after)
+//   mac:mode:<userId>     the Rendrr card's Local / Cloud switch: "cloud" sends every render to Rendrr's cloud (kept)
 //   mac:fails:<userId>    renders in a row the user's computer could not make (1 hour); 2: renders go to the cloud
 //   mac:cloudask:<userId> the render waiting for the user's yes to Rendrr's cloud (no computer could render; 30 min)
 // A task names the one computer that may take it (deviceId): the one the user picked, or the best free one.
@@ -72,7 +73,7 @@ export type MacTaskView = { owner: "mac" | "cloud" | null; run: MacRun | null; s
 const k = {
   task: (id: string) => `mac:task:${id}`, owner: (id: string) => `mac:task:${id}:owner`, run: (id: string) => `mac:task:${id}:run`,
   stop: (id: string) => `mac:task:${id}:stop`, waiting: (userId: string) => `mac:tasks:${userId}`, on: (userId: string) => `mac:on:${userId}`,
-  devices: (userId: string) => `mac:devices:${userId}`, choice: (userId: string) => `mac:choice:${userId}`,
+  devices: (userId: string) => `mac:devices:${userId}`, choice: (userId: string) => `mac:choice:${userId}`, mode: (userId: string) => `mac:mode:${userId}`,
   fails: (userId: string) => `mac:fails:${userId}`, cloudAsk: (userId: string) => `mac:cloudask:${userId}`,
 };
 /** The AI's finals waiting for the Mac app to save (apps/api services/macExport.ts). */
@@ -142,6 +143,14 @@ const targetOf = (d: MacDevice): MacTarget => ({ ...(d.render as MacRenderInfo),
 export async function renderChoice(userId: string): Promise<string | null> { return (await redis().get(k.choice(userId)).catch(() => null)) || null; }
 export async function setRenderChoice(userId: string, choice: string | null) {
   if (choice) await redis().set(k.choice(userId), choice, "EX", CHOICE_S); else await redis().del(k.choice(userId));
+}
+
+/** Where renders go, the user's switch on the Rendrr card: "local" (the default: their computer, the cloud only with
+ *  their yes) or "cloud" (every render on Rendrr's cloud server; switching to it is the user's yes). Kept until switched. */
+export type RenderMode = "local" | "cloud";
+export async function renderMode(userId: string): Promise<RenderMode> { return (await redis().get(k.mode(userId)).catch(() => null)) === "cloud" ? "cloud" : "local"; }
+export async function setRenderMode(userId: string, mode: RenderMode) {
+  if (mode === "cloud") await redis().set(k.mode(userId), "cloud"); else await redis().del(k.mode(userId));
 }
 
 /** After this many renders in a row that the user's computer could not make, renders go straight to Rendrr's cloud
