@@ -211,12 +211,13 @@ ipcMain.handle("rendrr:render-run", (e, task) => {
     const v = st.phase === "download" ? 0.1 * (st.frac || 0) : st.phase === "render" ? 0.1 + 0.85 * (st.frac || 0) : 0.95 + 0.05 * (st.frac || 0);
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setProgressBar(Math.max(0, Math.min(1, v)));
   };
-  render.runTask(task, { ffmpeg: ffmpegPath(), cacheDir: cacheDir(), workDir: os.tmpdir(), saveDir: app.getPath("downloads"), onState: progress, localFile })
+  render.runTask(task, { ffmpeg: ffmpegPath(), cacheDir: cacheDir(), workDir: os.tmpdir(), saveDir: app.getPath("downloads"), saveDirs: [spareFolder()], onState: progress, localFile })
     .then((r) => {
       if (r.ok && r.savedPath) {
         if (app.dock) app.dock.downloadFinished(r.savedPath);
-        notify(`Made on this ${MACHINE}`, `${path.basename(r.savedPath)} is in Downloads`, () => shell.showItemInFolder(r.savedPath));
-      } else if (!r.ok && !r.stopped) notify("Made on Rendrr's cloud instead", `This ${MACHINE} could not make it, so Rendrr's cloud server is making it.`);
+        notify(`Made on this ${MACHINE}`, `${path.basename(r.savedPath)} is in ${folderName(r.savedPath)}`, () => shell.showItemInFolder(r.savedPath));
+      } else if (r.ok) notify(`Made on this ${MACHINE}`, "It is in Rendrr, ready to download.");
+      else if (!r.ok && !r.stopped) notify("Made on Rendrr's cloud instead", `This ${MACHINE} could not make it, so Rendrr's cloud server is making it.`);
     })
     .catch(() => { /* runTask reports its own failures */ })
     .finally(() => {
@@ -356,6 +357,17 @@ app.on("web-contents-created", (_e, wc) => {
   });
 });
 
+// ---- Where saved files go: Downloads; when this computer will not let the app write there (a Mac where the user
+// said no to "access files in your Downloads folder"), Movies › Rendrr (Videos › Rendrr on Windows), which macOS does
+// not guard. Downloads is tried again for every file, so saying yes later in System Settings works at once. ----
+const spareFolder = () => path.join(app.getPath("videos"), "Rendrr");
+const folderName = (file) => (path.dirname(file) === app.getPath("downloads") ? "Downloads" : IS_WIN ? "Videos › Rendrr" : "Movies › Rendrr");
+function canWrite(dir) {
+  const probe = path.join(dir, `.rendrr-${process.pid}-${Date.now()}`);
+  try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(probe, ""); fs.rmSync(probe, { force: true }); return true; } catch { return false; }
+}
+const saveFolder = () => (canWrite(app.getPath("downloads")) ? app.getPath("downloads") : spareFolder());
+
 // ---- Downloads: straight to Downloads, progress on the Dock or taskbar icon, a bounce on the Downloads stack when done ----
 const downloads = new Set();
 function showProgress() {
@@ -375,7 +387,9 @@ function watchDownloads(ses) {
     // Security: only a Rendrr page (or a link it opened in this app) may save a file to Downloads; a sign-in page or
     // any other site may not drop files there without asking.
     if (wc && linkKind(wc.getURL()) !== "app") { item.cancel(); return; }
-    const target = uniquePath(app.getPath("downloads"), item.getFilename(), fs.existsSync, path.sep);
+    const dir = saveFolder();
+    if (dir !== app.getPath("downloads")) try { fs.mkdirSync(dir, { recursive: true }); } catch { /* the download says if it cannot */ }
+    const target = uniquePath(dir, item.getFilename(), fs.existsSync, path.sep);
     item.setSavePath(target);
     downloads.add(item);
     item.on("updated", showProgress);
@@ -384,7 +398,7 @@ function watchDownloads(ses) {
       showProgress();
       if (state === "completed") {
         if (app.dock) app.dock.downloadFinished(target);
-        notify("Saved to Downloads", path.basename(target), () => shell.showItemInFolder(target));
+        notify(`Saved to ${folderName(target)}`, path.basename(target), () => shell.showItemInFolder(target));
       } else if (state === "interrupted") notify("Download stopped", path.basename(target) + " did not finish. Try again.");
     });
   });

@@ -85,6 +85,11 @@ describe("export settings", () => {
     expect([k.width, k.height]).toEqual([2160, 3840]);
     expect(ffmpegArgs(k, files, src(30), { loudnessGainDb: 0 }).args.join(" ")).toContain("-preset faster");
     expect(k.operations.join("\n")).toContain("Size: scaled up from the footage's 1920x1080 to 2160x3840");
+    // At 4K the encoder looks 10 frames ahead (not 20 or 40): its frames held FFmpeg's memory past 6 GB.
+    expect(ffmpegArgs(k, files, src(30), { loudnessGainDb: 0 }).args.join(" ")).toContain("-x265-params log-level=error:rc-lookahead=10:colorprim=bt709");
+    const h = planRender({ kind: "final", snapshot: edit(cuts(), { op: "set_aspect", aspect: "9:16" } as Op, { op: "set_export", resolution: "4k" } as Op).snap, transcript: tr, source: src(30), videoId: "v" });
+    expect(ffmpegArgs(h, files, src(30), { loudnessGainDb: 0 }).args.join(" ")).toContain("-c:v libx264 -preset veryfast -crf 20 -rc-lookahead 10 -pix_fmt yuv420p");
+    expect(ffmpegArgs(p, files, src(30), { loudnessGainDb: 0 }).args).not.toContain("-rc-lookahead");
   });
   it("time limits grow with 4K and HEVC; the label names them", () => {
     expect(qualityLabel({})).toBe("1080p");
