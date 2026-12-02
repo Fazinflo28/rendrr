@@ -1190,7 +1190,14 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
   const ago = (ms) => { const s = (Date.now() - ms) / 1000; if (s < 60) return "just now"; if (s < 3600) return Math.round(s / 60) + " min ago"; if (s < 86400) return Math.round(s / 3600) + " h ago"; const d = Math.round(s / 86400); return d < 30 ? d + (d === 1 ? " day ago" : " days ago") : new Date(ms).toLocaleDateString(); };
   const left = (s) => s == null ? "" : s < 60 ? "about " + Math.max(5, Math.round(s / 5) * 5) + " s left" : "about " + Math.round(s / 60) + " min left";
   let toastTimer = null;
-  function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), 2200); }
+  // The toast floats at the bottom; with the comment box on screen it sits just above the box, never over its buttons.
+  function toast(t) {
+    const el = document.getElementById("toast"); el.textContent = t;
+    const box = document.querySelector("#root .compose, #root .trbar"), r = box && box.getBoundingClientRect();
+    if (r && r.height && r.top > 60 && r.top < innerHeight) { el.style.top = Math.max(8, r.top - el.offsetHeight - 10) + "px"; el.style.bottom = "auto"; }
+    else { el.style.top = ""; el.style.bottom = ""; }
+    el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), 2200);
+  }
 
   // ---------------- views ----------------
   function render(fresh) {
@@ -2457,7 +2464,8 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       x.drawing || (x.images && x.images.length) ? h("div", { class: "media" },
         x.drawing ? h("button", { class: "badge", title: "Show the drawing on the picture", onClick: () => look(x) }, "✎ Drawing") : null,
         (x.images || []).map((im) => h("img", { class: "thumbimg", src: im.url, alt: im.name || "Picture", title: im.name || "Picture", onClick: () => { state.lightbox = im.url; render(); } }))) : null));
-    const list = items.length ? h("div", { class: "list", "data-key": "comments" }, items) : h("div", { class: "empty", style: "padding:18px" }, state.filter === "open" && v.comments.length ? "Every comment is resolved." : "No comments yet. Play the preview, pause where something should change, and write it here.");
+    // No comments to show: nothing (no "no comments yet" line).
+    const list = items.length ? h("div", { class: "list", "data-key": "comments" }, items) : null;
     return h("div", { class: "side" }, tabs, list, compose);
   }
 
