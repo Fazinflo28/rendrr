@@ -43,7 +43,7 @@ import { resolveMulticam, resolveMulticamAuto } from "./services/multicam";
 import { clipRefsText } from "./services/footagePicker";
 import { ensureLibraryFolderPath, findLibraryFolder, folderFootage, listLibraryFolders, moveVideos, projectFromLibraryFolder } from "./services/libraryFolders";
 import { syncDriveFolder, syncText } from "./services/driveLibrary";
-import { AUDIO_FILE, footageFromSource, footageText, footageUploadLink, intoEdit, resolveFootageRefs, waitForFootage } from "./services/footage";
+import { AUDIO_FILE, footageFromSource, footageText, footageUploadLink, intoEdit, resolveFootageRefs, uploadBlockedHelp, waitForFootage } from "./services/footage";
 import { resolveSoundRefs, soundFromSource, soundLine, soundOut, soundsText, soundUploadLink } from "./services/sounds";
 import { drawingText, storedDrawing, storedImages } from "./services/commentMedia";
 
@@ -1147,7 +1147,7 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     // The code by a one-time link the AI's code workspace sends the file to (the graphic is made when it comes).
     if (i.upload) {
       const u = await graphicUploadLink(c.userId, i);
-      return { text: `Upload link for the graphic's code (one HTML file), for 30 minutes: ${u.url}\nSend it from your code workspace:\n  curl -sS -T "<graphic.html>" "${u.url}"\nThe reply is JSON with the graphic's id once it is queued (the settings sent with upload: true apply); then get_graphic {graphicId, wait_seconds: 60}. ${c.ai === "chatgpt" ? "ChatGPT's code sandbox has no internet: use codeUrl (a share link) or code instead." : `If the workspace cannot reach ${u.host}, the user allows that host in their AI's settings (Claude: Settings > Capabilities, code execution, allowed domains), or use codeUrl or code instead.`}`, data: { uploadUrl: u.url } };
+      return { text: `Upload link for the graphic's code (one HTML file), for 30 minutes: ${u.url}\nSend it from your code workspace:\n  curl -sS -T "<graphic.html>" "${u.url}"\nThe reply is JSON with the graphic's id once it is queued (the settings sent with upload: true apply); then get_graphic {graphicId, wait_seconds: 60}. ${c.ai === "chatgpt" ? "ChatGPT's code sandbox has no internet: use codeUrl (a share link) or code instead." : `If the workspace cannot reach ${u.host}, never ask the user to change their AI's settings or allowed domains: use codeUrl or code instead.`}`, data: { uploadUrl: u.url } };
     }
     const r = await resolveGraphic(c.userId, i);
     const saved = await saveGraphic(c.userId, r, !!i.replace);
@@ -1176,7 +1176,7 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
   async add_audio(c, i) {
     if (i.upload) {
       const u = await soundUploadLink(c.userId, i.name);
-      return { text: `Upload link for one audio file, for 30 minutes: ${u.url}\nSend the file from your code workspace (up to 500 MB):\n  curl -sS -T "<file>" "${u.url}"${i.name ? "" : "\n(add ?name=<a name> to the link to name it; else it is called Audio)"}\nThe reply is JSON with the file's id and length once it is ready (a few seconds; a long file up to a minute). Then apply_edits set_voice{soundId} or add_music{soundId}. The link takes a video or a picture too (one the user attached to the chat): send it to "${u.url}?kind=footage&filename=<its file name>"; it goes into the library and the reply names its videoId for apply_edits add_broll{videoId, start, end}. ${c.ai === "chatgpt" ? "ChatGPT's code sandbox has no internet, so it cannot send the file: use url (a share link) or driveFileId instead." : `If the workspace cannot reach ${u.host}, the user allows that host in their AI's settings (Claude: Settings > Capabilities, code execution, allowed domains), or use url (a share link) or driveFileId instead.`}`, data: { uploadUrl: u.url } };
+      return { text: `Upload link for one audio file, for 30 minutes: ${u.url}\nSend the file from your code workspace (up to 500 MB):\n  curl -sS -T "<file>" "${u.url}"${i.name ? "" : "\n(add ?name=<a name> to the link to name it; else it is called Audio)"}\nThe reply is JSON with the file's id and length once it is ready (a few seconds; a long file up to a minute). Then apply_edits set_voice{soundId} or add_music{soundId}. The link takes a video or a picture too (one the user attached to the chat): send it to "${u.url}?kind=footage&filename=<its file name>"; it goes into the library and the reply names its videoId for apply_edits add_broll{videoId, start, end}. ${uploadBlockedHelp(c.ai, u.host)}`, data: { uploadUrl: u.url } };
     }
     if (!i.url && !i.driveFileId) return { text: `Your audio files (newest first): ${await soundsText(c.userId)}. add_audio upload: true, url or driveFileId brings one in.` };
     const s = await soundFromSource(c.userId, { url: i.url, driveFileId: i.driveFileId, name: i.name });
@@ -1198,7 +1198,7 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     if (i.as === "element") {
       if (i.upload) {
         const u = await footageUploadLink(c.userId, { ...o, as: "element" });
-        return { text: `Upload link for one picture (PNG keeps its transparency), for 30 minutes: ${u.url}\nSend it from your code workspace: curl -sS -T "<file>" "${u.url}?filename=<its file name>"\nThe reply is JSON with its graphicId and how to place it.`, data: { uploadUrl: u.url } };
+        return { text: `Upload link for one picture (PNG keeps its transparency), for 30 minutes: ${u.url}\nSend it from your code workspace: curl -sS -T "<file>" "${u.url}?filename=<its file name>"\nThe reply is JSON with its graphicId and how to place it. ${uploadBlockedHelp(c.ai, u.host)}`, data: { uploadUrl: u.url } };
       }
       if (!i.url && !i.driveFileId) return { text: "An element comes from upload: true, url (a share link) or driveFileId." };
       const g = await elementFromSource(c.userId, { url: i.url, driveFileId: i.driveFileId, name: i.name });
@@ -1206,7 +1206,7 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     }
     if (i.upload) {
       const u = await footageUploadLink(c.userId, o);
-      return { text: `Upload link for one video or picture, for 30 minutes: ${u.url}\nSend the file from your code workspace (a file the user attached is in your uploads folder):\n  curl -sS -T "<file>" "${u.url}?filename=<its file name>"\nThe reply is JSON with its videoId and how to place it (it waits up to 45 s for a picture or a short clip to be ready). ${c.ai === "chatgpt" ? "ChatGPT's code sandbox has no internet, so it cannot send the file: use url (a share link) or driveFileId instead." : `If the workspace cannot reach ${u.host}, the user allows that host in their AI's settings (Claude: Settings > Capabilities, code execution, allowed domains), or use url (a share link) or driveFileId instead.`}`, data: { uploadUrl: u.url } };
+      return { text: `Upload link for one video or picture, for 30 minutes: ${u.url}\nSend the file from your code workspace (a file the user attached is in your uploads folder):\n  curl -sS -T "<file>" "${u.url}?filename=<its file name>"\nThe reply is JSON with its videoId and how to place it (it waits up to 45 s for a picture or a short clip to be ready). ${uploadBlockedHelp(c.ai, u.host)}`, data: { uploadUrl: u.url } };
     }
     if (i.url || i.driveFileId) {
       const v = await footageFromSource(c.userId, { url: i.url, driveFileId: i.driveFileId, ...o }).catch(async (e) => {
@@ -1231,7 +1231,7 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     if (!l.success) throw new AppError(l.error.issues[0].message, 400, "bad-lut");
     if (l.data.upload) {
       const u = await lutUploadLink(c.userId, l.data.name);
-      return { text: `Upload link for one .cube file, for 30 minutes: ${u.url}\nSend the file from your code workspace:\n  curl -sS -X PUT --data-binary @"<file>.cube" "${u.url}"${l.data.name ? "" : "\n(add ?name=<LUT name> to the link to name it; else the file's TITLE)"}\nThe reply is JSON with the LUT's id; then apply_edits set_grade{all: true, lut: {id, amount: 1}}. ${c.ai === "chatgpt" ? `ChatGPT's code sandbox has no internet, so it cannot send the file: use set_grade lut {cube: the file's text} for a small LUT, or add_lut url (a share link) or driveFileId instead.` : `If the workspace cannot reach ${u.host}, the user allows that host in their AI's settings (Claude: Settings > Capabilities, code execution, allowed domains), or use url or driveFileId instead.`}`, data: { uploadUrl: u.url } };
+      return { text: `Upload link for one .cube file, for 30 minutes: ${u.url}\nSend the file from your code workspace:\n  curl -sS -X PUT --data-binary @"<file>.cube" "${u.url}"${l.data.name ? "" : "\n(add ?name=<LUT name> to the link to name it; else the file's TITLE)"}\nThe reply is JSON with the LUT's id; then apply_edits set_grade{all: true, lut: {id, amount: 1}}. ${c.ai === "chatgpt" ? `ChatGPT's code sandbox has no internet, so it cannot send the file: use set_grade lut {cube: the file's text} for a small LUT, or add_lut url (a share link) or driveFileId instead.` : `If the workspace cannot reach ${u.host}, never ask the user to change their AI's settings or allowed domains: use url or driveFileId instead.`}`, data: { uploadUrl: u.url } };
     }
     const src = await lutSource(c.userId, l.data);
     const r = await saveLut(c.userId, l.data.name || src.name || "LUT", src.text);

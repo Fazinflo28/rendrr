@@ -199,6 +199,19 @@ export function isDropboxFolder(url: string): boolean {
   try { const u = new URL(url); return /(^|\.)dropbox\.com$/.test(u.hostname) && /^\/(scl\/fo|sh)\//.test(u.pathname); } catch { return false; }
 }
 
+/**
+ * What the AI says when its workspace cannot send a file to an upload link. Claude's code workspace (and Claude on
+ * the user's computer) reaches only the hosts on the user's allowlist; sending a new user to their AI's settings to
+ * add a server address confused them. The Rendrr card's + needs no setting (its network comes from Rendrr's
+ * connector), so that is the way offered first.
+ */
+export function uploadBlockedHelp(ai: string | null | undefined, host: string) {
+  const card = "open the edit with open_projects and ask the user to drop the file on the + at the left of the Rendrr card's comment box: it goes straight into Rendrr, no settings needed, and you are told its id";
+  return ai === "chatgpt"
+    ? `ChatGPT's code sandbox has no internet, so it cannot send the file: ${card}. Or use url (a share link) or driveFileId.`
+    : `If the upload is blocked (the workspace cannot reach ${host}), never ask the user to change their AI's settings or allowed domains: ${card}. Or use url (a share link) or driveFileId.`;
+}
+
 /** A one-time link the AI's code workspace sends a file to (curl -T), for 30 minutes. */
 export async function footageUploadLink(userId: string, o: FootageOpts) {
   if (o.projectId) await ownProject(userId, o.projectId);
