@@ -41,7 +41,7 @@ const IMAGE_MAX = 900_000;
 async function imageContent(w: Who, urls: string[] = []) {
   // Security: only pictures from Rendrr's own storage (the links the API signs), over https, and never more than
   // IMAGE_MAX bytes read: a bigger one is dropped from its size header, or stopped as soon as it passes the limit.
-  const allowed = urls.length ? await mediaOrigins(w).catch(() => [] as string[]) : [];
+  const allowed = urls.length ? await appOrigins(w).then((o) => o.media).catch(() => [] as string[]) : [];
   const ok = (u: string) => { try { const x = new URL(u); return x.protocol === "https:" && (!allowed.length || allowed.includes(x.origin)); } catch { return false; } };
   // All at once, in their order, each with a time limit (they were fetched one after another: audit #17).
   const got = await Promise.all(urls.slice(0, 8).filter(ok).map(async (u) => {
@@ -63,14 +63,17 @@ async function imageContent(w: Who, urls: string[] = []) {
   return got.filter((x): x is { type: "image"; data: string; mimeType: string } => !!x);
 }
 
-/** Where the app's video and pictures come from (the storage the API signs links for), asked once in a while. */
-let origins: { list: string[]; at: number } | null = null;
-async function mediaOrigins(w: Who): Promise<string[]> {
-  if (origins && Date.now() - origins.at < 10 * 60_000) return origins.list;
+/** Where the app's video and pictures come from (the storage the API signs links for), and where it sends files the
+ *  user adds (the API's upload links), asked once in a while. */
+type Origins = { media: string[]; upload: string[] };
+let origins: { got: Origins; at: number } | null = null;
+async function appOrigins(w: Who): Promise<Origins> {
+  if (origins && Date.now() - origins.at < 10 * 60_000) return origins.got;
   const r = await callApi(w, "/internal/app-config", undefined, "GET");
-  const list = r.ok && Array.isArray(r.json?.mediaOrigins) ? (r.json.mediaOrigins as string[]).filter((o) => /^https?:\/\/[^/\s]+$/.test(o)) : [];
-  if (list.length) origins = { list, at: Date.now() };
-  return list;
+  const clean = (x: unknown) => (Array.isArray(x) ? (x as unknown[]).filter((o): o is string => typeof o === "string" && /^https?:\/\/[^/\s]+$/.test(o)) : []);
+  const got = { media: r.ok ? clean(r.json?.mediaOrigins) : [], upload: r.ok ? clean(r.json?.uploadOrigins) : [] };
+  if (got.media.length) origins = { got, at: Date.now() };
+  return got;
 }
 
 /** A tool's _meta: the app it opens (the MCP Apps keys, and ChatGPT's own names for the same: outputTemplate, a
@@ -119,12 +122,13 @@ export function buildServer(w: Who, base = process.env.PUBLIC_MCP_URL || "") {
   }
 
   const appPage = async (uri: URL) => {
-    const media = await mediaOrigins(w);
-    // The video and pictures from Rendrr's storage; the web app's fonts (Inter, Space Grotesk) from Google Fonts.
+    const { media, upload } = await appOrigins(w);
+    // The video and pictures from Rendrr's storage; the web app's fonts (Inter, Space Grotesk) from Google Fonts; files
+    // the user adds go to the API's one-time upload links (Add files).
     return { contents: [{ uri: uri.href, mimeType: APP_MIME_TYPE, text: APP_HTML, _meta: {
-      ui: { csp: { resourceDomains: [...media, ...FONT_ORIGINS], connectDomains: [] }, permissions: { clipboardWrite: {} }, prefersBorder: true },
+      ui: { csp: { resourceDomains: [...media, ...FONT_ORIGINS], connectDomains: upload }, permissions: { clipboardWrite: {} }, prefersBorder: true },
       // ChatGPT's names for the same.
-      "openai/widgetCSP": { resource_domains: [...media, ...FONT_ORIGINS], connect_domains: [] }, "openai/widgetPrefersBorder": true,
+      "openai/widgetCSP": { resource_domains: [...media, ...FONT_ORIGINS], connect_domains: upload }, "openai/widgetPrefersBorder": true,
       "openai/widgetDescription": "The user's Rendrr edits: each edit's latest preview to play, and its comments to read, add, resolve and send to the AI.",
     } }] };
   };

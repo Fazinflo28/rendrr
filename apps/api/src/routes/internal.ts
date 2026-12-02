@@ -4,7 +4,7 @@ import { APP_TOOLS, MCP_TOOLS } from "@rendrr/shared";
 import type { FastifyInstance } from "fastify";
 import { authenticate } from "../auth";
 import { clip, TOOL_HANDLERS } from "../tools";
-import { APP_HANDLERS, appMediaOrigins } from "../services/claudeApp";
+import { APP_HANDLERS, appMediaOrigins, appUploadOrigins } from "../services/claudeApp";
 import { handoffNotice } from "../services/handoff";
 
 // MCP tool calls arrive here from the MCP server (shared secret + the login it verified).
@@ -21,7 +21,7 @@ export default async function internal(app: FastifyInstance) {
     });
 
     // The Rendrr app in the chat: where its pictures and video come from (its content security policy).
-    a.get("/internal/app-config", async () => ({ mediaOrigins: await appMediaOrigins() }));
+    a.get("/internal/app-config", async () => ({ mediaOrigins: await appMediaOrigins(), uploadOrigins: appUploadOrigins() }));
 
     a.get("/internal/whoami", async (req) => ({ userId: req.user!.id, email: req.user!.email, name: req.user!.name, ai: req.ai }));
 

@@ -198,6 +198,16 @@ html.fs .shade { display: block; position: fixed; inset: 0; z-index: 5; backgrou
 .share b { font-weight: 600; font-size: 15px; }
 .share input { width: 100%; height: 40px; border: 0; background: var(--raised); color: var(--ink); border-radius: var(--r-btn); padding: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; outline: none; }
 .share input:focus { box-shadow: 0 0 0 2px var(--accent-ring); }
+.add .hide { display: none; }
+.add .drop { border: 1.5px dashed var(--line); border-radius: var(--r-lg); padding: 18px 14px; display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; cursor: pointer; }
+.add .drop:hover, .add .drop.on { border-color: var(--accent-ring); background: var(--accent-soft); }
+.add .drop b { font-size: 14px; }
+.add .logo { gap: 8px; cursor: pointer; }
+.add .logo input { width: auto; height: auto; }
+.add .upf { display: flex; flex-direction: column; gap: 4px; background: var(--raised); border-radius: var(--r-btn); padding: 8px 10px; }
+.add .upf .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.add .upbar { height: 4px; border-radius: 2px; background: var(--raised-strong); overflow: hidden; }
+.add .upbar i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; padding: 20px; }
 .lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--r-md); }
 
@@ -1264,6 +1274,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       h("div", { class: "acts" }, videoNav(v), pick,
         fsButton(),
         iconBtn("share", "Share: a link to watch and comment, no account needed", () => toggleShare(v)),
+        iconBtn("add", "Add files: music, a voice-over, a video, a picture or a logo, straight into Rendrr", () => toggleAdd(v)),
         shownV ? iconBtn("download", "Download: " + (shownV.kind === "final" ? "the final" : "this preview") + " (v" + shownV.version + ", " + shownV.quality + ")", () => download(shownV)) : null,
         p.editorUrl ? iconBtn("external", "Open in Rendrr", () => openLink(p.editorUrl)) : null));
 
@@ -1334,7 +1345,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     requestAnimationFrame(placeInk);
     onTime(() => drawPins(v));
     requestAnimationFrame(() => drawPins(v)); // once the page is on screen (a paused player sends no time to draw them)
-    return h("div", { class: "pv" }, top, cloudAskView(v), state.share ? h("div", { class: "shade", onClick: () => { state.share = null; render(); } }) : null, state.share ? shareView(v) : null, stage, strip, state.drawMode ? drawBar() : ctrl, notes, commentsView(v),
+    return h("div", { class: "pv" }, top, cloudAskView(v), state.share ? h("div", { class: "shade", onClick: () => { state.share = null; render(); } }) : null, state.share ? shareView(v) : null, state.add && state.add.projectId === v.project.id ? addView(v) : null, stage, strip, state.drawMode ? drawBar() : ctrl, notes, commentsView(v),
       state.lightbox ? h("div", { class: "lightbox", role: "dialog", "aria-label": "Picture", onClick: () => { state.lightbox = null; render(); } }, h("img", { src: state.lightbox, alt: "" })) : null);
   }
 
@@ -1428,6 +1439,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     shrink: '<svg class="st" viewBox="0 0 16 16"><path d="M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5l4-4M6.5 9.5l-4 4"/></svg>',
     share: '<svg class="st" viewBox="0 0 16 16"><circle cx="12" cy="3.5" r="1.8"/><circle cx="4" cy="8" r="1.8"/><circle cx="12" cy="12.5" r="1.8"/><path d="M5.6 7.1l4.8-2.7M5.6 8.9l4.8 2.7"/></svg>',
     download: '<svg class="st" viewBox="0 0 16 16"><path d="M8 2.5V10M5 7l3 3 3-3M3 12.5h10"/></svg>',
+    add: '<svg class="st" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>',
     external: '<svg class="st" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v4H2.5V4h4"/></svg>',
     play: '<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>',
     pause: '<svg viewBox="0 0 16 16"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>',
@@ -1674,6 +1686,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
   // The review link for the version being watched: anyone with it can watch and comment, no account needed.
   async function toggleShare(v) {
     if (state.share) { state.share = null; render(); return; }
+    if (state.add && !state.add.files.some((x) => x.status === "up")) state.add = null;
     state.share = { loading: true }; render();
     try {
       const d = await callTool("app_share_link", { projectId: v.project.id, ...(v.preview ? { version: v.preview.version } : {}) });
@@ -1711,6 +1724,101 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       h("div", { class: "row" },
         h("button", { class: "btn primary", onClick: async () => { toast((await copyText(sh.url, input)) ? "Link copied." : "Select the link and copy it."); } }, "Copy link"),
         h("button", { class: "btn", onClick: () => openLink(sh.url) }, "Open"),
+        h("span", { class: "grow" })));
+  }
+
+  // ---------------- add files ----------------
+  // Music, a voice-over, a video, a picture or a logo, dropped on the card: each goes straight to a one-time upload
+  // link (app_upload_link) on Rendrr's server, so the file never goes through the AI (no attachment for it to send on,
+  // no tokens for a picture it would read). Rendrr keeps audio as a sound and puts a video or picture in the edit's
+  // Media panel; the AI is told in one line what arrived (its id and how to use it).
+  const ADD_MAX = 2 * 1024 * 1024 * 1024;
+  const kindOf = (f) => (/^audio\//.test(f.type) || /\.(mp3|wav|m4a|aac|flac|ogg|opus|aiff?)$/i.test(f.name) ? "audio" : /^image\//.test(f.type) ? "picture" : "video");
+  const sizeText = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB");
+  function toggleAdd(v) {
+    state.share = null;
+    if (state.add && state.add.projectId === v.project.id) { state.add = null; render(); return; }
+    state.add = { projectId: v.project.id, name: v.project.name, files: [], logo: false, told: [] };
+    render();
+  }
+  function addFiles(list) {
+    const a = state.add;
+    if (!a) return;
+    for (const f of Array.from(list || [])) {
+      const it = { key: Math.random().toString(36).slice(2, 10), name: f.name, size: f.size, kind: kindOf(f), pct: 0, status: "up", msg: "" };
+      if (!f.size) { it.status = "err"; it.msg = "The file is empty."; }
+      else if (f.size > ADD_MAX) { it.status = "err"; it.msg = "Over 2 GB: ask " + aiName() + " to bring it in from your Google Drive."; }
+      a.files.push(it);
+      if (it.status === "up") void uploadOne(a, it, f, a.logo && it.kind === "picture");
+    }
+    render();
+  }
+  function sendFile(url, f, it) {
+    return new Promise((res, rej) => {
+      const x = new XMLHttpRequest();
+      x.open("POST", url + (url.includes("?") ? "&" : "?") + "filename=" + encodeURIComponent(f.name.slice(0, 300)));
+      x.setRequestHeader("content-type", f.type || "application/octet-stream");
+      x.upload.onprogress = (e) => {
+        if (!e.lengthComputable) return;
+        const was = it.pct;
+        it.pct = e.loaded / e.total;
+        const bar = document.getElementById("up-" + it.key);
+        if (bar) bar.style.width = Math.round(it.pct * 100) + "%";
+        if (was < 1 && it.pct >= 1) render(); // sent: "Getting it ready"
+      };
+      x.onload = () => {
+        let j = null;
+        try { j = JSON.parse(x.responseText); } catch { /* not JSON */ }
+        if (x.status >= 200 && x.status < 300 && j) res(j);
+        else rej(new Error((j && j.error && (j.error.message || j.error)) || (j && j.message) || "The upload failed (" + x.status + ")."));
+      };
+      x.onerror = () => rej(Object.assign(new Error("This chat did not let the card send the file."), { blocked: true }));
+      x.send(f);
+    });
+  }
+  async function uploadOne(a, it, f, logo) {
+    try {
+      const d = await callTool("app_upload_link", { projectId: a.projectId, name: f.name.slice(0, 200), ...(logo ? { as: "element" } : {}) });
+      if (!d || !d.url) throw new Error("No upload link came back.");
+      const out = await sendFile(d.url, f, it);
+      it.status = "done"; it.out = out;
+      it.kind = out.soundId ? "audio" : out.graphicId ? "logo" : out.still ? "picture" : "video";
+      // The AI's view of the card: every file added here so far (each call replaces the last).
+      a.told.push("\"" + (out.name || it.name) + "\" (" + (out.soundId ? "soundId " + out.soundId : out.graphicId ? "graphicId " + out.graphicId : "videoId " + out.videoId) + "): " + (out.text || ""));
+      tellModel("In the Rendrr app the user added " + (a.told.length === 1 ? "a file" : a.told.length + " files") + " to \"" + a.name + "\" (" + a.projectId + ") from their computer; nothing is placed in the edit yet. " + a.told.join(" "));
+    } catch (e) { it.status = "err"; it.msg = e.message || "The upload failed."; it.blocked = !!e.blocked; }
+    render();
+  }
+  function askToUse(a) {
+    const done = a.files.filter((x) => x.status === "done" && x.out);
+    if (!done.length) return;
+    const names = done.map((x) => "\"" + (x.out.name || x.name) + "\" (" + (x.out.soundId ? "soundId " + x.out.soundId : x.out.graphicId ? "graphicId " + x.out.graphicId : "videoId " + x.out.videoId) + ")").join(", ");
+    sendMessage("I added " + names + " to \"" + a.name + "\" (" + a.projectId + ") in Rendrr. Use " + (done.length === 1 ? "it" : "them") + " in the edit.")
+      .then((r) => { if (r && r.isError) throw new Error(); toast("Sent to " + aiName() + "."); })
+      .catch(() => toast("Could not send it: tell " + aiName() + " in the chat."));
+  }
+  function addView(v) {
+    const a = state.add;
+    const input = h("input", { type: "file", multiple: true, class: "hide", "aria-label": "Choose files", accept: "audio/*,video/*,image/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.mov,.mkv", onChange: (e) => { addFiles(e.target.files); e.target.value = ""; } });
+    const drop = h("div", { class: "drop", role: "button", tabindex: "0", onClick: () => input.click(), onKeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } },
+      onDragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("on"); }, onDragleave: (e) => e.currentTarget.classList.remove("on"),
+      onDrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove("on"); addFiles(e.dataTransfer && e.dataTransfer.files); } },
+      h("b", {}, "Drop files here, or choose them"),
+      h("span", { class: "muted small" }, "Music or a voice-over (up to 500 MB), videos and pictures (up to 2 GB). They go straight into Rendrr, not through the chat."));
+    const row = (it) => h("div", { class: "upf" + (it.status === "err" ? " err" : "") },
+      h("div", { class: "row" }, h("span", { class: "grow nm", title: it.name }, it.name), h("span", { class: "muted small" }, it.kind + " · " + sizeText(it.size))),
+      it.status === "up" ? h("div", { class: "upbar" }, h("i", { id: "up-" + it.key, style: "width:" + Math.round(it.pct * 100) + "%" })) : null,
+      h("span", { class: "small " + (it.status === "err" ? "note err" : "muted") }, it.status === "up" ? (it.pct >= 1 ? "Getting it ready…" : "Uploading…") : it.status === "done" ? (it.kind === "audio" ? "Added to your audio." : it.kind === "logo" ? "Added to your elements." : "Added to this edit's Media panel.") : it.msg));
+    const done = a.files.filter((x) => x.status === "done").length, blocked = a.files.some((x) => x.blocked);
+    return h("div", { class: "share add" },
+      h("div", { class: "row" }, h("b", { class: "grow" }, "Add files"), h("button", { class: "act", "aria-label": "Close", onClick: () => { state.add = null; render(); } }, "×")),
+      drop, input,
+      h("label", { class: "row small muted logo" }, h("input", { type: "checkbox", checked: a.logo, onChange: (e) => { a.logo = e.target.checked; } }), "Keep pictures as logos or overlays (transparent)"),
+      a.files.map(row),
+      blocked && v.project.editorUrl ? h("span", { class: "small muted" }, "This chat blocks uploads from the card. Add them in Rendrr instead: open the edit and use its Media panel.") : null,
+      h("div", { class: "row" },
+        done ? h("button", { class: "btn primary", onClick: () => askToUse(a) }, "Ask " + aiName() + " to use " + (done === 1 ? "it" : "them")) : null,
+        blocked && v.project.editorUrl ? h("button", { class: "btn", onClick: () => openLink(v.project.editorUrl) }, "Open in Rendrr") : null,
         h("span", { class: "grow" })));
   }
 

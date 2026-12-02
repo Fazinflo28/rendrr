@@ -129,6 +129,37 @@ describe("add_footage: a video or a picture from the chat", { skip: (!ready || !
     await prisma.sound.deleteMany({ where: { userId } });
   });
 
+  it("the Rendrr card's Add files: app_upload_link gives a link for that edit, the card's sandbox may send to it (CORS), the file lands in the Media panel", async () => {
+    const { APP_HANDLERS } = await import("../src/services/claudeApp");
+    const { APP_TOOLS } = await import("@rendrr/shared");
+    const cardApp = (id: string, input: Record<string, unknown>) => APP_HANDLERS.app_upload_link({ userId: id, ai: "claude" as const }, APP_TOOLS.find((t) => t.name === "app_upload_link")!.input.parse(input));
+    const before = await mediaOf();
+    const out = await cardApp(userId, { projectId, name: "Card shot.png" });
+    const url = (out.data as { url: string }).url;
+    assert.match(url, /\/footage\/upload\/[\w-]+$/);
+    const card = "https://abc123.claudemcpcontent.com";
+    // The browser asks first (a file's type is not a simple request): allowed for the upload link, from any page.
+    const pre = await app.inject({ method: "OPTIONS", url: new URL(url).pathname, headers: { origin: card, "access-control-request-method": "POST", "access-control-request-headers": "content-type" } });
+    assert.ok(pre.statusCode < 300, `preflight ${pre.statusCode}`);
+    assert.equal(pre.headers["access-control-allow-origin"], card);
+    assert.match(String(pre.headers["access-control-allow-methods"]), /POST/);
+    assert.equal(pre.headers["access-control-allow-credentials"], undefined, "no cookies: the link is the key");
+    // Every other route keeps the web app's origins.
+    const other = await app.inject({ method: "OPTIONS", url: "/projects", headers: { origin: card, "access-control-request-method": "GET" } });
+    assert.notEqual(other.headers["access-control-allow-origin"], card);
+    const r = await app.inject({ method: "POST", url: new URL(url).pathname + "?filename=Card%20shot.png", payload: readFileSync(join(dir, "product.png")), headers: { "content-type": "image/png", origin: card } });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.headers["access-control-allow-origin"], card);
+    const j = JSON.parse(r.body) as { videoId: string; still: boolean; name: string; text: string };
+    assert.equal(j.still, true);
+    assert.equal(j.name, "Card shot", "named from the file, without its extension");
+    assert.deepEqual(await mediaOf(), [...before, j.videoId], "in the edit's Media panel");
+    // Only the user's own edit.
+    const otherUser = await prisma.user.create({ data: { clerkId: `fte2_${run}`, email: `fte2-${run}@test.rendrr.dev`, name: "Other" } });
+    await assert.rejects(cardApp(otherUser.id, { projectId }), /not|exist|find/i);
+    await prisma.user.delete({ where: { id: otherUser.id } });
+  });
+
   it("says why: an empty file, a picture type not taken, a link that is not a file, nothing to bring in", async () => {
     const empty = await tool("add_footage", { upload: true });
     const e = await send(linkOf(empty.text), Buffer.alloc(0));

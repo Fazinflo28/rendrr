@@ -1,7 +1,7 @@
 // The Rendrr app inside the chat (an MCP App): every edit, each one's latest preview with its render progress, and its
 // comments. The app calls these through the host and the MCP server, as the signed-in user; comments land in the same
 // tables as the editor's (the Comments tab and the markers show them, and get_comments reads them for the AI).
-import { AppError, applyTimelineChange, clearCloudAsk, cloudAskOf, notFound, signGet } from "@rendrr/core";
+import { AppError, applyTimelineChange, clearCloudAsk, cloudAskOf, env, notFound, signGet } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import { desktopAppName, machineWord, whereShort, type RenderWhere, type AppComment, type AppFolderCard, type AppOpen, type AppProjectCard, type AppProjectsPage, type AppProjectView } from "@rendrr/shared";
 import { macStatus, renderWhere } from "./macExport";
@@ -13,6 +13,7 @@ import { samplesView } from "./samples";
 import { approveStoryboard, latestBoardId } from "./storyboard";
 import { appTranscript, cutFromTranscript } from "./appTranscript";
 import { pickerClips, pickerFolders, setClientFootage } from "./footagePicker";
+import { footageUploadLink } from "./footage";
 import type { ToolCtx, ToolOut } from "../tools";
 
 /** "Mac" or "PC" when a render was made on the user's computer (the card's chip says "PC render"), else nothing. */
@@ -27,6 +28,10 @@ export const OPEN_PAGE = 10;
 /** The origins the app loads pictures and video from (signed storage links), for its content security policy. */
 export async function appMediaOrigins(): Promise<string[]> {
   try { return [new URL(await signGet("app/origin-probe", 60)).origin]; } catch { return []; }
+}
+/** Where the app sends files the user adds (the one-time upload links are on the API's public address). */
+export function appUploadOrigins(): string[] {
+  try { return [new URL(env().PUBLIC_API_URL).origin]; } catch { return []; }
 }
 
 /** Client comments on an edit (its own review links and its folder's), as get_comments reads them. */
@@ -300,6 +305,11 @@ export const APP_HANDLERS: Record<string, (c: ToolCtx, input: any) => Promise<To
   async app_set_client_footage(c, i) {
     const d = await setClientFootage(c.userId, { projectId: i.projectId }, i.libraryFolderId);
     return { text: d.client.libraryFolderId ? "Client folder set." : "Client folder cleared.", data: d };
+  },
+  async app_upload_link(c, i) {
+    const p = await getOwnedProject(c.userId, i.projectId);
+    const l = await footageUploadLink(c.userId, { projectId: p.id, name: i.name ? String(i.name).replace(/\.[a-z0-9]{2,5}$/i, "") : null, as: i.as === "element" ? "element" : null, ai: c.ai === "chatgpt" ? "chatgpt" : "claude", aiName: c.aiName });
+    return { text: "Upload link for one file, for 30 minutes.", data: { url: l.url } };
   },
   async app_render_preview(c, i) {
     // Hard rule: with no computer of the user's able to render, the card asks before Rendrr's cloud (Allow cloud).
