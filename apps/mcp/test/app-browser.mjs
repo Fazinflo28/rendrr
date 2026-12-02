@@ -318,6 +318,8 @@ check((await app.locator(".seek .mk").count()) === 2 && (await app.locator(".see
 await app.locator("button", { hasText: "Send to Claude" }).click(); await sleep(300);
 const msg = (await hostLog()).find((m) => m.method === "ui/message");
 check(!!msg && msg.params.role === "user" && /Knee pain reel/.test(msg.params.content[0].text) && /00:01\.200 The client wants the logo smaller/.test(msg.params.content[0].text) && /get_comments/.test(msg.params.content[0].text) && /render one preview/.test(msg.params.content[0].text), "Send to Claude posts the open comments to the chat");
+const tst = await frame().evaluate(() => { const t = document.getElementById("toast").getBoundingClientRect(), c = document.querySelector(".compose").getBoundingClientRect(); return { on: document.getElementById("toast").classList.contains("on"), tb: t.bottom, ct: c.top }; });
+check(tst.on && tst.tb <= tst.ct, `the toast shows above the comment box, not over its buttons (${Math.round(tst.tb)} <= ${Math.round(tst.ct)})`);
 await page.screenshot({ path: join(dir, "app-project.png") });
 
 // 6b. Draw on the picture, add a picture and a link, comment; the comment shows them all; edit it; delete it.
