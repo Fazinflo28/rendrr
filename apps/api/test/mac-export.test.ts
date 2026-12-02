@@ -123,7 +123,7 @@ describe("export to the Mac app, else the cloud and Drive", { skip: !ready && "n
     assert.deepEqual([web.where.renders, web.where.delivery.to, web.where.delivery.state], ["cloud", "mac", "sent"]);
     const { appProject } = await import("../src/services/claudeApp");
     const view = await appProject(userId, projectId, renderId);
-    assert.deepEqual(view.mac, { online: true, device: "Studio Mac", renders: false, platform: "mac" });
+    assert.deepEqual(view.mac, { online: true, device: "Studio Mac", renders: false, platform: "mac", mode: "local" });
     assert.equal(view.preview?.where, 'Made in the cloud · Saved to "Studio Mac"');
   });
 

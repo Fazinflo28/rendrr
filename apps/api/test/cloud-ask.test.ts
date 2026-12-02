@@ -29,7 +29,7 @@ describe("ask before Rendrr's cloud", { skip: !ready && "needs DATABASE_URL, RED
   const ping = () => app.inject({ method: "POST", url: "/desktop/ping", headers: headers(), payload: { version: "0.2.0", device: "Studio-Mac.local", platform: "mac", deviceId: A, render } });
   const finish = () => prisma.render.updateMany({ where: { userId, status: { in: ["queued", "running"] } }, data: { status: "done", outputKey: `renders/test-${run}/x.mp4` } });
   const latest = () => prisma.render.findFirstOrThrow({ where: { userId }, orderBy: { createdAt: "desc" } });
-  const keys = () => [`mac:on:${userId}`, `mac:devices:${userId}`, `mac:choice:${userId}`, `mac:exports:${userId}`, `mac:tasks:${userId}`, `mac:fails:${userId}`, `mac:cloudask:${userId}`];
+  const keys = () => [`mac:on:${userId}`, `mac:devices:${userId}`, `mac:choice:${userId}`, `mac:exports:${userId}`, `mac:tasks:${userId}`, `mac:fails:${userId}`, `mac:cloudask:${userId}`, `mac:mode:${userId}`];
 
   before(async () => {
     app = await buildServer();
@@ -48,6 +48,25 @@ describe("ask before Rendrr's cloud", { skip: !ready && "needs DATABASE_URL, RED
     await prisma.video.deleteMany({ where: { userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
     await app.close(); await core.redis().quit().catch(() => {});
+  });
+
+  it("the card's Local / Cloud switch: Cloud renders on the cloud without asking (AI and card); Local asks again", async () => {
+    await appTool("app_render_mode", { mode: "cloud" });
+    assert.equal((await appProject(userId, projectId)).mac?.mode, "cloud", "the card shows Cloud");
+    const r = await TOOL_HANDLERS.render_preview(c(), { projectId, newRequest: true, again: true } as never);
+    assert.match(r.text, /the user switched the Rendrr card to Cloud/);
+    assert.equal((await latest()).target, "cloud");
+    await finish();
+    const card = await appTool("app_render_preview", { projectId });
+    assert.doesNotMatch(card.text, /Nothing rendered/);
+    assert.equal((await latest()).target, "cloud");
+    await finish();
+    await appTool("app_render_mode", { mode: "local" });
+    assert.equal((await appProject(userId, projectId)).mac?.mode, "local");
+    const back = await TOOL_HANDLERS.render_preview(c(), { projectId, newRequest: true, again: true } as never);
+    assert.match(back.text, /Hard rule: Rendrr never renders on its cloud server without the user's yes\./);
+    await prisma.render.deleteMany({ where: { userId } });
+    await core.redis().del(`mac:cloudask:${userId}`);
   });
 
   it("no computer: every AI render tool renders nothing and asks; useCloud after the yes renders on the cloud", async () => {

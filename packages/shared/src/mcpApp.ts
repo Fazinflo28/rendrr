@@ -43,6 +43,8 @@ export const APP_TOOLS: ToolDef[] = [
     input: z.object({ projectId: id("project").optional(), folderId: id("project folder").optional(), version: z.number().int().min(1).max(100_000).optional() }) },
   { name: "app_render_preview", title: "Render a preview", app: true, write: true, description: "The Rendrr app: render a preview of the latest version when it has none. With no computer of the user's able to render, nothing is rendered and the card asks first (useCloud: true after the user presses Allow cloud).",
     input: z.object({ projectId: id("project"), useCloud: z.boolean().optional() }) },
+  { name: "app_render_mode", title: "Local or Cloud", app: true, write: true, description: "The Rendrr app: the card's Local / Cloud switch: where renders are made, on the user's computer (local, the default) or on Rendrr's cloud server (cloud: every render, until switched back).",
+    input: z.object({ mode: z.enum(["local", "cloud"]), projectId: id("project").optional() }) },
   { name: "app_log", title: "Card log", app: true, description: "The Rendrr app: what happened to the card (it started, the host closed it, an error), kept in the connector's log to find problems. Nothing is saved.",
     input: z.object({ event: z.enum(["start", "mode", "teardown", "error", "hide"]), detail: z.string().max(500).optional(), seconds: z.number().min(0).max(7 * 86400).optional() }) },
   { name: "app_get_samples", title: "Samples for the app", app: true, description: "The Rendrr app: a set of samples (render_samples) or a storyboard (create_storyboard): its progress, each frame's picture and each clip's video, and the user's changes on them.",
@@ -84,7 +86,7 @@ export type AppProjectView = {
   /** A preview or final being made now; where: where it is made (the user's Mac or the cloud) and where the file goes. */
   rendering: { renderId: string; version: number; percent: number; step: string | null; etaSec: number | null; queued: boolean; kind?: "preview" | "final"; where?: string; machine?: string } | null;
   /** The Rendrr desktop app: open (and on which computer: a Mac, or a Windows PC), so the AI's finals go to its Downloads. */
-  mac?: { online: boolean; device: string | null; renders?: boolean; platform?: "mac" | "windows"; count?: number };
+  mac?: { online: boolean; device: string | null; renders?: boolean; platform?: "mac" | "windows"; count?: number; /** the card's Local / Cloud switch */ mode?: "local" | "cloud" };
   failed: { version: number; error: string } | null;
   comments: AppComment[];
   /** No computer of the user's can render, and a render waits for the user's yes to Rendrr's cloud server (hard rule):

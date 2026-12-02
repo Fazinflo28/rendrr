@@ -86,6 +86,7 @@ function tool(name, args) {
     if (r) { r.percent += 45; r.queued = false; r.step = "Encoding"; if (r.percent >= 100) { db.rendering[args.projectId] = null; db.older[args.projectId].unshift(db.preview[args.projectId]); db.preview[args.projectId] = { renderId: "r2", version: 2, url: `${M}/v2.webm?X-Amz-Signature=c`, seconds: 6, quality: "540p", at: Date.now() }; } }
     return view(args.projectId, args.renderId);
   }
+  if (name === "app_render_mode") { db.mac.mode = args.mode; return { mode: args.mode }; }
   if (name === "app_rename_project") { db.projects.find((x) => x.id === args.projectId).name = args.name; return view(args.projectId); }
   // Pictures come back as data: links here (Rendrr gives signed storage links); drawings as their strokes.
   const pics = (ims = []) => ims.map((im, i) => ({ id: "im" + calls.length + "-" + i, url: `data:${im.type};base64,${im.data}`, w: im.w ?? null, h: im.h ?? null, name: im.name ?? null }));
@@ -237,7 +238,7 @@ check(calls.some((c) => c.name === "app_get_project" && c.args.projectId === "p1
 await frame().waitForFunction(() => document.querySelector("video").readyState >= 2, null, { timeout: 10000 }).catch(() => {});
 check(await frame().evaluate(() => document.querySelector("video").readyState >= 2), "the preview loads in the player");
 check(await frame().evaluate(() => !document.querySelector("video").controls), "the player has Rendrr's controls, not the browser's (they show whole seconds)");
-check(await frame().evaluate(() => [...document.querySelector(".frame").children].every((e) => ["VIDEO", "CANVAS"].includes(e.tagName) || e.matches(".load, .fail"))), "nothing sits on the picture (no time or version over the video)");
+check(await frame().evaluate(() => [...document.querySelector(".frame").children].every((e) => ["VIDEO", "CANVAS"].includes(e.tagName) || e.matches(".load, .fail, .pins"))), "nothing sits on the picture (no time or version over the video; pins only around their moment)");
 await app.locator(".ctrl .ibtn").first().click();
 await frame().waitForFunction(() => document.querySelector("video").currentTime > 1.6, null, { timeout: 10000 }).catch(() => {});
 const tcPlaying = await app.locator(".tc").innerText();
@@ -261,7 +262,7 @@ check(Math.abs(t - afterKeys - 0.1) < 0.02, `the +0.1 s button steps on (${t.toF
   const tc = await app.locator(".tc").innerText(), m = /^(\d+):(\d+)\.(\d{3})/.exec(tc), now = await frame().evaluate(() => document.querySelector("video").currentTime);
   check(!!m && Math.abs(+m[1] * 60 + +m[2] + +m[3] / 1000 - now) <= 0.002, `the time shows the exact moment (${tc}, video at ${now.toFixed(4)})`); }
 check(/^at 00:0\d\.\d{3}$/.test(await app.locator(".at").innerText()), `the new comment's moment follows the player (${await app.locator(".at").innerText()})`);
-check(/v2 has changes the latest preview \(v1\) does not show yet/.test(await app.locator("body").innerText()), "it says the latest version has no preview yet");
+check(/^v2 has changes the latest preview \(v1\) does not show yet/.test(await app.locator(".compose #render-preview").getAttribute("title")) && await app.locator(".compose #send-ai").count() === 1, "the comment box offers Render preview (the latest version has no preview yet) and Send to Claude, beside Comment");
 check((await app.locator(".seek .mk").count()) === 1, "the client's comment is a pin under the seek bar");
 // The seek bar is big enough to hold: a tall strip to press, dragged with the picture following.
 const sb = await app.locator(".seek .hit").boundingBox(), bar = await app.locator(".seek .bar").boundingBox();
@@ -360,7 +361,7 @@ const sent = calls.filter((c) => c.name === "app_add_comment").pop().args;
 const st = sent.drawing?.strokes?.[0];
 check(!!st && st.c === "#ffd60a" && sent.drawing.strokes.length === 1 && st.p.length >= 10 && Math.abs(st.p[0] - 0.3) < 0.02 && Math.abs(st.p[1] - 0.3) < 0.02 && Math.abs(sent.time - 3.5) < 0.05, `the drawing goes with the comment, at its moment, in picture terms (${st?.c}, ${st?.p.length / 2} points from ${st?.p.slice(0, 2)})`);
 check(/^iVBORw0KGgo/.test(sent.drawing.png || "") && sent.drawing.w === 320 && sent.drawing.h === 568, `with its clear PNG at the picture's size (${sent.drawing.w}x${sent.drawing.h})`);
-check(sent.images?.length === 1 && sent.images[0].type === "image/png" && sent.images[0].name === "shot.png" && sent.renderId === "r1", "the picture goes with it, and the preview it was made on");
+check(sent.images?.length === 1 && sent.images[0].type === "image/png" && sent.images[0].name === "pic.png" && sent.renderId === "r1", "the picture goes with it, and the preview it was made on");
 const cm = app.locator(".cm", { hasText: "Make the logo smaller" });
 check((await cm.locator("a").getAttribute("href")) === "https://www.example.com/ref", "a web address in a comment is a link");
 await cm.locator("a").click(); await sleep(200);
@@ -420,21 +421,21 @@ await frame().waitForFunction(() => document.querySelector("video").readyState >
 await sleep(1200);
 check(await frame().evaluate(() => { const v = document.querySelector("video"); return v.readyState >= 2 && v.paused && v.currentTime === 0; }), "and does not play on its own");
 check(/Preview v2 is ready\. Press play to watch\./.test(await app.locator("#toast").innerText()), "it says the new preview is ready to play");
-check(!/has changes the latest preview/.test(await app.locator("body").innerText()), "the note about missing changes is gone");
+check(!/has changes the latest preview/.test(await app.locator("body").innerText()) && await app.locator("#render-preview").count() === 0, "Render preview is gone from the comment box");
 
 // 7b. The header: icons with their names on hover; download what is watched; the versions to watch; rename.
-const acts = await frame().evaluate(() => [...document.querySelectorAll(".pv .top .acts button, .pv .top > button")].map((b) => ({ label: b.getAttribute("aria-label"), title: b.title, svg: !!b.querySelector("svg"), text: b.innerText.trim() })));
+const acts = await frame().evaluate(() => [...document.querySelectorAll(".pv .top .acts > button, .pv .top > button")].map((b) => ({ label: b.getAttribute("aria-label"), title: b.title, svg: !!b.querySelector("svg"), text: b.innerText.trim() })));
 check(acts.length === 5 && acts.every((a) => a.svg && !a.text && a.title) && ["Back to Spine clinic", "Share", "Download", "Open in Rendrr"].every((l) => acts.some((a) => a.label === l)) && acts.some((a) => /^(Exit )?[Ff]ull screen$/.test(a.label)), `the header buttons are icons, named on hover (${acts.map((a) => a.label).join(", ")})`);
 await app.locator('button[aria-label="Download"]').click(); await sleep(200);
 check((await hostLog()).some((m) => m.method === "ui/open-link" && /v2\.webm\?X-Amz-Signature=c&dl=1$/.test(m.params.url)) && /Downloading Knee pain reel preview v2\.mp4/.test(await app.locator("#toast").innerText()), "Download gets the file being watched (through the host)");
 const opts = await app.locator("select.ver option").allInnerTexts();
-check(opts.join(" | ") === "v2 · Preview | v1 · Final 1080p | v1 · Preview", `the version menu lists every render, newest first (${opts.join(" | ")})`);
+check(opts.join(" | ") === "v2 | v1 Final | v1", `the version menu lists every render, newest first (${opts.join(" | ")})`);
 await app.locator("select.ver").selectOption("rf1");
 await frame().waitForFunction(() => /X-Amz-Signature=f/.test(document.querySelector("video")?.getAttribute("src") || ""), null, { timeout: 5000 }).catch(() => {});
 check(calls.some((c) => c.name === "app_get_project" && c.args.renderId === "rf1") && /X-Amz-Signature=f/.test(await frame().evaluate(() => document.querySelector("video").getAttribute("src"))), "picking the final plays the final");
-check(/v1 · Final/.test(await app.locator("select.ver option:checked").innerText()) && /the final/.test(await app.locator('button[aria-label="Download"]').getAttribute("title")) && await frame().evaluate(() => document.querySelector("video").paused), "the player says it is the final, Download takes the final, nothing plays on its own");
+check(/v1 Final/.test(await app.locator("select.ver option:checked").innerText()) && /the final/.test(await app.locator('button[aria-label="Download"]').getAttribute("title")) && await frame().evaluate(() => document.querySelector("video").paused), "the player says it is the final, Download takes the final, nothing plays on its own");
 check((await app.locator("#where-chip").innerText()) === 'Cloud → Saved to "Studio Mac"' && /Made on Rendrr's cloud server, not on your computer/.test(await app.locator("#where-chip").getAttribute("title")), `the final says it was made in the cloud and saved to the Mac by name (${await app.locator("#where-chip").innerText()})`);
-check(!/has changes the latest preview/.test(await app.locator("body").innerText()) && !/Preview v1 is ready/.test(await app.locator("#toast").innerText()), "watching an older render is not news, and no note asks for a render");
+check(await app.locator("#render-preview").count() === 0 && !/Preview v1 is ready/.test(await app.locator("#toast").innerText()), "watching an older render is not news, and no note asks for a render");
 await app.locator("select.ver").selectOption("r2");
 await frame().waitForFunction(() => /v2\.webm\?X-Amz-Signature=c/.test(document.querySelector("video")?.getAttribute("src") || ""), null, { timeout: 5000 }).catch(() => {});
 check(/v2\.webm\?X-Amz-Signature=c/.test(await frame().evaluate(() => document.querySelector("video").getAttribute("src"))), "and back to the latest preview");
@@ -451,8 +452,13 @@ await app.locator("select.ver").selectOption("rf1"); await sleep(400);
 check((await app.locator("#where-chip").innerText()) === "PC → Downloads" && /Made by the Rendrr app on that PC\./.test(await app.locator("#where-chip").getAttribute("title")), `a final made on a Windows PC says PC (${await app.locator("#where-chip").innerText()})`);
 await app.locator("select.ver").selectOption("r2"); await sleep(400);
 db.macMade = false;
-const chip = app.locator("#mac-chip");
-check((await chip.innerText()) === "Mac connected" && /open on Studio Mac: finals your AI exports are saved to that Mac's Downloads/.test(await chip.getAttribute("title")), "the header says the Mac app is connected, on which Mac, and where finals go");
+// Local / Cloud: Local by default (its dot lit: the Mac app is connected); Cloud switches every render to the cloud.
+const local = app.locator('#render-mode button[data-mode="local"]'), cloud = app.locator('#render-mode button[data-mode="cloud"]');
+check((await local.getAttribute("aria-pressed")) === "true" && await app.locator("#render-mode i.live").count() === 1 && /open on Studio Mac: finals your AI exports are saved to that Mac's Downloads/.test(await local.getAttribute("title")), "renders are Local by default, and the switch says the Mac app is connected");
+await cloud.click(); await sleep(300);
+check(calls.some((c) => c.name === "app_render_mode" && c.args.mode === "cloud") && (await cloud.getAttribute("aria-pressed")) === "true" && (await hostLog()).some((m) => m.method === "ui/update-model-context" && /switched renders to Cloud/.test(m.params.content[0].text)), "Cloud switches renders to the cloud and tells the AI");
+await local.click(); await sleep(300);
+check(calls.some((c) => c.name === "app_render_mode" && c.args.mode === "local") && (await local.getAttribute("aria-pressed")) === "true", "and Local switches back");
 // Rename: click the name, type, Enter; Esc leaves it as it was.
 await app.locator("h1.name").click();
 check(await frame().evaluate(() => document.activeElement?.classList.contains("rename") && document.activeElement.value === "Knee pain reel"), "clicking the name opens it to rename");

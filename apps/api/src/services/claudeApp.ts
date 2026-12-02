@@ -1,7 +1,7 @@
 // The Rendrr app inside the chat (an MCP App): every edit, each one's latest preview with its render progress, and its
 // comments. The app calls these through the host and the MCP server, as the signed-in user; comments land in the same
 // tables as the editor's (the Comments tab and the markers show them, and get_comments reads them for the AI).
-import { AppError, applyTimelineChange, clearCloudAsk, cloudAskOf, env, notFound, signGet } from "@rendrr/core";
+import { AppError, applyTimelineChange, clearCloudAsk, cloudAskOf, env, notFound, renderMode, setRenderMode, signGet } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import { desktopAppName, machineWord, whereShort, type RenderWhere, type AppComment, type AppFolderCard, type AppOpen, type AppProjectCard, type AppProjectsPage, type AppProjectView } from "@rendrr/shared";
 import { macStatus, renderWhere } from "./macExport";
@@ -141,7 +141,7 @@ export async function appProject(userId: string, projectId: string, renderId?: s
     preview: shown?.outputKey && res ? { renderId: shown.id, version: shown.version, kind: shown.kind === "final" ? "final" : "preview", url: await signGet(shown.outputKey, LINK_SECONDS, { contentType: "video/mp4" }), download: res.downloadUrl!, fileName: res.fileName, seconds: shown.seconds, quality: shown.quality ?? (shown.kind === "final" ? "1080p" : "540p"), at: shown.createdAt.getTime(), where: whereShort(renderWhere(shown), shown.kind), machine: machineOf(renderWhere(shown)), ...fixOf(shown, comments) } : null,
     versions: versions.map((r) => ({ renderId: r.id, version: r.version, kind: r.kind === "final" ? "final" as const : "preview" as const, quality: r.quality ?? (r.kind === "final" ? "1080p" : "540p"), at: r.createdAt.getTime() })),
     rendering: live && st ? { renderId: live.id, version: live.version, percent: Math.round(st.percent ?? 0), step: st.steps[st.step] ?? null, etaSec: st.etaSec, queued: st.status === "queued", kind: live.kind === "final" ? "final" : "preview", where: whereShort(st.where, live.kind), machine: machineOf(st.where) } : null,
-    mac: { online: mac.online, device: mac.device, renders: !!mac.renders, platform: mac.platform ?? "mac", ...((mac.devices?.length ?? 0) > 1 ? { count: mac.devices!.length } : {}) },
+    mac: { online: mac.online, device: mac.device, renders: !!mac.renders, platform: mac.platform ?? "mac", mode: mac.mode ?? "local", ...((mac.devices?.length ?? 0) > 1 ? { count: mac.devices!.length } : {}) },
     // A failed render is only news while nothing newer worked.
     failed: failed && (!done || failed.createdAt > done.createdAt) && (!live || failed.createdAt > live.createdAt) ? { version: failed.version, error: failed.error || "The render failed." } : null,
     comments,
@@ -311,17 +311,25 @@ export const APP_HANDLERS: Record<string, (c: ToolCtx, input: any) => Promise<To
     const l = await footageUploadLink(c.userId, { projectId: p.id, name: i.name ? String(i.name).replace(/\.[a-z0-9]{2,5}$/i, "") : null, as: i.as === "element" ? "element" : null, ai: c.ai === "chatgpt" ? "chatgpt" : "claude", aiName: c.aiName });
     return { text: "Upload link for one file, for 30 minutes.", data: { url: l.url } };
   },
+  async app_render_mode(c, i) {
+    await setRenderMode(c.userId, i.mode === "cloud" ? "cloud" : "local");
+    if (i.mode === "cloud") await clearCloudAsk(c.userId);
+    const text = i.mode === "cloud" ? "Renders now run on Rendrr's cloud server." : "Renders now run on the user's computer (the Rendrr app).";
+    return { text, data: i.projectId ? await appProject(c.userId, i.projectId) : { mode: i.mode } };
+  },
   async app_render_preview(c, i) {
     // Hard rule: with no computer of the user's able to render, the card asks before Rendrr's cloud (Allow cloud).
-    if (!i.useCloud) {
+    // The card switched to Cloud is that yes.
+    const cloud = i.useCloud || (await renderMode(c.userId)) === "cloud";
+    if (!cloud) {
       const mac = await macStatus(c.userId);
       if (!(mac.devices ?? []).some((d) => d.renders)) {
         const why = mac.online ? `Your computer can't render right now${mac.why ? ` (${mac.why})` : ""}.` : "The Rendrr app isn't open on your computer.";
         return { text: `Nothing rendered: ${why} The card asks the user whether to render on Rendrr's cloud server.`, data: { ...(await appProject(c.userId, i.projectId)), cloudAsk: { from: "app" as const, why, at: Date.now() } } };
       }
     }
-    await startRender(c.userId, i.projectId, "preview", i.useCloud ? { target: "cloud" } : {});
-    if (i.useCloud) await clearCloudAsk(c.userId);
+    await startRender(c.userId, i.projectId, "preview", cloud ? { target: "cloud" } : {});
+    if (cloud) await clearCloudAsk(c.userId);
     return { text: "Rendering a preview.", data: await appProject(c.userId, i.projectId) };
   },
 };

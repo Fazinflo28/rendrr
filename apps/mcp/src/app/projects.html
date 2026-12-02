@@ -260,8 +260,18 @@ html.fs .shade { display: block; position: fixed; inset: 0; z-index: 5; backgrou
 .vnav .ibtn:disabled { opacity: .35; cursor: default; }
 .vnav .pos { min-width: 38px; padding: 0 2px; text-align: center; font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .vnav.busy .pos { opacity: .5; }
-.ver { height: 36px; max-width: 190px; padding: 0 30px 0 10px; border-radius: var(--r-btn); background: var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23a1a1aa' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 8px center / 14px; color: var(--ink); border: 0; font: inherit; font-size: 13px; box-shadow: var(--shadow-quiet); appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis; }
+.ver { height: 36px; max-width: 96px; padding: 0 26px 0 10px; border-radius: var(--r-btn); background: var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23a1a1aa' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 8px center / 14px; color: var(--ink); border: 0; font: inherit; font-size: 13px; box-shadow: var(--shadow-quiet); appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis; }
 .ver:hover { background-color: var(--raised-strong); }
+/* Where renders are made: the user's computer (Local, the default) or Rendrr's cloud server. The dot: a computer is connected. */
+.seg { display: inline-flex; align-items: center; height: 36px; padding: 3px; gap: 2px; border-radius: var(--r-btn); background: var(--raised); box-shadow: var(--shadow-quiet); flex: none; }
+.seg button { height: 30px; padding: 0 10px; border-radius: calc(var(--r-btn) - 3px); font-size: 12.5px; font-weight: 500; color: var(--faint); display: inline-flex; align-items: center; gap: 6px; }
+.seg button:hover:not(:disabled) { color: var(--ink); }
+.seg button.on { background: var(--raised-strong); color: var(--ink); box-shadow: var(--shadow-indicator); }
+.seg button i { width: 6px; height: 6px; border-radius: 50%; background: var(--ghost); flex: none; }
+.seg button i.live { background: var(--accent); }
+.seg button:disabled { cursor: default; }
+.ctrl .vnav { height: 32px; box-shadow: none; }
+.ctrl .vnav .ibtn { width: 30px; height: 32px; }
 .ver option { background: var(--surface); color: var(--ink); }
 .pv .top h1.name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; border-radius: var(--r-xs); }
 .pv .top h1.name:hover { box-shadow: 0 0 0 1px var(--hair-strong); }
@@ -324,6 +334,14 @@ html.fs .shade { display: block; position: fixed; inset: 0; z-index: 5; backgrou
 .at { height: 32px; padding: 0 10px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
 .at:hover { background: var(--accent); color: var(--on-accent); }
 .compose .btn { height: 32px; }
+.compose > .row { flex-wrap: wrap; row-gap: 6px; }
+@media (max-width: 560px) {
+  /* Phones: Render and Send to Claude beside Comment on one line; the moment is in the player's controls. */
+  .compose > .row.crowded { flex-wrap: nowrap; gap: 6px; }
+  .compose > .row.crowded .at { display: none; }
+  .compose > .row.crowded .upplus { margin-right: 0; }
+  .compose > .row.crowded .btn { padding: 0 10px; }
+}
 /* The cloud ask: no computer can render, so a render waits for the user's yes to Rendrr's cloud server. */
 .cloudask { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
 .cloudask-t { font-weight: 600; }
@@ -410,7 +428,13 @@ html.fs .shade { display: block; position: fixed; inset: 0; z-index: 5; backgrou
   .pv .top .acts .ibtn, .pv .top > .ibtn { width: 36px; height: 36px; }
   /* The second header line is paid for here, so the box to write a comment stays clear of the chat box below. */
   .pv { gap: 8px; }
-  .ver { flex: 1; max-width: none; font-size: 13px; }
+  .ver { flex: 0 1 auto; min-width: 58px; max-width: 84px; font-size: 13px; padding: 0 22px 0 8px; background-position: right 5px center; }
+  /* Local / Cloud and the arrows to the next video, compact (the place in the project shows on hover). */
+  .pv .top .acts { flex-wrap: nowrap; gap: 4px; }
+  .pv .top .acts .ibtn, .pv .top > .ibtn { width: 34px; }
+  .seg button { padding: 0 7px; font-size: 12px; gap: 4px; }
+  .ctrl .vnav .pos { display: none; }
+  .ctrl .vnav .ibtn { width: 28px; }
   .tc { font-size: 13px; padding: 0 2px; }
   .tc .tot { display: none; } /* the seek bar shows how far along it is */
   .lg { display: none; } .sm { display: inline; }
@@ -902,7 +926,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
   // Just the arrows again (a list loaded, a step started), not the whole page: the player keeps playing.
   function drawNav() {
     if (state.view !== "project" || !state.project) return;
-    const old = document.querySelector("#root .pv .top .acts > .vnav, #root .pv .top .acts > .vnav-slot");
+    const old = document.querySelector("#root .pv .vnav, #root .pv .vnav-slot");
     if (old) old.replaceWith(videoNav(state.project));
   }
   const unsent = () => !!(state.draft.trim() || (state.pinDraft && state.pinDraft.text && state.pinDraft.text.trim()));
@@ -1263,7 +1287,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     // The rendered versions to watch, newest first: previews and finals.
     const versions = v.versions || [];
     const pick = versions.length > 1 && shownV ? h("select", { class: "ver", "aria-label": "Version to watch", title: "Version to watch", onChange: (e) => pickVersion(e.target.value) },
-      versions.map((x) => h("option", { value: x.renderId, selected: x.renderId === shownV.renderId }, "v" + x.version + " · " + (x.kind === "final" ? "Final " + x.quality : "Preview")))) : null;
+      versions.map((x) => h("option", { value: x.renderId, selected: x.renderId === shownV.renderId }, "v" + x.version + (x.kind === "final" ? " Final" : "")))) : null;
     // Where: the render watched was made on the user's Mac (the Rendrr Mac app makes renders while it is open) or on
     // Rendrr's cloud server; a final says where its file went; and whether the Mac app is open (renders then run there,
     // and the AI's finals land in that Mac's Downloads).
@@ -1276,10 +1300,10 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     const madeM = (shownV && shownV.machine) || M;
     const whereChip = h("span", { class: "chip mini", id: "where-chip", title: shownWhere + ". " + (madeOnMac ? "Made by the Rendrr app on that " + madeM + ". " : "Made on Rendrr's cloud server, not on your computer. ") + macWords },
       madeOnMac ? (shownV.kind === "final" ? madeM + " → Downloads" : madeM + " render") : shownV && shownV.kind === "final" && shownV.where ? shownWhere.replace("Made in the cloud · ", "Cloud → ") : "Cloud render");
-    const mac = macOn ? h("span", { class: "chip mini ok", id: "mac-chip", title: macWords }, h("i", {}), v.mac.count > 1 ? v.mac.count + " computers connected" : M + " connected") : null;
+    const mode = renderModeSwitch(v, macOn, M, macWords);
     const top = h("div", { class: "row top" }, back,
-      h("div", { class: "grow" }, name, h("div", { class: "meta row" }, h("span", { class: "what" }, [p.folder, "v" + p.version, p.status, p.aspect].filter(Boolean).join(" · ")), whereChip, mac)),
-      h("div", { class: "acts" }, videoNav(v), pick,
+      h("div", { class: "grow" }, name, h("div", { class: "meta row" }, h("span", { class: "what" }, [p.folder, "v" + p.version, p.status, p.aspect].filter(Boolean).join(" · ")), whereChip)),
+      h("div", { class: "acts" }, v.preview ? null : videoNav(v), mode, pick,
         fsButton(),
         iconBtn("share", "Share: a link to watch and comment, no account needed", () => toggleShare(v)),
         shownV ? iconBtn("download", "Download: " + (shownV.kind === "final" ? "the final" : "this preview") + " (v" + shownV.version + ", " + shownV.quality + ")", () => download(shownV)) : null,
@@ -1343,10 +1367,10 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
         : "Press play to see just what changed since v" + fixRun.of + " (" + n + (n === 1 ? " moment" : " moments") + "), then the whole preview."),
         h("button", { class: "btn", onClick: () => fixRun.skip() }, fixRun.state === "on" ? "Watch all" : "Skip")));
     }
-    // Measured against the latest preview (not an older version being watched).
-    const lastPrev = (v.versions || []).find((x) => x.kind === "preview") || (v.preview && v.preview.kind !== "final" ? v.preview : null);
-    if (!v.rendering && (!lastPrev || lastPrev.version < p.version)) {
-      notes.push(h("div", { class: "note row" }, h("span", { class: "grow" }, lastPrev ? "v" + p.version + " has changes the latest preview (v" + lastPrev.version + ") does not show yet." : "This edit has no preview yet."),
+    // Changes no preview shows yet: Render preview sits in the comment box; the Transcript tab (no box) says it here.
+    const need = needsPreview(v);
+    if (state.filter === "words" && need) {
+      notes.push(h("div", { class: "note row" }, h("span", { class: "grow" }, need),
         h("button", { class: "btn", disabled: state.busy, onClick: renderPreview }, state.busy ? "Starting…" : "Render preview")));
     }
     requestAnimationFrame(placeInk);
@@ -1501,6 +1525,35 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     try { await callTool("app_rename_project", { projectId: v.project.id, name }); toast("Renamed."); }
     catch (e) { v.project.name = was; render(); toast(e.message || "Could not rename it."); }
   }
+  // The edit has changes no preview shows yet (and nothing renders): what to say, else null.
+  function needsPreview(v) {
+    if (v.rendering) return null;
+    const lastPrev = (v.versions || []).find((x) => x.kind === "preview") || (v.preview && v.preview.kind !== "final" ? v.preview : null);
+    return !lastPrev || lastPrev.version < v.project.version ? (lastPrev ? "v" + v.project.version + " has changes the latest preview (v" + lastPrev.version + ") does not show yet." : "This edit has no preview yet.") : null;
+  }
+  // Local / Cloud: where renders are made. Local (the default): the user's computer (the Rendrr app), the cloud only
+  // with their yes. Cloud: every render on Rendrr's cloud server until switched back (switching is the yes).
+  function renderModeSwitch(v, macOn, M, macWords) {
+    const cur = (v.mac && v.mac.mode) === "cloud" ? "cloud" : "local";
+    const b = (m, label, title, dot) => h("button", { class: m === cur ? "on" : "", "aria-pressed": m === cur ? "true" : "false", "data-mode": m, title, disabled: state.modeBusy, onClick: () => setRenderMode(m) }, dot, label);
+    return h("div", { class: "seg", id: "render-mode", role: "group", "aria-label": "Where renders are made" },
+      b("local", "Local", "Render on your computer. " + macWords, h("i", { class: macOn ? "live" : "" })),
+      b("cloud", "Cloud", "Render on Rendrr's cloud server (uses your cloud minutes)."));
+  }
+  async function setRenderMode(m) {
+    const v = state.project;
+    if (!v || state.modeBusy) return;
+    const was = (v.mac && v.mac.mode) || "local";
+    if (was === m) return;
+    v.mac = { ...(v.mac || {}), mode: m }; state.modeBusy = true; render();
+    try {
+      await callTool("app_render_mode", { mode: m });
+      if (m === "cloud" && state.appAsk) state.appAsk = null;
+      toast(m === "cloud" ? "Renders now run on Rendrr's cloud server." : "Renders now run on your computer.");
+      tellModel("In the Rendrr app the user switched renders to " + (m === "cloud" ? "Cloud: every render runs on Rendrr's cloud server (no need to ask first)." : "Local: renders run on their computer (the Rendrr app); the cloud only after asking."));
+    } catch (e) { v.mac = { ...v.mac, mode: was }; toast(e.message || "Could not switch."); }
+    finally { state.modeBusy = false; render(); }
+  }
   // Watch another rendered version (a preview or a final); the latest preview is the default.
   async function pickVersion(renderId) {
     const v = state.project;
@@ -1534,7 +1587,8 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       }
     });
     return h("div", { class: "ctrl" }, playBtn, tc, h("span", { class: "grow" }),
-      h("button", { class: "btn ghost step", title: "Draw on the picture at this moment, for a comment", onClick: startDraw }, "✎ Draw"),
+      h("button", { class: "btn ghost step", title: "Draw on the picture at this moment, for a comment", onClick: startDraw }, "✎", h("span", { class: "lg" }, " Draw")),
+      videoNav(v),
       h("button", { class: "btn ghost step", title: "Back 0.1 s (←; Shift ← 1 s)", "aria-label": "Back 0.1 s", onClick: () => step(-0.1) }, "−0.1", h("span", { class: "lg" }, " s")),
       h("button", { class: "btn ghost step", title: "On 0.1 s (→; Shift → 1 s)", "aria-label": "On 0.1 s", onClick: () => step(0.1) }, "+0.1", h("span", { class: "lg" }, " s")),
       muteBtn);
@@ -2095,7 +2149,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     catch (e) { toast(e.message); }
   }
   // Opening a folder shows what is in it, in the same dropdown; the bar on top leads back up, folder by folder.
-  function openFolder(f) {
+  function mpOpenFolder(f) {
     const byId = new Map(((MP.data && MP.data.folders) || []).map((x) => [x.id, x]));
     const chain = [];
     if (f.id === "loose") chain.push({ id: "loose", name: f.name });
@@ -2134,7 +2188,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       const i = items.push({ kind: "folder", f }) - 1;
       const set = !loose && d && d.client.libraryFolderId === f.id && d.client.why === "set";
       return h("div", { class: "mp-tile mp-folder", role: "option", "aria-selected": "false", "data-i": i, title: f.path || f.name,
-          onMouseenter: () => { MP.kbd = false; setActive(i); }, onClick: () => openFolder(f) },
+          onMouseenter: () => { MP.kbd = false; setActive(i); }, onClick: () => mpOpenFolder(f) },
         h("span", { class: "mp-fico", "aria-hidden": "true" }, icon("folder")),
         h("span", { class: "mp-ftext" }, h("span", { class: "mp-fname" }, f.name), h("span", { class: "mp-fcount" }, mpCount(f))),
         loose ? null : star(f, set));
@@ -2288,7 +2342,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { stop(); go(MP.kbd ? tileAbove(e.key === "ArrowDown") : Math.min(MP.active, items.length - 1)); return; }
     if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && MP.kbd) { stop(); const n = items.length; go((MP.active + (e.key === "ArrowRight" ? 1 : -1) + n) % n); return; }
     const it = items[Math.min(MP.active, items.length - 1)];
-    if (it && (e.key === "Enter" || e.key === "Tab")) { stop(); if (it.kind === "clip") pickClip(it.c); else openFolder(it.f); }
+    if (it && (e.key === "Enter" || e.key === "Tab")) { stop(); if (it.kind === "clip") pickClip(it.c); else mpOpenFolder(it.f); }
   }, true);
   window.addEventListener("resize", () => placeMention());
   if (window.visualViewport) window.visualViewport.addEventListener("resize", () => placeMention());
@@ -2324,6 +2378,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
     const shown = state.filter === "open" ? open : v.comments;
     // The new comment goes at the player's moment (or the moment it was drawn on); typing pauses the player so it holds.
     const c = state.compose;
+    const need = needsPreview(v);
     const at = h("button", { class: "at mono", title: "Go to this moment", onClick: () => seek(momentOf()) }, "at " + fmtTime(momentOf()));
     onTime(() => { at.textContent = "at " + fmtTime(momentOf()); });
     const uploading = () => c.files.some((x) => x.status === "up");
@@ -2380,12 +2435,15 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
       c.editingId ? h("div", { class: "row editing-bar" }, h("span", { class: "grow" }, "Editing your comment at " + fmtTime(c.time || 0)), h("button", { class: "act", onClick: cancelEdit }, "Cancel")) : null,
       c.upOpen && !c.editingId ? upSection(v) : null,
       ta, atts.length ? h("div", { class: "atts" }, atts) : null,
-      h("div", { class: "row" },
+      h("div", { class: "row" + ((need || open.length) && !c.editingId ? " crowded" : "") },
         c.editingId ? null : h("button", { class: "ibtn upplus" + (c.upOpen ? " on" : ""), title: "Add files: audio, video or pictures, straight into Rendrr", "aria-label": "Add files", "aria-expanded": c.upOpen ? "true" : "false", onClick: () => { c.upOpen = !c.upOpen; render(); } }, icon("add")),
         at,
-        h("span", { class: "grow" }), add));
+        h("span", { class: "grow" }),
+        need && !c.editingId ? h("button", { class: "btn", id: "render-preview", title: need + " Render a preview to watch it.", disabled: state.busy, onClick: () => renderPreview() }, state.busy ? "Starting…" : h("span", {}, "Render", h("span", { class: "lg" }, " preview"))) : null,
+        open.length && !c.editingId ? h("button", { class: "btn", id: "send-ai", title: "Ask " + aiName() + " to work through the " + open.length + " open comment" + (open.length === 1 ? "" : "s"), onClick: () => sendToAi(v, open) }, "Send to " + aiName()) : null,
+        add));
 
-    const tabs = sideTabs(v, h("button", { class: "btn primary", disabled: !open.length, title: open.length ? "Ask your AI to work through the open comments" : "No open comments", onClick: () => sendToAi(v, open) }, "Send to " + aiName()));
+    const tabs = sideTabs(v, null);
 
     const initial = (n) => ((n || "?").trim()[0] || "?").toUpperCase();
     const items = shown.map((x) => h("div", { class: "cm" + (x.resolved ? " done" : "") + (c.editingId === x.id ? " editing" : ""), "data-id": x.id },
@@ -2623,7 +2681,7 @@ html.fs .viewer.tall img, html.fs .viewer.tall video { height: max(220px, min(58
   }
 
   function startEdit(x) {
-    state.compose = { editingId: x.id, time: x.time, drawing: x.drawing ? { w: x.drawing.w, h: x.drawing.h, strokes: x.drawing.strokes.map((st) => ({ c: st.c, w: st.w, p: st.p.slice() })) } : null, drawingChanged: false,
+    state.compose = { ...freshCompose(), editingId: x.id, time: x.time, drawing: x.drawing ? { w: x.drawing.w, h: x.drawing.h, strokes: x.drawing.strokes.map((st) => ({ c: st.c, w: st.w, p: st.p.slice() })) } : null, drawingChanged: false,
       images: (x.images || []).map((im) => ({ existing: true, id: im.id, url: im.url, name: im.name })), removeImages: [] };
     state.draft = decodeClips("draft", x.text); state.drawMode = false; state.viewDrawing = null;
     seek(x.time); if (player) player.pause();

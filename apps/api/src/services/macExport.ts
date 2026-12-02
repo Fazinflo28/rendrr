@@ -1,4 +1,4 @@
-import { deviceWhy, driveSaveOf, finalType, MAC_FAILS_TO_CLOUD, MAC_RENDER_PROTOCOL, macDevices, macFailStreak, setCloudAsk, macExportsKey, macLastSeen, noteMacDevice, redis, renderChoice, setRenderChoice, signGet, type MacRenderInfo, type RenderProgress } from "@rendrr/core";
+import { deviceWhy, driveSaveOf, finalType, MAC_FAILS_TO_CLOUD, MAC_RENDER_PROTOCOL, macDevices, macFailStreak, setCloudAsk, macExportsKey, macLastSeen, noteMacDevice, redis, renderChoice, renderMode, setRenderChoice, signGet, type MacRenderInfo, type RenderProgress } from "@rendrr/core";
 import { prisma, type Render } from "@rendrr/db";
 import { CLOUD, CLOUD_REGION, deviceLabel, deviceName, devicesText, lastSeenText, platformOf, type Delivery, type DesktopPlatform, type DeviceStatus, type MacStatus, type RenderWhere } from "@rendrr/shared";
 
@@ -34,17 +34,17 @@ export async function macPing(userId: string, version?: string, device?: string,
 /** Every computer with the Rendrr app open now, and the main one: the one the user picked to render on, else the first
  *  that can render, else the latest to ping. choice: the pick ("cloud", a computer's id) while it lasts. */
 export async function macStatus(userId: string): Promise<MacStatus> {
-  const [list, choice] = await Promise.all([macDevices(userId).catch(() => []), renderChoice(userId)]);
+  const [list, choice, mode] = await Promise.all([macDevices(userId).catch(() => []), renderChoice(userId), renderMode(userId)]);
   const devices: DeviceStatus[] = list.map((d) => {
     const renders = !!d.render && d.render.ready && d.render.enabled;
     return { id: d.id, name: d.name, platform: d.platform, version: d.version, seenAt: d.at, renders, busy: !!d.render?.busy, why: renders ? null : deviceWhy(d) };
   });
   if (!devices.length) {
     const seen = await macLastSeen(userId).catch(() => null);
-    return { online: false, device: null, version: null, seenAt: null, renders: false, why: null, devices: [], choice, lastSeen: seen ? { name: seen.name, platform: seen.platform, at: seen.at } : null };
+    return { online: false, device: null, version: null, seenAt: null, renders: false, why: null, devices: [], choice, mode, lastSeen: seen ? { name: seen.name, platform: seen.platform, at: seen.at } : null };
   }
   const main = devices.find((d) => d.id === choice) ?? devices.find((d) => d.renders) ?? devices[0];
-  return { online: true, device: main.name, version: main.version, seenAt: main.seenAt, renders: main.renders, why: main.why, platform: main.platform, deviceId: main.id, devices, choice };
+  return { online: true, device: main.name, version: main.version, seenAt: main.seenAt, renders: main.renders, why: main.why, platform: main.platform, deviceId: main.id, devices, choice, mode };
 }
 
 /** Which computer a render goes to. target: a computer's id, "cloud", or null (none online: the cloud); device: that
@@ -81,6 +81,10 @@ export async function pickTarget(userId: string, asked: string | null | undefine
     await setRenderChoice(userId, d.id);
     return { target: d.id, device: d, ask: null, note: say(d) };
   }
+  // The user switched the Rendrr card to Cloud (their yes): every render goes there, unless only their computer can
+  // make it (it keeps this footage's original).
+  if (st.mode === "cloud" && !(o.prefer && able.some((d) => d.id === o.prefer)))
+    return { target: "cloud", device: null, ask: null, note: `Rendering on ${CLOUD}: the user switched the Rendrr card to Cloud (they switch it back to Local there). It uses their cloud minutes.` };
   // None can render: Rendrr's cloud, only with the user's yes. None open at all, though one was today: when Rendrr last
   // heard from it, so the AI can tell a user who expected their computer to render what to check.
   if (!able.length) {

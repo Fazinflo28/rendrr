@@ -32,6 +32,8 @@ export type DeviceStatus = { id: string; name: string | null; platform: DesktopP
  *  does not; platform: a Mac or a Windows PC. The top fields are the main computer (the one picked, else the first
  *  that renders); devices: every computer online; choice: the one the user picked ("cloud": Rendrr's cloud), if any. */
 export type MacStatus = { online: boolean; device: string | null; version: string | null; seenAt: number | null; renders?: boolean; why?: string | null; platform?: DesktopPlatform; deviceId?: string | null; devices?: DeviceStatus[]; choice?: string | null;
+  /** The Rendrr card's Local / Cloud switch: "cloud" sends every render to Rendrr's cloud server. */
+  mode?: "local" | "cloud";
   /** None open now: the computer Rendrr heard from last today (its name, platform and when). */
   lastSeen?: { name: string | null; platform: DesktopPlatform; at: number } | null };
 
@@ -105,6 +107,7 @@ export function whereShort(w: RenderWhere, kind: "preview" | "final" | string): 
 
 /** Where the AI's next render is made and where its export goes, for get_project and the Connect page. */
 export function nextExportText(mac: MacStatus): string {
+  if (mac.mode === "cloud") return `Renders run on ${CLOUD}: the user switched the Rendrr card to Cloud (Local, on the card, sends them to their computer again). Cloud renders use their cloud minutes.`;
   const able = (mac.devices || []).filter((d) => d.renders);
   if (able.length > 1) {
     const picked = mac.choice === "cloud" ? `the user picked ${CLOUD}` : able.find((d) => d.id === mac.choice) ? `the user picked ${deviceLabel(able.find((d) => d.id === mac.choice)!)}` : "";
