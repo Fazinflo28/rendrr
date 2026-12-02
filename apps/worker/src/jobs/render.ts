@@ -719,7 +719,7 @@ export async function renderJob(ctx: Ctx) {
         const pc = queue.shift()!;
         const out = join(ctx.dir, `piece-${n}.mov`), gp = join(ctx.dir, `graph-piece-${n}.txt`);
         const sub = windowPlan(plan, pc.a, pc.b);
-        const argsOf = (ft: number, decode = cpus * 2) => ffmpegArgs(sub, { ...files, output: out }, sourceInfo, { threads: Number(process.env.FFMPEG_THREADS || 0) || cpus, filterThreads: ft, inputThreads: decode, windowBudget: budgets, sound: "none" });
+        const argsOf = (ft: number, decode = cpus * 2, enc = Number(process.env.FFMPEG_THREADS || 0) || cpus) => ffmpegArgs(sub, { ...files, output: out }, sourceInfo, { threads: enc, filterThreads: ft, inputThreads: decode, windowBudget: budgets, sound: "none" });
         const go = async (a: ReturnType<typeof argsOf>) => { await writeFile(gp, a.filterGraph); await run("ffmpeg", a.args.map((x) => (x === "__FILTER_SCRIPT__" ? gp : x)), { signal, stallMs: STALL_MS, onProgress: (sec) => onProgress(pc.a + Math.min(sec, pc.b - pc.a)) }); };
         let key: string | null = null;
         if (cache) {
@@ -737,7 +737,9 @@ export async function renderJob(ctx: Ctx) {
           }
         }
         try {
-          if (pc.simple) await go(argsOf(1, 1));
+          // Light: one filter thread, one thread per decoder and two for the encoder. FFmpeg 7 decodes each input in
+          // its own thread, a few frames ahead; at 4K with full-frame graphics that held 5 GB for a 2 s piece.
+          if (pc.simple) await go(argsOf(1, 1, 2));
           else {
             try { await go(argsOf(filterThreads(argsOf(4).filterGraph))); }
             catch (e) { if (signal.aborted || !outOfThreads(e)) throw e; await waitForThreads(150, 60_000, signal); await go(argsOf(1, 1)); }
@@ -747,6 +749,13 @@ export async function renderJob(ctx: Ctx) {
           if (stalled(e)) {
             console.error(`[render] ${r.id}: piece ${span} froze at ${(pc.a + e.at).toFixed(2)} s${pc.simple ? " (one thread each)" : ""}. Threads: ${e.threads}${e.stderr ? ` | stderr: ${e.stderr.slice(-600)}` : ""}`);
             if (!pc.simple) { queue.unshift({ ...pc, simple: true, froze: true }); continue; }
+          }
+          // Killed (out of memory): first the same piece light. A shorter piece barely needs less memory (what
+          // runs out is the frames held at once, not the length), so halving alone failed down to 2 s every time.
+          if (killed(e) && !pc.simple) {
+            console.error(`[render] ${r.id}: piece ${span} killed (out of memory): once more with one thread each`);
+            queue.unshift({ ...pc, simple: true });
+            continue;
           }
           if ((killed(e) || stalled(e)) && pc.b - pc.a > 2 + 1e-6) {
             const mid = onGrid((pc.a + pc.b) / 2);

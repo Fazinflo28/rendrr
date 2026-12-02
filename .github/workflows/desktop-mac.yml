@@ -64,13 +64,46 @@ jobs:
       - name: Set the version (0.1.<build number>)
         run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version
 
+      # Signed with Rendrr's own key, the same every build: macOS remembers what the user allowed an app by its
+      # signature. Signed ad hoc, each new version looked like a new app, so the Mac asked again ("Rendrr would like
+      # to access files in your Downloads folder") after every update. Without the key (MAC_SIGN_P12 and
+      # MAC_SIGN_PASSWORD secrets) the build is signed ad hoc as before.
+      - name: Rendrr's signing key
+        env:
+          P12: ${{ secrets.MAC_SIGN_P12 }}
+          PW: ${{ secrets.MAC_SIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${P12:-}" ]; then echo "No signing key: signed ad hoc"; exit 0; fi
+          KC="$RUNNER_TEMP/rendrr.keychain-db"
+          security create-keychain -p ci "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p ci "$KC"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/k.p12"
+          security import "$RUNNER_TEMP/k.p12" -k "$KC" -P "$PW" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          # Trusted for code signing on this runner only, so codesign and electron-builder take it as valid.
+          openssl pkcs12 -in "$RUNNER_TEMP/k.p12" -passin "pass:$PW" -clcerts -nokeys -out "$RUNNER_TEMP/cert.pem" 2>/dev/null || openssl pkcs12 -legacy -in "$RUNNER_TEMP/k.p12" -passin "pass:$PW" -clcerts -nokeys -out "$RUNNER_TEMP/cert.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
+          rm -f "$RUNNER_TEMP/k.p12"
+          security find-identity -v -p codesigning "$KC"
+          echo "MAC_IDENTITY=Rendrr Code Signing" >> "$GITHUB_ENV"
+
       - name: Build the Apple Silicon and Intel apps
-        run: npx electron-builder --mac dmg --arm64 --x64 --publish never
+        run: |
+          if [ -n "${MAC_IDENTITY:-}" ]; then
+            npx electron-builder --mac dmg --arm64 --x64 --publish never -c.mac.identity="$MAC_IDENTITY"
+          else
+            npx electron-builder --mac dmg --arm64 --x64 --publish never
+          fi
 
       - name: Check the apps
         run: |
           codesign --verify --deep --strict --verbose=2 dist/mac-arm64/Rendrr.app
-          codesign -dv dist/mac-arm64/Rendrr.app 2>&1 | grep -E "Identifier|Format|Signature"
+          codesign -dv dist/mac-arm64/Rendrr.app 2>&1 | grep -E "Identifier|Format|Signature|Authority"
+          # What macOS keys the user's Allow answers to: the same every build once the key is in use.
+          codesign -d -r- dist/mac-arm64/Rendrr.app 2>&1 | grep designated
           echo "Apple Silicon: $(lipo -archs dist/mac-arm64/Rendrr.app/Contents/MacOS/Rendrr)"
           echo "Intel: $(lipo -archs dist/mac/Rendrr.app/Contents/MacOS/Rendrr)"
 

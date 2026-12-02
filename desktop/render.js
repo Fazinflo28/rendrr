@@ -338,9 +338,30 @@ function runFfmpeg(ffmpeg, args, { cwd, onSeconds, signal, stallSec = 120 }) {
       // Ended by a signal it was not sent here: the system stopped it (macOS and Windows end the biggest program when
       // memory runs out). It said "FFmpeg failed (null)" before.
       if (code == null) return reject(Object.assign(new Error(`FFmpeg was stopped by the system (${sig || "a signal"}) at ${Math.max(0, at).toFixed(1)} s, most likely out of memory`), { killed: true }));
-      reject(new Error(`FFmpeg failed (${code}): ${err.length > 1500 ? `${err.slice(0, 900)} … ${err.slice(-600)}` : err}`.trim()));
+      // FFmpeg itself ran out of memory ("Cannot allocate memory"): the same as being stopped for it.
+      const oom = /Cannot allocate memory|Out of memory|ENOMEM/i.test(err);
+      reject(Object.assign(new Error(`FFmpeg failed (${code}): ${err.length > 1500 ? `${err.slice(0, 900)} … ${err.slice(-600)}` : err}`.trim()), oom ? { killed: true } : {}));
     });
   });
+}
+
+/**
+ * A run made light, for when the system stopped it for memory: one thread per decoder, one filter thread, two for the
+ * encoder, and H.264 looking 10 frames ahead. FFmpeg 7 decodes every input in its own thread a few frames ahead, so a
+ * 4K final with full-frame graphics held about 5 GB; light, it holds a good deal less (slower, the same picture).
+ */
+function lightArgs(args) {
+  const lastIn = args.lastIndexOf("-i");
+  const out = args.map((a, i) => {
+    const prev = args[i - 1];
+    if (prev === "-filter_complex_threads") return "1";
+    if (prev === "-threads") return i < lastIn ? "1" : "2";
+    return a;
+  });
+  const enc = out.indexOf("libx264");
+  if (enc > 0 && out[enc - 1] === "-c:v" && !out.includes("-rc-lookahead")) out.splice(enc + 1, 0, "-rc-lookahead", "10");
+  if (lastIn >= 0 && !out.slice(lastIn).includes("-threads")) out.splice(out.length - 1, 0, "-threads", "2");
+  return out;
 }
 
 /** The FFmpeg's major version (7, 9...), read once per binary. */
@@ -370,6 +391,23 @@ async function linkInto(src, dest, { direct = false } = {}) {
   if (direct) return false;
   await fsp.copyFile(src, dest);
   return true;
+}
+
+/** The finished file copied into the first of these folders that takes it, under a free name; null when none does. */
+async function keepCopy(file, name, dirs) {
+  for (const dir of dirs) {
+    if (!dir) continue;
+    let p = null;
+    try {
+      await fsp.mkdir(dir, { recursive: true });
+      p = freeName(dir, name);
+      await fsp.copyFile(file, p);
+      return p;
+    } catch {
+      if (p) await fsp.rm(p, { force: true }).catch(() => {});
+    }
+  }
+  return null;
 }
 
 /** A free name in a folder: "name.mp4", then "name (2).mp4"... */
@@ -464,7 +502,14 @@ async function runTask(t, o) {
       if (c.graph != null) { const g = `graph-${k}.txt`; await fsp.writeFile(path.join(job, g), c.graph); args = args.map((a) => (a === "__FILTER_SCRIPT__" ? g : a)); }
       args = adaptArgs(args, major).map((a) => direct[a] || a);
       state = { phase: "render", frac: 0, cmd: k, seconds: 0 }; say(true);
-      await runFfmpeg(o.ffmpeg, args, { cwd: job, signal: ac.signal, stallSec: t.stallSec || 120, onSeconds: (s) => { state = { ...state, seconds: s, frac: c.seconds ? Math.min(1, s / c.seconds) : 0 }; say(); } });
+      const onSeconds = (s) => { state = { ...state, seconds: s, frac: c.seconds ? Math.min(1, s / c.seconds) : 0 }; say(); };
+      try { await runFfmpeg(o.ffmpeg, args, { cwd: job, signal: ac.signal, stallSec: t.stallSec || 120, onSeconds }); }
+      catch (e) {
+        // Stopped for memory: once more, light, before Rendrr's cloud takes it over (it ran out the same way there).
+        if (!e || !e.killed || stop) throw e;
+        state = { phase: "render", frac: 0, cmd: k, seconds: 0 }; say(true);
+        await runFfmpeg(o.ffmpeg, lightArgs(args), { cwd: job, signal: ac.signal, stallSec: t.stallSec || 120, onSeconds });
+      }
     }
     if (stop) throw Object.assign(new Error("stopped"), { stopped: true });
     // ---- What they made ----
@@ -476,8 +521,10 @@ async function runTask(t, o) {
       const file = path.join(job, x.name);
       if (!fs.existsSync(file)) throw new Error(`FFmpeg made no ${x.name}`);
       outputs[x.name] = await upload(x.url, file, x.type, (n) => { up += n; state = { ...state, frac: upTotal ? up / upTotal : 1 }; say(); }, ac.signal);
-      // A final is kept on this computer: in Downloads, under its name.
-      if (x.save && o.saveDir) { savedPath = freeName(o.saveDir, x.save); await fsp.copyFile(file, savedPath); }
+      // A final is kept on this computer: in Downloads, under its name. A copy that cannot be made there never fails
+      // the render (it is already uploaded): macOS refuses Downloads to an app the user did not allow, so it goes to
+      // the next folder (Movies › Rendrr), else nowhere and Rendrr still has it.
+      if (x.save && o.saveDir) savedPath = await keepCopy(file, x.save, [o.saveDir, ...(o.saveDirs || [])]);
     }
     await pending;
     if (stop) throw Object.assign(new Error("stopped"), { stopped: true });
@@ -528,4 +575,4 @@ async function makePreview(ffmpeg, file, dir, { hw = null, onPct, signal } = {})
   return { proxy, audio, info, proxySize: (await fsp.stat(proxy)).size, audioSize: (await fsp.stat(audio)).size };
 }
 
-module.exports = { PROTOCOL, FEATURES, HW_ENCODERS, probeFfmpeg, probeFile, checkTask, runTask, trimCache, adaptArgs, linkInto, download, makePreview, upload, linkOk };
+module.exports = { PROTOCOL, FEATURES, HW_ENCODERS, probeFfmpeg, probeFile, checkTask, runTask, trimCache, adaptArgs, lightArgs, keepCopy, linkInto, download, makePreview, upload, linkOk };
