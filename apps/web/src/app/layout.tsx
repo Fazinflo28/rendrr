@@ -10,7 +10,7 @@ import "../rendrr/launch.css";
 
 // The login is Supabase Auth only (src/rendrr/supa.ts); no Clerk script is loaded.
 
-// The tab icon, Apple icon and manifest come from icon.svg, favicon.ico, apple-icon.png and manifest.ts in this folder.
+// The tab icon, Apple icon and manifest come from favicon.ico, apple-icon.png and manifest.ts in this folder.
 export const metadata: Metadata = { title: "Rendrr", applicationName: "Rendrr", appleWebApp: { title: "Rendrr", statusBarStyle: "black-translucent" } };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#0b0c0e" };
 

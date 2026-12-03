@@ -186,7 +186,7 @@ export function SiteFooter() {
   return html`<footer class="r31f" id="site-footer"><div class="r31f-in">
     <div class="r31f-top"><div><h3>AI-native<br />video editing</h3></div>
       ${FOOT.map((col, i) => html`<div key=${i}>${col.map(([h, links], j) => html`<h6 key=${h} class=${j ? "s" : ""}>${h}</h6>${links.map(L)}`)}</div>`)}</div>
-    <img class="r31f-mark" src="/brand/rendrr-lettermark-white.png" alt="Rendrr" loading="lazy" decoding="async" width="1360" height="300" onError=${(e) => { e.currentTarget.replaceWith(Object.assign(document.createElement("b"), { className: "r31f-word", textContent: "RENDRR" })); }} />
+    <img class="r31f-mark" src="/brand/rendrr-lettermark-white.webp" alt="Rendrr" loading="lazy" decoding="async" width="1888" height="495" onError=${(e) => { e.currentTarget.replaceWith(Object.assign(document.createElement("b"), { className: "r31f-word", textContent: "RENDRR" })); }} />
     <div class="r31f-row"><p class="r31f-amb"><b>Made With Ambition</b><span>By Fazinflo Ventures LLP</span></p><div class="so">${SOCIAL.map(([s, u]) => html`<a key=${s} href=${u} target="_blank" rel="noopener">${s}</a>`)}</div></div>
   </div>
   <div class="r31f-bar"><span>© 2026 Rendrr. All rights reserved.</span><nav>${[["Help center", "/academy"], ["Terms", "/explore"], ["Privacy", "/explore"], ["Cookie settings", "/settings"], ["Affiliate terms", "/earnings"]].map(L)}</nav></div></footer>`;

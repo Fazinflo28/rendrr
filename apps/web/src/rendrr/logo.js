@@ -11,5 +11,7 @@ export function Mark({ size = 18, className = "", color = "#bde815" }) {
 // The top bar, the login window and the other pages show it alone, without the word, like Higgsfield's.
 // lime: the header's icon (lime tile, dark mark), as in the approved mock.
 export function AppIcon({ size = 30, className = "", lime = false }) {
+  // The lime app icon (header, Download page) is the brand's own picture.
+  if (lime) return html`<img class=${"appicon " + className} src=${size > 64 ? "/brand/rendrr-icon.webp" : "/brand/rendrr-icon-128.webp"} width=${size} height=${size} alt="Rendrr" decoding="async" />`;
   return html`<svg class=${"appicon " + className} viewBox="0 0 1000 1000" width=${size} height=${size} role="img" aria-label="Rendrr"><rect width="1000" height="1000" rx=${lime ? 120 : 200} fill=${lime ? "#bde815" : "#0b0c0e"} /><path transform="translate(45.14 23.69) scale(0.95358)" fill=${lime ? "#0b0c0e" : "#bde815"} d=${MARK} /></svg>`;
 }
