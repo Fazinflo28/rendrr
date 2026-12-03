@@ -857,26 +857,6 @@ function FormPage({ form }) {
 }
 // Storyboard (header): every storyboard on your recent edits, newest first. Claude makes them (create_storyboard), or
 // "Make storyboard" in the editor; a card opens the edit on that board.
-function StoryboardsPage() {
-  const { go } = useNav();
-  const q = useAsync(async () => {
-    const edits = [...(await api.listProjects())].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 16);
-    const lists = await Promise.all(edits.map((e) => api.listStoryboards(e.id).catch(() => [])));
-    return lists.flat().filter((b) => b && b.board);
-  }, []);
-  const [view, setView] = useState("all");
-  const shownOf = (list) => list.filter((b) => view === "all" || (view === "approved" ? b.board.status === "approved" : b.board.status !== "approved"));
-  const open = (b) => go("/editor/" + b.project.id + "?storyboard=" + b.renderId);
-  return html`<div class="page wide sbx-page"><div class="ax sbx">
-    <aside class="ax-side">${[["all", "My storyboards", "layers"], ["review", "In review", "eye"], ["approved", "Approved", "check"]].map(([v, l, i]) => html`<button key=${v} type="button" class=${"ax-si" + (view === v ? " on" : "")} data-sb=${v} onClick=${() => setView(v)}><span class="tile-ic"><${Icon} name=${i} size="16" /></span>${l}<span class="n">${q.data ? (v === "all" ? q.data.length : q.data.filter((b) => (v === "approved") === (b.board.status === "approved")).length) || "" : ""}</span></button>`)}
-      <div class="sb-foot"><i />Made by Claude or in the editor</div></aside>
-    <div class="ax-main"><div class="page-head"><div><h1 class="t-title">Storyboards</h1><p class="muted">Plan a video shot by shot before the whole render.</p></div></div>
-      <${Async} q=${q} skeleton=${html`<${ProjectsSkeleton} n=${6} />`} whenEmpty=${html`<${EmptyState} icon="layers" title="No storyboards yet" text="Ask Claude or ChatGPT with Rendrr to plan a video, or open an edit and choose Storyboard. Its storyboards show up here." action=${html`<${Btn} icon="link" onClick=${() => go("/connect")}>Connect Rendrr MCP<//>`} />`}>${(list) => { const shown = shownOf(list); return shown.length ? html`<div class="pjx-g">${shown.map((b) => html`<div key=${b.renderId} class="pjc" role="button" tabindex="0" data-board=${b.renderId} onClick=${() => open(b)} onKeyDown=${(e) => e.key === "Enter" && open(b)}>
-        <div class="pjc-th"><div class=${"sb-strip" + ((b.width || 9) >= (b.height || 16) ? " h" : "")}>${[0, 1, 2, 3].slice(0, (b.width || 9) >= (b.height || 16) ? 4 : 3).map((i) => { const it = b.items[i]; return html`<i key=${i}>${it?.still ? html`<img src=${it.still} alt="" loading="lazy" decoding="async" />` : null}</i>`; })}</div>
-          <span class="sb-fmt">${b.board.status === "approved" ? "Approved" : b.status === "done" ? "In review" : "Drawing " + (b.percent || 0) + "%"}</span><span class="pjc-n">${b.board.title || b.project.name}</span></div>
-        <div class="pjc-f">${b.items.length} ${b.items.length === 1 ? "panel" : "panels"} · ${b.project.name}<small>v${b.version}</small></div></div>`)}</div>` : html`<${EmptyState} icon="search" title="Nothing here" text="Try another list on the left." />`; }}<//>
-    </div></div></div>`;
-}
 function StylePacks({ fixedTypes, hideFilters, onPick, cols = 4, wall, rendrrOnly, shape = "16:9", counts }) {
   const { go } = useNav(); const { requireUser } = useApp(); const toast = useToast(); const q = useAsync(() => api.listStyles(), []); const fq = useAsync(() => api.getStyleFilters(), []);
   const [open, setOpen] = useState(null); const [np, setNp] = useState(null);
@@ -1661,6 +1641,6 @@ function SettingsPage() {
 
 export {
   LoginPage, Shell, SourceBadge, DrivePicker, AddFootageModal, LibraryPage, DeleteVideoModal, FootagePage, NewProjectModal, VideoOrderPicker, ProjectsPage, FolderPage,
-  StyleVideo, StyleArt, ReferencePicker, StylesPage, StylePacks, HomePage, CreatePage, FormPage, StoryboardsPage, ExploreFeed, PublishModal, CreateLinkModal, ClientReviewPage, ConnectPage,
+  StyleVideo, StyleArt, ReferencePicker, StylesPage, StylePacks, HomePage, CreatePage, FormPage, ExploreFeed, PublishModal, CreateLinkModal, ClientReviewPage, ConnectPage,
   SettingsPage,
 };
