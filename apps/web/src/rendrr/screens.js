@@ -14,6 +14,7 @@ import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
 import { CREATORS, CR_SAMPLES, CreatorAv, CreatorCard } from "./launch";
 import { McpShowcase, AGENTS } from "./mcp";
+import { RI } from "./rendrrIcons";
 import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, NewOnRendrr, LaunchDeals, ClaudeMcp, FadeWall, SiteFooter, OnScreen, useConnect, Marquee } from "./launch";
 import { SfIcon } from "./sfIcons";
 import { useHeaderMenu } from "./headerMenus";
@@ -1654,50 +1655,119 @@ function FontsCard() {
   </div>`;
 }
 
+// /settings, as in the mock: one panel with side tabs. Every tab is real: the profile, the plan's cloud minutes and the
+// last two weeks of renders, logins, the friend code, the brand (logo and fonts) and the connected apps. Plan and Usage
+// open the Usage & billing page.
+const SET_TABS = [
+  ["pro", "Personal profile", "user", "ti-lime"], ["ses", "Logins", "monitor", "ti-blue"], ["gift", "Gifts", "gift", "ti-purple"],
+  ["plan", "Plan", "crown", "ti-teal", "/billing"], ["use", "Usage", "chart", "ti-silver", "/usage"],
+  ["brand", "Brand", "pen", "ti-dark"], ["apps", "Connected apps", "link", "ti-dark"], ["promo", "Promo code", "price", "ti-dark"],
+];
+const sDay = (iso) => new Date(iso + (iso.length === 10 ? "T00:00:00Z" : "")).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 function SettingsPage() {
   const toast = useToast(); const { go } = useNav(); const { user, setUser, openAdd } = useApp();
-  const q = useAsync(() => api.getSettings(), []);
-  const [name, setName] = useState(user?.name || ""); const [email, setEmail] = useState(user?.email || ""); const [busy, setBusy] = useState(false);
-  const photoRef = useRef(); const logoRef = useRef();
-  const readFile = (f, cb) => { const r = new FileReader(); r.onload = () => cb(r.result); r.readAsDataURL(f); };
-  const save = async () => { setBusy(true); try { const u = await api.updateProfile({ name, email }); setUser({ ...u }); toast("Saved", { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } finally { setBusy(false); } };
+  const [tab, setTab] = useState(() => { const t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("p") : null; return SET_TABS.some((x) => x[0] === t && !x[4]) ? t : "pro"; });
+  const pick = (t) => { if (t[4]) { go(t[4]); return; } setTab(t[0]); try { history.replaceState(history.state, "", "/settings" + (t[0] === "pro" ? "" : "?p=" + t[0])); } catch {} };
+  return html`<div class="page mkp"><div class="mk-page"><div class="set" id="settings">
+    <div class="set-nav" role="tablist" aria-label="Settings">
+      <div class="ws">Workspace<b>${user?.name || user?.email || "You"}</b></div>
+      ${SET_TABS.map((t) => html`<button key=${t[0]} class="sn" type="button" role="tab" data-p=${t[0]} aria-current=${tab === t[0] ? "true" : undefined} aria-selected=${tab === t[0]} onClick=${() => pick(t)}><span class=${"tile-ic " + t[3]}><${RI} n=${t[2]} /></span>${t[1]}</button>`)}
+    </div>
+    <div class="set-main">
+      <div class="set-pane on" key=${tab}>
+        ${tab === "pro" ? html`<${SetProfile} /> ` : tab === "ses" ? html`<div class="sp-head"><div style="flex:1"><h3>Logins</h3><p>Every login that opens your Rendrr account.</p></div></div><${LoginsCard} />`
+        : tab === "gift" ? html`<${SetGifts} />` : tab === "promo" ? html`<${SetPromo} />`
+        : tab === "brand" ? html`<${SetBrand} />` : html`<${SetApps} />`}
+      </div>
+      <a class="helpfab" href="/learn" aria-label="Help" onClick=${(e) => { e.preventDefault(); go("/learn"); }}>?</a>
+    </div>
+  </div></div></div>`;
+}
+
+function SetProfile() {
+  const toast = useToast(); const { go } = useNav(); const { user, setUser } = useApp();
+  const bq = useAsync(() => api.getBillingOverview(), []);
+  const [edit, setEdit] = useState(false); const [name, setName] = useState(user?.name || ""); const [email, setEmail] = useState(user?.email || ""); const [busy, setBusy] = useState(false);
+  const [confirmFinals, setConfirmFinals] = useState(false); const photoRef = useRef();
+  const save = async () => { setBusy(true); try { const u = await api.updateProfile({ name, email }); setUser({ ...u }); setEdit(false); toast("Saved", { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } finally { setBusy(false); } };
+  const photo = (f) => { const r = new FileReader(); r.onload = async () => { try { const u = await api.updateProfile({ photo: r.result }); setUser({ ...u }); toast("Photo updated", { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } }; r.readAsDataURL(f); };
+  const reset = async () => { try { await api.sendReset(user.email); toast("We sent a link to " + user.email + " to set a new password", { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } };
+  const delFinals = async () => { setBusy(true); try { const r = await api.deleteAllFinals(); setConfirmFinals(false); toast(r.deleted + (r.deleted === 1 ? " final deleted" : " finals deleted"), { icon: "trash" }); } catch (e) { toast(e.message); } finally { setBusy(false); } };
+  return html`
+    <div class="sp-head">
+      <button class="av-btn" type="button" aria-label="Change photo" onClick=${() => photoRef.current.click()}><span class="av-in">${user?.photo ? html`<img src=${user.photo} alt="" />` : initials(user?.name)}</span></button>
+      <input type="file" accept="image/*" class="hide" ref=${photoRef} onChange=${(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) photo(f); }} />
+      <div><h3>${user?.name || "Your name"} <button class="edit-chip" type="button" id="st-edit" onClick=${() => setEdit(!edit)}><${RI} n="pen" />${edit ? "Close" : "Edit"}</button></h3><p>${user?.email}</p></div>
+    </div>
+    ${edit && html`<div class="srows sp-edit">
+      <div class="srow"><label class="t" for="st-name"><b>Name</b></label><input id="st-name" class="input" value=${name} onInput=${(e) => setName(e.target.value)} /></div>
+      <div class="srow"><label class="t" for="st-email"><b>Email</b><small>We send a link to the new address first</small></label><input id="st-email" class="input" type="email" value=${email} onInput=${(e) => setEmail(e.target.value)} /></div>
+      <div class="srow" style="justify-content:flex-end"><button class="btn sm b-quiet" type="button" onClick=${() => setEdit(false)}>Cancel</button><button class="btn sm b-white" type="button" id="save-profile" disabled=${busy} onClick=${save}>${busy ? "Saving…" : "Save"}</button></div>
+    </div>`}
+    <${Async} q=${bq} skeleton=${html`<div class="set-cards"><div class="mcard"><div class="skeleton" style="height:120px" /></div><div class="mcard"><div class="skeleton" style="height:120px" /></div></div>`}>${(b) => {
+      const m = b.meters.find((x) => x.metric === "cloud") || b.meters.find((x) => x.metric === "export") || b.meters.find((x) => x.included != null);
+      const left = m && m.included != null ? Math.max(0, Math.round(m.included - m.used)) : null;
+      const days = (b.days || []).slice(-14).map((d) => ({ date: d.date, min: (d.export || 0) + (d.preview || 0) + (d.footage || 0) }));
+      const max = Math.max(1, ...days.map((d) => d.min)); const top = days.reduce((k, d, i) => (d.min > days[k].min ? i : k), 0);
+      return html`<div class="set-cards">
+        <div class="mcard" id="st-minutes"><div class="lbl"><span>Cloud minutes</span><button class="edit-chip" type="button" onClick=${() => go("/pricing")}>Learn more</button></div>
+          ${left == null ? html`<div class="big">${Math.round(m?.used || 0)}<small>minutes used</small></div>` : html`<div class="big">${left}<small>of ${Math.round(m.included)} left</small></div><div class="bar-p"><i style=${{ width: Math.min(100, (left / (m.included || 1)) * 100) + "%" }} /></div>`}
+          <div class="row"><button class="btn sm b-white" type="button" onClick=${() => go("/billing")}><${RI} n="plus" />${b.plan === "trial" ? "Get Editor Pro" : "Plan and billing"}</button><span class="mc-sub">Resets ${sDay(b.period.end)}</span></div></div>
+        <div class="mcard" id="st-history"><div class="lbl"><span>Usage history</span><a class="edit-chip" href="/usage" onClick=${(e) => { e.preventDefault(); go("/usage"); }}>See all</a></div>
+          <div class="ubars grow">${days.map((d, k) => html`<i key=${d.date} class=${k === top && d.min > 0 ? "hi" : ""} style=${{ "--h": Math.max(3, (d.min / max) * 100) + "%", "--k": k }} title=${Math.round(d.min * 10) / 10 + " min · " + sDay(d.date)} />`)}</div>
+          ${days.length > 0 && html`<div class="udates"><span>${sDay(days[0].date)}</span><span>${sDay(days[Math.floor(days.length / 2)].date)}</span><span>${sDay(days[days.length - 1].date)}</span></div>`}</div>
+      </div>`; }}<//>
+    <div class="srows">
+      <div class="srow"><div class="t"><b>Password</b><small>We email you a link to set a new one</small></div><button class="btn sm b-white" type="button" id="st-password" onClick=${reset}>Change</button></div>
+      <div class="srow"><div class="t"><b>Final exports</b><small>Kept until you delete them</small></div><button class="btn sm b-danger" type="button" id="delete-finals" onClick=${() => setConfirmFinals(true)}>Delete all finals</button></div>
+      <div class="srow"><div class="t"><b>Log out</b><small>On this browser</small></div><button class="btn sm b-quiet" type="button" id="st-logout" onClick=${async () => { await api.logout(); setUser(null); go("/login"); }}><${RI} n="out" />Log out</button></div>
+    </div>
+    ${confirmFinals && html`<${Modal} title="Delete all finals?" sub="Every exported final is removed from our servers. Your previews and edits stay, so you can render again." onClose=${() => setConfirmFinals(false)} footer=${html`<${Btn} kind="secondary" onClick=${() => setConfirmFinals(false)}>Keep them<//><${Btn} id="confirm-delete-finals" disabled=${busy} onClick=${delFinals}>${busy ? "Deleting…" : "Delete all finals"}<//>`} />`}`;
+}
+
+function SetGifts() {
+  const toast = useToast(); const { go } = useNav(); const q = useAsync(() => api.getReferrals(), []);
+  return html`<div class="sp-head"><div style="flex:1"><h3>Gifts</h3><p>Give a friend a free month of Editor Pro. You get $5 when they pay for the $5 plan.</p></div><button class="btn sm b-quiet" type="button" onClick=${() => go("/refer")}>Refer and earn</button></div>
+    <${Async} q=${q} skeleton=${html`<div class="srows"><div class="srow"><div class="skeleton sk-line" style="width:60%" /></div></div>`}>${(d) => { const link = (typeof window !== "undefined" ? window.location.origin : "https://app.rendrr.live") + "/?ref=" + d.code; return html`<div class="srows">
+      <div class="srow"><div class="t"><b>Your link</b><small>${link.replace(/^https?:\/\//, "")}</small></div><button class="btn sm b-white" type="button" id="st-ref-copy" onClick=${() => copyText(link, toast)}><${RI} n="copy" />Copy link</button></div>
+      <div class="srow"><div class="t"><b>Your code</b><small>Friends can type it when they sign up</small></div><button class="selbox" type="button" onClick=${() => copyText(d.code, toast)}>${d.code}<${RI} n="copy" /></button></div>
+      <div class="srow"><div class="t"><b>Friends</b><small>${d.counts.signedUp} signed up · ${d.counts.paid} paid for Editor Pro</small></div><span class="mc-sub">$${((d.counts.paid * (d.rewardCents || 500)) / 100).toFixed(0)} earned</span></div>
+    </div>`; }}<//>`;
+}
+
+function SetPromo() {
+  const toast = useToast(); const q = useAsync(() => api.getReferrals(), []); const [code, setCode] = useState(""); const [busy, setBusy] = useState(false);
+  const claim = async (e) => { e.preventDefault(); setBusy(true); try { q.setData(await api.claimReferral(code.trim().toUpperCase())); toast("Code added. Your first month of Editor Pro is free.", { icon: "check", tone: "brand" }); } catch (err) { toast(err.message, { icon: "alert" }); } finally { setBusy(false); } };
+  return html`<div class="sp-head"><div style="flex:1"><h3>Promo code</h3><p>Got a friend's code? Add it for a free month of Editor Pro.</p></div></div>
+    <${Async} q=${q} skeleton=${html`<div class="srows"><div class="srow"><div class="skeleton sk-line" style="width:60%" /></div></div>`}>${(d) => d.referredBy ? html`<div class="srows"><div class="srow"><div class="t"><b>Code added</b><small>You joined with ${d.referredBy.name}'s code.</small></div><span class="tag t-lime"><span>Free month</span></span></div></div>`
+      : d.canClaim === false ? html`<div class="srows"><div class="srow"><div class="t"><b>No code to add</b><small>A friend's code can only be added in your first days.</small></div></div></div>`
+      : html`<form class="srows" onSubmit=${claim} id="st-promo"><div class="srow"><label class="t" for="st-code"><b>Code</b><small>8 letters and numbers</small></label><input id="st-code" class="input" maxlength="8" placeholder="K7QM4ZPA" value=${code} onInput=${(e) => setCode(e.target.value.toUpperCase())} /><button class="btn sm b-white" type="submit" disabled=${busy || code.trim().length !== 8}>${busy ? "Adding…" : "Add"}</button></div></form>`}<//>`;
+}
+
+function SetBrand() {
+  const toast = useToast(); const { user, setUser } = useApp(); const logoRef = useRef();
   const setLogo = async (data) => { try { const u = await api.uploadLogo(data); setUser({ ...u }); toast(data ? "Logo saved" : "Logo removed", { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } };
-  const dq = useAsync(() => api.getDriveStatus(), []); const [confirmFinals, setConfirmFinals] = useState(false); const [dbusy, setDbusy] = useState(false);
+  return html`<div class="sp-head"><div style="flex:1"><h3>Brand</h3><p>Your logo on review pages, and fonts your graphics can use.</p></div></div>
+    <div class="srows" style="margin-bottom:22px"><div class="srow"><div class="logo-prev">${user?.logo ? html`<img src=${user.logo} alt="Your logo" />` : html`<span class="t-small muted">No logo</span>`}</div><div class="t"><b>Logo on review pages</b><small>Clients see it when you send a review link</small></div>
+      <input type="file" accept="image/*" class="hide" ref=${logoRef} onChange=${(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) { const r = new FileReader(); r.onload = () => setLogo(r.result); r.readAsDataURL(f); } }} />
+      ${user?.logo && html`<button class="btn sm b-quiet" type="button" onClick=${() => setLogo(null)}>Remove</button>`}<button class="btn sm b-white" type="button" id="upload-logo" onClick=${() => logoRef.current.click()}>Upload logo</button></div></div>
+    <${FontsCard} />`;
+}
+
+function SetApps() {
+  const toast = useToast(); const { go } = useNav(); const { openAdd } = useApp();
+  const dq = useAsync(() => api.getDriveStatus(), []); const [dbusy, setDbusy] = useState(false);
   const toggleDrive = async () => { setDbusy(true); try { const d = dq.data?.connected ? await api.disconnectDrive() : await api.connectDrive(); dq.setData(d); toast(d.connected ? "Google Drive connected" : "Google Drive disconnected", { icon: "drive" }); } catch (e) { toast(e.message); } finally { setDbusy(false); } };
   const allowWrite = async () => { setDbusy(true); try { const d = await api.connectDrive(true); dq.setData(d); toast(d.saveAnywhere ? "Finals can now be saved into your folders" : "Google did not allow saving into your folders", { icon: "drive" }); } catch (e) { toast(e.message); } finally { setDbusy(false); } };
   const connectPhotos = async () => { setDbusy(true); try { const d = await api.connectDrive(false, true); dq.setData(d); toast(d.photos ? "Google Photos connected" : "Google did not allow Google Photos. Try again and tick Google Photos.", { icon: "image" }); } catch (e) { toast(e.message); } finally { setDbusy(false); } };
-  const deleteFinals = async () => { setDbusy(true); try { const r = await api.deleteAllFinals(); setConfirmFinals(false); toast(r.deleted + (r.deleted === 1 ? " final deleted" : " finals deleted"), { icon: "trash" }); } catch (e) { toast(e.message); } finally { setDbusy(false); } };
-  return html`<div class="page">
-    <div class="page-head"><div><h1 class="t-title">Settings</h1><p class="muted">Your profile, your brand and the apps Rendrr works with.</p></div></div>
-    <div class="st-plan" id="st-plan"><span class="ico sm"><${Icon} name="zap" size="18" /></span><div class="grow"><b class="t-label">Plans</b><p>Free for 7 days, then Editor Pro at $5 or Agency Pro at $24 a month. Renders on your own computer are always free.</p></div><${Btn} kind="secondary" size="sm" id="st-see-plans" onClick=${() => go("/pricing")}>See plans<//><${Btn} kind="quiet" size="sm" onClick=${() => go("/usage")}>Usage<//></div>
-    <div class="two" style="align-items:start">
-      <div class="col" style="gap:24px">
-        <div class="card col" style="gap:16px"><b class="t-heading">Profile</b>
-          <div class="row" style="gap:16px"><div class="avatar lg">${user?.photo ? html`<img src=${user.photo} alt="" />` : initials(user?.name)}</div><input type="file" accept="image/*" class="hide" ref=${photoRef} onChange=${(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) readFile(f, async (d) => { const u = await api.updateProfile({ photo: d }); setUser({ ...u }); toast("Photo updated", { icon: "check", tone: "brand" }); }); }} /><${Btn} kind="secondary" size="sm" onClick=${() => photoRef.current.click()}>Change photo<//></div>
-          <${Field} label="Name" id="st-name"><input id="st-name" class="input" value=${name} onInput=${(e) => setName(e.target.value)} /><//>
-          <${Field} label="Email" id="st-email"><input id="st-email" class="input" type="email" value=${email} onInput=${(e) => setEmail(e.target.value)} /><//>
-          <div class="row" style="justify-content:flex-end"><${Btn} id="save-profile" disabled=${busy} onClick=${save}>${busy ? "Saving…" : "Save"}<//></div></div>
-        <div class="card col" style="gap:16px" id="st-ai"><div class="row between"><b class="t-heading">AI apps</b><${Btn} kind="secondary" size="sm" id="st-manage-ai" onClick=${() => go("/connect")}>Manage<//></div>
-          ${AI_APPS.map((a) => html`<div key=${a.id} class="conn-row" data-ai-row=${a.id}><${BrandLogo} brand=${a.id} size=${36} /><div class="grow"><b>${a.name}</b><p>${a.soon ? "Coming soon" : "Edits your videos through your Rendrr connector"}</p></div></div>`)}</div>
-      </div>
-      <div class="col" style="gap:24px">
-        <div class="card col" style="gap:16px"><b class="t-heading">Logo on review pages</b>
-          <div class="row" style="gap:16px"><div class="logo-prev">${user?.logo ? html`<img src=${user.logo} alt="Your logo" />` : html`<span class="t-small muted">No logo</span>`}</div><input type="file" accept="image/*" class="hide" ref=${logoRef} onChange=${(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) readFile(f, setLogo); }} /><${Btn} kind="secondary" size="sm" id="upload-logo" onClick=${() => logoRef.current.click()}>Upload logo<//>${user?.logo && html`<${Btn} kind="ghost" size="sm" onClick=${() => setLogo(null)}>Remove<//>`}</div></div>
-        <${FontsCard} />
-        <div class="card col" style="gap:16px" id="st-storage"><b class="t-heading">Cloud storage</b>
-          <${Async} q=${dq} skeleton=${html`<${Skeleton} card=${false} rows=${3} />`}>${(d) => html`<div class="col" style="gap:14px">
-            <div class="conn-row" data-storage="drive"><${BrandLogo} brand="drive" size=${36} /><div class="grow"><b>Google Drive</b><p>${d.connected ? "Connected as " + d.email : "Not connected"}</p></div><${Btn} kind="secondary" size="sm" id="drive-toggle" disabled=${dbusy} onClick=${toggleDrive}>${d.connected ? "Disconnect" : "Connect"}<//></div>
-            ${d.connected && !d.saveAnywhere ? html`<div class="row between" id="drive-write-row" style="gap:12px"><p class="t-small muted grow">Save finals into any of your folders.</p><${Btn} kind="secondary" size="sm" id="drive-write" disabled=${dbusy} onClick=${allowWrite}>Allow saving to my folders<//></div>` : d.connected ? html`<p class="t-small muted" id="drive-write-on">Saving into any folder is on.</p>` : null}
-            <div class="conn-row" data-storage="photos"><${BrandLogo} brand="photos" size=${36} /><div class="grow"><b>Google Photos</b><p>${d.photos ? "Allowed. Rendrr only sees what you choose." : "Not connected"}</p></div>${d.photos ? html`<span class="conn-state t-small muted"><i class="dot on" />Ready</span>` : html`<${Btn} kind="secondary" size="sm" id="photos-connect" disabled=${dbusy} onClick=${connectPhotos}>Connect<//>`}</div>
-            <div class="conn-row" data-storage="dropbox"><${BrandLogo} brand="dropbox" size=${36} /><div class="grow"><b>Dropbox</b><p>Paste a share link when you add footage. No sign-in needed.</p></div><${Btn} kind="secondary" size="sm" id="dropbox-add" onClick=${() => openAdd()}>Add footage<//></div>
-          </div>`}<//>
-          <div class="hr" />
-          <div class="row between" style="gap:12px"><div><b class="t-label">Final exports</b><p class="t-small muted">Kept until you delete them.</p></div><${Btn} kind="ghost" size="sm" id="delete-finals" onClick=${() => setConfirmFinals(true)}>Delete all finals<//></div></div>
-        ${confirmFinals && html`<${Modal} title="Delete all finals?" sub="Every exported final is removed from our servers. Your previews and edits stay, so you can render again." onClose=${() => setConfirmFinals(false)} footer=${html`<${Btn} kind="secondary" onClick=${() => setConfirmFinals(false)}>Keep them<//><${Btn} id="confirm-delete-finals" disabled=${dbusy} onClick=${deleteFinals}>${dbusy ? "Deleting…" : "Delete all finals"}<//>`} />`}
-        <div class="row" style="justify-content:flex-end"><${Btn} kind="ghost" size="sm" icon="logout" id="st-logout" onClick=${async () => { await api.logout(); setUser(null); go("/login"); }}>Log out<//></div>
-      </div>
-    </div>
-  </div>`;
+  return html`<div class="sp-head"><div style="flex:1"><h3>Connected apps</h3><p>The AI apps that edit for you and where your footage and finals live.</p></div><button class="btn sm b-quiet" type="button" id="st-manage-ai" onClick=${() => go("/connect")}>Manage AI apps</button></div>
+    <div class="srows" id="st-ai" style="margin-bottom:22px">${AI_APPS.map((a) => html`<div key=${a.id} class="srow" data-ai-row=${a.id}><${BrandLogo} brand=${a.id} size=${36} /><div class="t"><b>${a.name}</b><small>${a.soon ? "Coming soon" : "Edits your videos through your Rendrr connector"}</small></div></div>`)}</div>
+    <${Async} q=${dq} skeleton=${html`<${Skeleton} card=${false} rows=${3} />`}>${(d) => html`<div class="srows" id="st-storage">
+      <div class="srow" data-storage="drive"><${BrandLogo} brand="drive" size=${36} /><div class="t"><b>Google Drive</b><small>${d.connected ? "Connected as " + d.email : "Not connected"}</small></div><button class="btn sm b-quiet" type="button" id="drive-toggle" disabled=${dbusy} onClick=${toggleDrive}>${d.connected ? "Disconnect" : "Connect"}</button></div>
+      ${d.connected && !d.saveAnywhere ? html`<div class="srow" id="drive-write-row"><div class="t"><b>Save finals into your folders</b><small>Lets Rendrr put finals in any Drive folder you pick</small></div><button class="btn sm b-white" type="button" id="drive-write" disabled=${dbusy} onClick=${allowWrite}>Allow</button></div>` : null}
+      <div class="srow" data-storage="photos"><${BrandLogo} brand="photos" size=${36} /><div class="t"><b>Google Photos</b><small>${d.photos ? "Allowed. Rendrr only sees what you choose." : "Not connected"}</small></div>${d.photos ? html`<span class="mc-sub"><i class="dot on" /> Ready</span>` : html`<button class="btn sm b-quiet" type="button" id="photos-connect" disabled=${dbusy} onClick=${connectPhotos}>Connect</button>`}</div>
+      <div class="srow" data-storage="dropbox"><${BrandLogo} brand="dropbox" size=${36} /><div class="t"><b>Dropbox</b><small>Paste a share link when you add footage. No sign-in needed.</small></div><button class="btn sm b-quiet" type="button" id="dropbox-add" onClick=${() => openAdd()}>Add footage</button></div>
+    </div>`}<//>`;
 }
 
 export {
