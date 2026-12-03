@@ -131,9 +131,8 @@ const MENU = [["/assets", "Assets", "library"], ["/my-templates", "My templates"
 const menuFor = (user) => (user?.admin ? [...MENU, ["/admin", "Admin", "key"]] : MENU);
 function Shell({ children }) {
   const { route, go } = useNav();
-  // Each page glides in (fade and a small rise) instead of a hard cut. Skipped for reduced motion.
   const mainRef = useRef();
-  useEffect(() => { const el = mainRef.current?.firstElementChild; if (!el?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return; el.animate([{ opacity: 0, translate: "0 8px" }, { opacity: 1, translate: "0 0" }], { duration: 280, easing: "cubic-bezier(.22,1,.36,1)" }); }, [route]); const { user, setUser, openAdd, addOpen, closeAdd, openLogin, requireUser, auth, wasIn } = useApp(); const toast = useToast();
+  const { user, setUser, openAdd, addOpen, closeAdd, openLogin, requireUser, auth, wasIn } = useApp(); const toast = useToast();
   // While the session is checked: nothing where the account buttons go, and the signed-in frame if it was signed in.
   const pending = !user && auth === "checking"; const looksIn = !!user || (pending && wasIn);
   const [q, setQ] = useState(""); const [hits, setHits] = useState(null); const [menu, setMenu] = useState(false); const [sOpen, setSOpen] = useState(false);

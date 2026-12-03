@@ -465,7 +465,7 @@ header.top > .grow { flex: 1 1 auto; }
 .ob-prog i { height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); }
 .ob-prog .on { color: var(--ink); } .ob-prog .on i { background: var(--accent); box-shadow: 0 0 12px rgba(189,232,21,.6); }
 .ob-prog .done i { background: rgba(189,232,21,.55); }
-.ob-main { flex: 1; width: 100%; max-width: 860px; margin: 0 auto; padding: 4vh 28px 24px; display: flex; flex-direction: column; animation: obIn .35s var(--ease, ease) both; }
+.ob-main { flex: 1; width: 100%; max-width: 860px; margin: 0 auto; padding: 4vh 28px 24px; display: flex; flex-direction: column; }
 @keyframes obIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .ob-k { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
 .ob h1 { margin: 10px 0 6px; font: 800 clamp(30px, 4.4vw, 50px)/1.02 var(--font-display); text-transform: uppercase; letter-spacing: -.01em; }

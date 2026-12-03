@@ -1989,7 +1989,7 @@ pre.stack { margin: 0; padding: 8px; border-radius: 6px; background: var(--raise
 
 /* Gallery cards: calm at rest. On hover a thin light ring shows and the glass pills fade in. Cards rise in one after another. */
 @keyframes rdCardIn { from { opacity: 0; translate: 0 10px; scale: .985; } to { opacity: 1; translate: 0 0; scale: 1; } }
-.gcard { transition: transform var(--t-base) var(--ease-out); animation: rdCardIn .42s var(--ease-out) both; animation-delay: calc(var(--rd-r, 0) * 55ms + var(--rd-c, 0) * 25ms); }
+.gcard { transition: transform var(--t-base) var(--ease-out); }
 .jm-col > :nth-child(2) { --rd-r: 1; } .jm-col > :nth-child(3) { --rd-r: 2; } .jm-col > :nth-child(4) { --rd-r: 3; } .jm-col > :nth-child(5) { --rd-r: 4; } .jm-col > :nth-child(6) { --rd-r: 5; } .jm-col > :nth-child(n+7) { --rd-r: 6; }
 .jm-col:nth-child(2) { --rd-c: 1; } .jm-col:nth-child(3) { --rd-c: 2; } .jm-col:nth-child(4) { --rd-c: 3; } .jm-col:nth-child(5) { --rd-c: 4; } .jm-col:nth-child(6) { --rd-c: 5; } .jm-col:nth-child(n+7) { --rd-c: 6; }
 .gcard::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.55); opacity: 0; transition: opacity var(--t-base) var(--ease-out); pointer-events: none; z-index: 3; }
