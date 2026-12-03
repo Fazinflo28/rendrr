@@ -12,6 +12,7 @@ import { BrandLogo } from "./brandLogos";
 import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
 import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
+import { CREATORS, CR_SAMPLES, CreatorAv, CreatorCard } from "./launch";
 import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, NewOnRendrr, LaunchDeals, ClaudeMcp, FadeWall, SiteFooter, OnScreen, useConnect, Marquee } from "./launch";
 import { SfIcon } from "./sfIcons";
 import { useHeaderMenu } from "./headerMenus";
@@ -140,27 +141,25 @@ function Shell({ children }) {
   const { user, setUser, openAdd, addOpen, closeAdd, openLogin, requireUser, auth, wasIn } = useApp(); const toast = useToast();
   // While the session is checked: nothing where the account buttons go, and the signed-in frame if it was signed in.
   const pending = !user && auth === "checking"; const looksIn = !!user || (pending && wasIn);
-  const [q, setQ] = useState(""); const [hits, setHits] = useState(null); const [menu, setMenu] = useState(false); const [sOpen, setSOpen] = useState(false);
-  useEffect(() => { if (!q.trim()) { setHits(null); return; } let on = true; api.search(q).then((r) => on && setHits(r)).catch(() => on && setHits([])); return () => { on = false; }; }, [q]);
-  useEffect(() => { const k = () => { setMenu(false); setHits(null); setSOpen(false); }; window.addEventListener("click", k); return () => window.removeEventListener("click", k); }, []);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => { const k = () => setMenu(false); window.addEventListener("click", k); return () => window.removeEventListener("click", k); }, []);
   const setDemo = (m) => { api.demo.mode = m; toast(m === "ready" ? "Demo: normal data" : m === "empty" ? "Demo: empty states on" : "Demo: error states on"); go(route, true); };
-  const hm = useHeaderMenu({ user, go });
+  const hm = useHeaderMenu({ user, go, requireUser });
   const isOn = (p) => (p === "/explore" ? route === "/explore" || route === "/home" : p === "/assets" ? route.startsWith("/assets") || route.startsWith("/library") : route.startsWith(p));
   return html`<div class=${"shell" + (looksIn ? " in" : "")}>
     <${LaunchStrip} />
     <header class="top">
       <button class="logo" aria-label="Rendrr home" title="Rendrr" onClick=${() => go("/explore")}><${AppIcon} size=${40} lime /></button>
       <${NewDrops} />
-      <div class=${"hn" + (hm.key ? " open" : "")} onMouseLeave=${hm.leave}>
+      <div class=${"hn" + (hm.open ? " open" : "") + (hm.searching ? " searching" : "")} onMouseLeave=${hm.leave}>
       <nav class="topnav" aria-label="Main" ref=${hm.bar}>
         ${hm.pillEl}
         ${NAV_ITEMS.map(([p, l, k], i) => html`<button key=${p} class=${"nav" + (isOn(p) ? " on" : "") + (hm.key && hm.key === k ? " hov" : "")} data-tip=${l} data-nav=${l} data-m=${k || undefined}
           aria-haspopup=${k ? "true" : undefined} aria-expanded=${k ? hm.key === k : undefined}
           onMouseEnter=${(e) => hm.enter(k, e.currentTarget, i)} onClick=${() => { hm.close(); go(p); }}>${l}</button>`)}
-        <div class="search-wrap" onClick=${(e) => e.stopPropagation()} onMouseEnter=${(e) => hm.enter(null, e.currentTarget, NAV_ITEMS.length)}>
-          <button class=${"nav icon" + (sOpen ? " on" : "")} id="search-btn" aria-label="Search" onClick=${() => setSOpen((o) => !o)}><${Icon} name="search" size="18" /></button>
-          ${sOpen && html`<div class="search pop"><${Icon} name="search" /><input id="search" class="input sm" autoFocus placeholder="Search footage, projects, styles" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search" />
-            ${hits && html`<div class="search-pop">${hits.length === 0 ? html`<p class="muted t-small" style="padding:8px 16px">Nothing matches "${q}"</p>` : hits.map((h) => html`<button key=${h.kind + h.id} onClick=${() => { requireUser(() => go(h.path)); setQ(""); setSOpen(false); }}><${Icon} name=${h.kind === "Footage" ? "film" : h.kind === "Project" ? "projects" : h.kind === "Edit" ? "scissors" : "styles"} size="16" />${h.name}<span class="kind">${h.kind}</span></button>`)}</div>`}</div>`}
+        ${hm.sboxEl}
+        <div class="search-wrap" onMouseEnter=${(e) => hm.enter(null, e.currentTarget, NAV_ITEMS.length)}>
+          <button class=${"nav icon hn-s" + (hm.searching ? " on" : "")} id="search-btn" aria-label=${hm.searching ? "Close search" : "Search"} aria-expanded=${hm.searching} onClick=${(e) => { e.stopPropagation(); hm.toggleSearch(); }}><${Icon} name=${hm.searching ? "x" : "search"} size="18" /></button>
         </div>
       </nav>
       ${hm.dropEl}
@@ -1182,7 +1181,7 @@ const SF_CHIPS = [
   ["viral", "Viral edits", () => true],
 ];
 function ExploreFeed({ types, embedded, title = "Explore", sub }) {
-  const { go } = useNav(); const toast = useToast(); const { requireUser, user } = useApp();
+  const { go } = useNav(); const toast = useToast(); const { requireUser, user, openAdd } = useApp();
   // Rendrr presets is the default; a link to a published video (?v=) or ?side=community opens the community side.
   const hasSwitch = !embedded;
   const home = !embedded && !types; // Explore itself, not a category page
@@ -1270,8 +1269,13 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
     const wallOf = (items, render, n = 24, cols = 6) => html`<${Masonry} items=${items.slice(0, n)} oriOf=${(x) => (Array.isArray(x.ori) ? x.ori[0] : x.ori) || "9:16"} colWidth=${150} gap=${12} cols=${cols} render=${render} />`;
     const chip = SF_CHIPS.find(([id]) => id === exPlat);
     const sfList = exPlat === "viral" ? [...list].sort((a, b) => (b.views || 0) - (a.views || 0)) : list.filter((g) => !chip || chip[2](g));
-    const authors = [...new Map(list.filter((g) => g.author && !g.mine).map((g) => [g.author, g])).keys()].slice(0, 14);
-    const crList = list.filter((g) => !exAuthor || g.author === exAuthor);
+    // By creator, as the mock: every creator we have a photo of (by username), then anyone else who published. Real
+    // published videos come first with their real frames; the mock's sample videos follow, black (they have no file).
+    const handle = (a) => String(a || "").replace(/^@/, "");
+    const authors = [...new Set([...CREATORS, ...list.filter((g) => g.author && !g.mine).map((g) => handle(g.author))])];
+    const crItems = [...list.filter((g) => g.author && (!exAuthor || handle(g.author) === exAuthor)).map((g) => ({ g, ori: g.ori })),
+      ...CR_SAMPLES.filter((x) => !exAuthor || x[0] === exAuthor).map((x) => ({ s: x, ori: x[1] }))];
+    const pickCreator = (h) => setExAuthor((cur) => (cur === h ? null : h));
     const loading = q.status === "loading";
     return html`<div class="page wide ex-page ex-home" data-ex="home">
       <${LaunchBanner} />
@@ -1282,8 +1286,8 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
         <${Marquee} className="exp-mq" label="Short form">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exPlat === "all"} class=${exPlat === "all" ? "on" : ""} onClick=${() => setExPlat("all")}><${Icon} name="grid" size="22" />All</button>${SF_CHIPS.map(([id, l]) => html`<button key=${id + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exPlat === id} class=${exPlat === id ? "on" : ""} onClick=${() => setExPlat(id)}><${SfIcon} name=${l} />${l}</button>`)}`}<//>
         <${FadeWall} id="sf-more" label="View all short form" onMore=${() => go("/short-form")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : sfList.length ? wallOf(sfList, (g) => gCard(g, g.ori)) : presets.length ? wallOf(presets, pCard) : html`<${EmptyState} icon="globe" title="Nothing here yet" text="Publish a finished edit and it shows up here." />`}<//></section>
       <section class="exs" id="ex-creators" aria-labelledby="exs-cr"><div class="r31-h"><h2 id="exs-cr">By creator</h2></div>
-        <${Marquee} className="crx-mq" label="Creator">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${!exAuthor} class=${"crt-p crx-all" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="15" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} onClick=${() => setExAuthor(a)}><i class="crt-av" style=${{ background: XC_AV[avBg(a)] }}>${initials(a)}</i><span>${a}</span></button>`)}`}<//>
-        <${FadeWall} id="cr-more" label="View all creators" onMore=${() => go("/creators")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : crList.length ? wallOf(crList, (g) => gCard(g, g.ori)) : presets.length ? wallOf([...presets].reverse(), pCard) : html`<${EmptyState} icon="usersThree" title="No creators yet" text="Videos people publish show up here, by who made them." />`}<//></section>
+        <${Marquee} className="crx-mq" label="Creator">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${!exAuthor} class=${"crt-p crx-all" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="15" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} data-xcr=${a} onClick=${() => setExAuthor(a)}><${CreatorAv} h=${a} /><span>@${a}</span></button>`)}`}<//>
+        <${FadeWall} id="cr-more" label="View all creators" onMore=${() => go("/creators")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 24, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}<//></section>
       <${SiteFooter} />
       ${modals}
     </div>`;

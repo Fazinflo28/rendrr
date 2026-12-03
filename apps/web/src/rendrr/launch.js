@@ -258,3 +258,25 @@ export function Marquee({ className = "", label, children }) {
   }, []);
   return html`<div class=${"mq " + className} ref=${ref} role="tablist" aria-label=${label}><div class="mq-tr">${children(false)}${children(true)}</div></div>`;
 }
+
+/* ---------- By creator (Explore), as the mock: the creators whose photos we have, by username, then their videos ---------- */
+// Pills in the mock's order. Each photo is a small square in /creators (under 2 KB each).
+export const CREATORS = ["hormozi", "danmartell", "davinjatho", "garyvee", "imangadzhi", "leilahormozi", "nivedan", "sabrisuby", "steven", "wolfofwallst", "zeeeljain", "_k.elsie", "codiesanchez", "davidsenra", "founded", "j.david007", "johnbucog", "kallawaymarketing", "markbrazil", "metromedia.house", "rajshamani", "robthebank", "sanji.chien", "sharransrivatsaa", "siliconvallegirl", "theakshattongia", "thevarunmayya", "tomnoske", "whysaksham"];
+const CR_SET = new Set(CREATORS);
+export const creatorPhoto = (h) => { const k = String(h || "").replace(/^@/, "").toLowerCase(); return CR_SET.has(k) ? "/creators/" + k.replace(/\./g, "_") + ".webp" : null; };
+// The mock's sample videos for them: [creator, shape, title, views]. They are samples (no video file), so they are black.
+export const CR_SAMPLES = [["j.david007","16:9","How to get your first client","840K"],["davinjatho","9:16","The offer nobody can refuse","610K"],["sabrisuby","9:16","Focus beats talent","610K"],["imangadzhi","9:16","How to get your first client","1.2M"],["leilahormozi","9:16","Content that actually sells","1.2M"],["sabrisuby","9:16","Content that actually sells","2.4M"],["kallawaymarketing","1:1","Stop doing this with your money","840K"],["sabrisuby","9:16","The mistake that cost me","1.2M"],["robthebank","16:9","Build in public","840K"],["leilahormozi","9:16","Build in public","980K"],["j.david007","16:9","Why most people quit","2.4M"],["davinjatho","1:1","The one habit that changed everything","2.4M"],["metromedia.house","16:9","Hiring the right people","840K"],["davidsenra","9:16","A story about failure","840K"],["theakshattongia","1:1","Build in public","980K"],["thevarunmayya","1:1","Why most people quit","610K"],["davidsenra","9:16","Why most people quit","1.2M"],["rajshamani","16:9","Three lessons from my first million","2.4M"],["leilahormozi","16:9","How I would start from zero","2.4M"],["_k.elsie","9:16","Read this before you start","1.2M"],["j.david007","1:1","Read this before you start","3.1M"],["sharransrivatsaa","9:16","Build in public","610K"],["metromedia.house","9:16","Negotiation in 60 seconds","1.2M"],["davinjatho","16:9","Three lessons from my first million","3.1M"]];
+export function CreatorAv({ h, cls = "" }) {
+  const p = creatorPhoto(h); const k = String(h || "").replace(/^@/, "");
+  return p ? html`<i class=${"crt-av img " + cls} style=${{ backgroundImage: "url(" + p + ")" }} aria-hidden="true" />` : html`<i class=${"crt-av " + cls} style=${{ background: "linear-gradient(135deg,#5a5c62,#141518)" }} aria-hidden="true">${k.slice(0, 2).toUpperCase()}</i>`;
+}
+// One sample video: the creator, then (on hover, as the mock) its title, views and Recreate.
+export function CreatorCard({ s, onCreator, onRecreate }) {
+  const [h, ori, t, views] = s; const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1" }[ori];
+  return html`<div class="crt-v" data-c=${h} data-ori=${ori} data-sz=${ori === "16:9" ? "s" : ori === "1:1" ? "l" : undefined} style=${{ aspectRatio: ar }} role="button" tabindex="0" aria-label=${t + " by @" + h} onClick=${() => onCreator(h)} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && onCreator(h)}>
+    <div class="ph" />
+    <button type="button" class="crx-who" onClick=${(e) => { e.stopPropagation(); onCreator(h); }}><${CreatorAv} h=${h} /><span>@${h}</span></button>
+    <div class="crt-vt"><b>${t}</b><small>${views} views</small></div>
+    <button type="button" class="crt-rec" onClick=${(e) => { e.stopPropagation(); onRecreate(s); }}>Recreate</button>
+  </div>`;
+}

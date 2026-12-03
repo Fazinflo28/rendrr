@@ -54,8 +54,6 @@ export function AssetsPage({ section = "all" }) {
       ${["all", "videos", "images", "audio", "elements"].map(item)}
       <div class="ax-hr" />
       ${["favorites", "trash"].map(item)}
-      <div class="ax-lab">Folders<button class="ib" type="button" id="assets-new-folder" aria-label="New folder" onClick=${() => setNewF("")}><${DI} n="plus" /></button></div>
-      ${tops.map((f) => html`<button key=${f.id} type="button" class="ax-si sub" data-folder-id=${f.id} onClick=${() => openFolder(f.id)}><span class="fo"><${DI} n="folder" /></span>${f.name}<span class="n">${f.total ?? f.count ?? ""}</span></button>`)}
       <div class="ax-foot" id="assets-foot">
         <div class="as-label" style="margin:0 8px">Bring in from</div>
         <div class="as-sources" style="padding:0 8px">${SOURCES.map(([b, name]) => html`<button key=${b} type="button" title=${"Add from " + name} aria-label=${"Add from " + name} data-source=${b} onClick=${() => openAdd()}><${BrandLogo} brand=${b} size=${36} /></button>`)}<button type="button" class="btn quiet sm icon" title="Add from this computer" aria-label="Add from this computer" onClick=${() => openAdd()}><${Icon} name="laptop" size="18" /></button></div>
