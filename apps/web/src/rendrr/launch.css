@@ -84,6 +84,7 @@ header.top > .grow { flex: 1 1 auto; }
 @media (max-width: 1400px) { .top .topnav .nav, .top .topnav .cm-btn { padding: 0 6px; font-size: 13.5px; } .nd-b .nd-n { display: none; } .top .start-edit { padding: 0 10px; } }
 .top .avatar { background: #1b1c1f; color: var(--accent); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); font-weight: 700; }
 .lo-ban picture.gone, .ld-p .ld-bg.gone { display: none; }
+.lo-ban picture:not(.gone) ~ .lo-art { display: none; }
 .brand-mark { display: inline-grid; place-items: center; }
 .brand-mark > svg { width: 100%; height: 100%; }
 @media (max-width: 1023px) {
@@ -101,7 +102,7 @@ header.top > .grow { flex: 1 1 auto; }
 .r31-h h2 { margin: 0; font: 700 26px/1.1 var(--font-display); text-transform: uppercase; letter-spacing: -.01em; }
 
 /* launch banner */
-.lo-ban { position: relative; display: block; margin: 6px 0 34px; border-radius: 22px; overflow: hidden; aspect-ratio: 2.75 / 1; min-height: 300px; background: #000; color: #fff; isolation: isolate; contain: paint; }
+.lo-ban { position: relative; display: block; margin: 6px 0 34px; border-radius: 22px; overflow: hidden; aspect-ratio: 2.306 / 1; min-height: 300px; background: #000; color: #fff; isolation: isolate; contain: paint; }
 .lo-ban::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; background: linear-gradient(0deg, #e6ff7a 0%, rgba(189,232,21,.85) 18%, rgba(189,232,21,.35) 55%, rgba(189,232,21,.06) 100%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; z-index: 3; pointer-events: none; }
 .lo-ban::after { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 2; pointer-events: none; background: linear-gradient(0deg, rgba(189,232,21,.38) 0%, rgba(189,232,21,.12) 9%, transparent 26%), linear-gradient(90deg, rgba(189,232,21,.26) 0%, transparent 5%), linear-gradient(270deg, rgba(189,232,21,.26) 0%, transparent 5%); -webkit-mask: linear-gradient(0deg, #000 0%, #000 30%, transparent 95%); mask: linear-gradient(0deg, #000 0%, #000 30%, transparent 95%); }
 .lo-ban picture, .lo-ban img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 42%; z-index: 1; }
@@ -399,3 +400,12 @@ header.top > .grow { flex: 1 1 auto; }
 .dl2-steps small { color: var(--text-2, #a1a1aa); font-size: 13px; line-height: 1.45; }
 .dl2-foot { color: var(--text-3, #71717a); font-size: 13px; }
 @media (max-width: 760px) { .dl2-cards, .dl2-steps { grid-template-columns: 1fr; } .dl2 { padding: 18px 16px 48px; } }
+/* the photo banner on phones: room under the artwork for the countdown */
+@media (max-width: 640px) {
+  .lo-ban { aspect-ratio: auto; min-height: 0; height: auto; display: flex; flex-direction: column; }
+  .lo-ban picture { position: relative; inset: auto; display: block; }
+  .lo-ban picture img { position: relative; height: auto; aspect-ratio: 2.306 / 1; }
+  .lo-ban .lo-bot { position: relative; bottom: auto; padding: 4px 0 18px; margin-top: -6px; }
+  .lo-ban .lo-cd { font-size: 36px !important; }
+  .lo-ban .lo-cta { padding: 10px 22px !important; font-size: 14px !important; }
+}

@@ -94,7 +94,7 @@ export function OnScreen({ className = "", children, style, as = "div" }) {
 export function LaunchBanner() {
   const { go } = useNav();
   return html`<a class="lo-ban" id="lo-ban" href="/pricing" aria-label="Launch offer, 74% off Editor Pro" onClick=${(e) => { e.preventDefault(); go("/pricing"); }}>
-    <picture><source srcset="/brand/launch-banner.webp" type="image/webp" /><img src="/brand/launch-banner.jpg" alt="" fetchpriority="high" decoding="async" onError=${(e) => e.currentTarget.parentElement.classList.add("gone")} /></picture>
+    <picture><source srcset="/brand/launch-banner-900.webp 900w, /brand/launch-banner-1600.webp 1600w, /brand/launch-banner-2400.webp 2400w" sizes="(max-width: 1500px) 100vw, 1440px" type="image/webp" /><img src="/brand/launch-banner.jpg" width="1600" height="694" alt="" fetchpriority="high" decoding="async" onError=${(e) => e.currentTarget.parentElement.classList.add("gone")} /></picture>
     <div class="lo-art" aria-hidden="true"><span class="lo-k">Launch offer</span><b class="lo-big">74% OFF</b><span class="lo-ic"><${AppIcon} size=${120} /></span><span class="lo-w">RENDRR</span><i class="lo-rays" /></div>
     <div class="lo-bot"><${Countdown} cs /><span class="lo-cta">Get Editor Pro 74% off</span></div>
   </a>`;
