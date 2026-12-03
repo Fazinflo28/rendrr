@@ -6,6 +6,7 @@ import htm from "htm";
 import { createPortal } from "react-dom";
 import { ASPECT_RATIO, aspectSize } from "@rendrr/shared";
 import { PH_ICONS } from "./phIcons.js";
+import { RENDRR_ICONS } from "./rendrrIcons.js";
 // htm gives us HTML-style props; turn string styles into objects and plain attribute names into React's.
 const parseStyle = (s) => Object.fromEntries(s.split(";").filter((d) => d.includes(":")).map((d) => { const i = d.indexOf(":"); return [d.slice(0, i).trim().replace(/-([a-z])/g, (_, c) => c.toUpperCase()), d.slice(i + 1).trim()]; }));
 const PROP_MAP = { class: "className", for: "htmlFor", tabindex: "tabIndex", novalidate: "noValidate", autofocus: "autoFocus", readonly: "readOnly", autocomplete: "autoComplete" };
@@ -113,8 +114,22 @@ const ICONS = {
   bubble: { s: "M12 4.5c4.7 0 8.5 3 8.5 6.8s-3.8 6.8-8.5 6.8c-1 0-2-.1-2.9-.4L5 19.5l1.2-3.4c-1.7-1.2-2.7-2.9-2.7-4.8 0-3.8 3.8-6.8 8.5-6.8z" },
   drop: { s: "M12 3.5s6.5 7 6.5 11a6.5 6.5 0 0 1-13 0c0-4 6.5-11 6.5-11z", f: "M8.6 14.2h2.2a1.6 1.6 0 0 0 1.2 1.5v2.2a3.6 3.6 0 0 1-3.4-3.7z" },
 };
+// The app's icon names that are drawn from Rendrr's own icon set (rendrrIcons.js), by the set's name for them.
+const DS_ICON = {
+  check: "check", x: "x", plus: "plus", trash: "trash", folder: "folder", drive: "drive", search: "search", laptop: "laptop",
+  film: "film", chev: "chev", refresh: "refresh", clock: "clock", download: "line-download", scissors: "cut", link: "link",
+  down: "chevd", image: "img", globe: "globe", play: "play", copy: "copy", heart: "heart", comment: "chat", bubble: "chat",
+  zap: "bolt", layers: "layers", upload: "upload", edit: "pen", send: "send", wave: "wave", more: "dots", user: "user",
+  users: "users", usersThree: "users", smile: "smile", reply: "reply", lock: "lock", eye: "eye", chats: "chats", undo: "undo",
+  redo: "redo", share: "share", monitor: "monitor", megaphone: "mega", logout: "out", info: "info", hash: "hash", flag: "flag",
+  file: "file", youtube: "ytb", pause: "pause", mic: "mic", magnet: "magnet", help: "help", hand: "handp", camera: "vid",
+  "arrow-left": "arl", back: "arl", gem: "diamond", sparkles: "spark", spark: "spark", type: "text", verified: "seal",
+  library: "folderopen", feed: "thread", academy: "grad", projects: "folder", key: "lock", styles: "sliders",
+};
 function Icon({ name, size }) {
-  // Phosphor Bold for every icon (soft, thick, one set). The older drawn set stays as a fallback for any name it lacks.
+  // Rendrr's own icon set first; Phosphor Bold for a name the set lacks, then the older drawn set.
+  const ds = RENDRR_ICONS[DS_ICON[name] || ""];
+  if (ds) return html`<svg viewBox=${ds[0]} width=${size} height=${size} aria-hidden="true" class="gi" fill="currentColor" dangerouslySetInnerHTML=${{ __html: ds[1] }} />`;
   const ph = PH_ICONS[name];
   if (ph) return html`<svg viewBox="0 0 256 256" width=${size} height=${size} aria-hidden="true" class="gi" fill="currentColor" dangerouslySetInnerHTML=${{ __html: ph }} />`;
   const ic = ICONS[name] || ICONS.more;

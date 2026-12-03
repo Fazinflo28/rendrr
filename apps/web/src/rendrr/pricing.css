@@ -475,3 +475,7 @@
 .mkp th,.mkp td{line-height:1.55;border-top:0;border-radius:0!important}
 .mkp th small{line-height:1.55}
 @media (max-width:1023px){.page.mkp .mk-page{padding:4px 0 24px}}
+
+/* The four plans sit in one row on a computer, not two by two. */
+@media (min-width: 1024px){.mkp .plans.plans4{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (min-width: 1024px) and (max-width: 1250px){.mkp .plans4 .plan h3{font-size:24px}.mkp .plans4 .top-card{padding:20px 16px 18px}}
