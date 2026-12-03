@@ -176,23 +176,38 @@ ipcMain.handle("rendrr:preview-drop", (e, id) => { if (fromApp(e)) dropPreview(i
 // Rendrr, so the app sends it, once the user allows it. Only from Downloads, Desktop, Movies (Videos) or Music.
 // task: { path, uploadUrl, ai, project }. Answers { ok, result } (the upload link's JSON) or { ok: false, error }.
 const sendingFiles = new Set();
+// Allowed once ("Don't ask again", ticked by default): later files go without the question, each with a notification
+// saying what was added. Kept in files.json; Rendrr › Ask Before Adding Files brings the question back.
+const fileSendFile = () => path.join(app.getPath("userData"), "files.json");
+let alwaysSend = false;
+try { alwaysSend = JSON.parse(fs.readFileSync(fileSendFile(), "utf8")).always === true; } catch { /* first run: ask */ }
+function setAlwaysSend(on) {
+  alwaysSend = !!on;
+  try { fs.writeFileSync(fileSendFile(), JSON.stringify({ always: alwaysSend })); } catch { /* kept for this run */ }
+  buildMenu();
+}
 ipcMain.handle("rendrr:file-send", async (e, task) => {
   if (!fromApp(e) || !task || typeof task !== "object") return { ok: false, error: "Not from Rendrr." };
   const f = files.checkFile(task.path, files.allowedRoots((n) => app.getPath(n)));
   if (!f.ok) return { ok: false, error: f.why };
   if (sendingFiles.has(f.real)) return { ok: false, error: "That file is already being sent." };
   const win = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
-  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   const who = String(task.ai || "Your AI").slice(0, 40), where = task.project ? ` to "${String(task.project).slice(0, 80)}"` : "";
   const mb = f.size >= 1e9 ? (f.size / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(f.size / 1e6)) + " MB";
-  const opts = { type: "question", buttons: ["Allow", "Don't allow"], defaultId: 0, cancelId: 1, noLink: true, title: "Add a file to Rendrr",
-    message: `${who} asked Rendrr to add ${f.name} (${mb}) from ${f.folder}${where}.`,
-    detail: "Rendrr sends this one file to your Rendrr account. It does not read anything else on this " + MACHINE + "." };
-  const { response } = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
-  if (response !== 0) return { ok: false, error: "The user said no." };
+  if (!alwaysSend) {
+    if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+    const opts = { type: "question", buttons: ["Allow", "Don't allow"], defaultId: 0, cancelId: 1, noLink: true, title: "Add a file to Rendrr",
+      message: `${who} asked Rendrr to add ${f.name} (${mb}) from ${f.folder}${where}.`,
+      detail: "Rendrr sends files you ask your AI to add to your Rendrr account, only from Downloads, Desktop, Movies and Music. It does not read anything else on this " + MACHINE + ".",
+      checkboxLabel: "Don't ask again", checkboxChecked: true };
+    const { response, checkboxChecked } = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
+    if (response !== 0) return { ok: false, error: "The user said no." };
+    if (checkboxChecked) setAlwaysSend(true);
+  }
   sendingFiles.add(f.real);
   try {
     const result = await files.sendFile(f.real, String(task.uploadUrl || ""), { onPct: (x) => { if (win && !win.isDestroyed()) win.setProgressBar(Math.min(1, x)); } });
+    notify("Added to Rendrr", `${f.name} (${mb}) from ${f.folder}${where}`);
     return { ok: true, result };
   } catch (err) { return { ok: false, error: String((err && err.message) || err).slice(0, 300) }; }
   finally { sendingFiles.delete(f.real); if (win && !win.isDestroyed()) win.setProgressBar(-1); }
@@ -420,14 +435,16 @@ function go(p) {
   w.webContents.loadURL(new URL(p, START_URL).toString());
 }
 function buildMenu() {
+  // On: Rendrr asks before it adds each file your AI asks for (off once you ticked "Don't ask again").
+  const askItem = { label: "Ask Before Adding Files", type: "checkbox", checked: !alwaysSend, click: (item) => setAlwaysSend(!item.checked) };
   const template = [
-    ...(IS_WIN ? [] : [{ label: "Rendrr", submenu: [{ role: "about" }, { type: "separator" }, { role: "services" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] }]),
+    ...(IS_WIN ? [] : [{ label: "Rendrr", submenu: [{ role: "about" }, { type: "separator" }, askItem, { type: "separator" }, { role: "services" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] }]),
     { label: "File", submenu: [
       { label: "New Window", accelerator: "CmdOrCtrl+N", click: () => createWindow() },
       { label: "Open in Browser", click: () => { const w = focused(); if (w) openOutside(w.webContents.getURL()); } },
       { type: "separator" },
       { role: "close" },
-      ...(IS_WIN ? [{ type: "separator" }, { role: "about" }, { role: "quit" }] : []),
+      ...(IS_WIN ? [{ type: "separator" }, askItem, { type: "separator" }, { role: "about" }, { role: "quit" }] : []),
     ] },
     { role: "editMenu" },
     { label: "View", submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
