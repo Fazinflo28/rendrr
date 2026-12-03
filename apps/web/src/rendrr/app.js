@@ -25,7 +25,7 @@ import { TemplatesPage, TemplatePage } from "./templates";
 import { MyTemplatesPage, EarningsPage } from "./market";
 import { EditorPage } from "./editor";
 import { FeedPage, CreatorsPage, AcademyPage } from "./community";
-import { ProfilePage, MyProfilePage } from "./profile";
+import { ProfilePage, MyProfilePage, PortfolioPage } from "./profile";
 import { api } from "./api";
 import { RunningRenders } from "./runs";
 const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } }; // a bad %-escape in a link stays as typed
@@ -49,6 +49,7 @@ const ROUTES = [
   [/^\/creators$/, () => html`<${CreatorsPage} />`, { pub: true }],
   [/^\/academy$/, () => html`<${AcademyPage} />`, { pub: true }],
   [/^\/u\/([^/]+)$/, (m) => html`<${ProfilePage} key=${m[1]} handle=${dec(m[1])} />`, { pub: true }],
+  [/^\/p\/([^/]+)$/, (m) => html`<${PortfolioPage} key=${m[1]} handle=${dec(m[1])} />`, { bare: true, pub: true }],
   [/^\/profile$/, () => html`<${MyProfilePage} />`],
   [/^\/library$/, () => html`<${AssetsPage} section="videos" />`],
   [/^\/assets$/, () => html`<${AssetsPage} section="all" />`],
