@@ -4,7 +4,7 @@ import { notOriginalMessage, OriginalCompleteInput, OriginalUploadInput, PREFIX,
 import type { FastifyInstance } from "fastify";
 import { authenticate } from "../auth";
 import { getOwnedProject } from "../services/projects";
-import { renderResult, renderStatus, startRender, stopRender, targetFromApp } from "../services/render";
+import { activeRenders, renderResult, renderStatus, startRender, stopAllRenders, stopRender, targetFromApp } from "../services/render";
 import { listen, openSse } from "../live";
 import { samplesView, startSamples } from "../services/samples";
 import { approveStoryboard, listStoryboards, startStoryboard, storyboardView } from "../services/storyboard";
@@ -57,6 +57,10 @@ export default async function render(app: FastifyInstance) {
     return r;
   }
 
+  // Every render still waiting or running (the app's "Exports running" list, wherever it was started: here, by the
+  // user's AI, or on another computer). ?projectId= narrows it to one edit.
+  app.get("/renders/active", async (req) => ({ renders: await activeRenders(req.user!.id, String((req.query as { projectId?: unknown }).projectId ?? "") || null) }));
+  app.post("/renders/stop-all", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => stopAllRenders(req.user!.id, String(((req.body ?? {}) as { projectId?: unknown }).projectId ?? "") || null));
   app.get("/renders/:id", async (req) => renderStatus(await ownedRender(req.user!.id, (req.params as { id: string }).id)));
 
   // The Rendrr Mac app: it is open (every 20 s), the finals queued for it, and taking one to save to Downloads.

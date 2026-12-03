@@ -13,6 +13,7 @@ import { MediaBin, SourceMonitor, useLibrary } from "./media";
 import { ColorTab, MaskOverlay, pickColor, useLutData } from "./color";
 import { usePlan } from "./editor/plan";
 import { ExportModal, QualityMenu, RenderPop, qualityChip } from "./export";
+import { showingRender } from "./runs";
 import { AddFootageBox, ReferenceCard, TemplatePicker } from "./editor/footageSide";
 import { MulticamTab } from "./multicam";
 import { OpSlider } from "./controls";
@@ -466,6 +467,9 @@ function EditorInner({ project, reload, ai, keep }) {
     catch (e) { setRender((x) => x && { ...x, stopping: false }); toast(e.message); }
   };
   // Stop pressed before the server gave the render an id: stop it the moment it has one.
+  // Its own card shows this render (with Stop export): the Exports running list leaves it out meanwhile.
+  const shownId = render?.status === "running" ? render.progress?.renderId : null;
+  useEffect(() => showingRender(shownId), [shownId]);
   useEffect(() => { if (render?.stopping && render.progress?.renderId && !render.stopSent) { setRender((x) => x && { ...x, stopSent: true }); api.stopRender(render.progress.renderId).catch(() => {}); } }, [render?.stopping, render?.progress?.renderId]);
   const reconnectDrive = async () => { try { await api.reconnectDriveFile(project.videoId, project.video?.driveFileId); toast("Drive file reconnected", { icon: "drive", tone: "brand" }); startRender("final"); } catch (e) { toast(e.message); } };
 

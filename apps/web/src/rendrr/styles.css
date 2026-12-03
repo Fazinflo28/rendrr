@@ -2440,6 +2440,22 @@ html:has(#render-pop-show) .toasts { bottom: 76px !important; }
   .tp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rpop, .rpop-mini { right: 12px; bottom: 12px; }
 }
+/* Exports running (runs.js): every render still going for the account, wherever started, each with Stop */
+.runs-mini { position: fixed; left: 18px; bottom: 18px; z-index: 300; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: var(--pill); background: rgba(27,28,31,.97); box-shadow: var(--shadow-pop); font-size: 13px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+.runs { position: fixed; left: 18px; bottom: 18px; z-index: 300; width: min(400px, calc(100vw - 24px)); max-height: min(70vh, 520px); display: flex; flex-direction: column; padding: 14px 16px; border-radius: 20px; background: rgba(27,28,31,.97); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: var(--shadow-pop); color: #fff; animation: rpopIn .42s var(--ease-expo); }
+.runs-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.runs-h b { font-size: 14px; line-height: 19px; font-weight: 600; }
+.runs-l { list-style: none; margin: 8px 0 0; padding: 0; overflow: auto; }
+.runs-i { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid rgba(255,255,255,.08); }
+.runs-i:first-child { border-top: 0; }
+.runs-t { flex: 1; min-width: 0; }
+.runs-t b { display: block; font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.runs-t small { display: block; font-size: 12px; line-height: 16px; color: rgba(255,255,255,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.runs-bar { height: 4px; margin: 6px 0 0; }
+.runs-pct { flex: none; width: 36px; text-align: right; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.runs-f { display: flex; justify-content: flex-end; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); }
+@media (max-width: 1023px) { .runs, .runs-mini { left: 12px; bottom: 12px; } }
+@media (max-width: 767px) { html:has(.mnav) .runs, html:has(.mnav) .runs-mini { bottom: calc(var(--mnav-h, 64px) + 12px + env(safe-area-inset-bottom, 0px)); } }
 /* ===== end Design system 2.0: the editor ===== */
 /* ---------- template marketplace (market.js) ---------- */
 /* No play button on any video in Rendrr: hide the browser's own big play button too. */

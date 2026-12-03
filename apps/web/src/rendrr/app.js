@@ -24,6 +24,7 @@ import { EditorPage } from "./editor";
 import { FeedPage, CreatorsPage, AcademyPage } from "./community";
 import { ProfilePage, MyProfilePage } from "./profile";
 import { api } from "./api";
+import { RunningRenders } from "./runs";
 const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } }; // a bad %-escape in a link stays as typed
 const ROUTES = [
   [/^\/(explore|home)?$/, () => html`<${HomePage} />`, { pub: true }],
@@ -343,6 +344,7 @@ function App() {
   const onCloseLogin = () => { const leave = login?.leave; setLogin(null); if (leave || pathname === "/login") go("/explore"); };
   return html`<${NavCtx.Provider} value=${{ route, go }}><${AppCtx.Provider} value=${ctx}>
     ${!page ? null : !guarded && (opts.bare || opts.full) ? page : html`<${Shell} key=${nonce}>${page}<//>`}
+    ${user && !locked && html`<${RunningRenders} user=${user} />`}
     ${update && html`<${UpdateBar} u=${update} />`}
     ${limit && html`<${LimitDialog} message=${limit} onClose=${() => setLimit(null)} />`}
     ${login && !user && html`<${LoginPage} key=${login.mode} initialMode=${login.mode} onClose=${onCloseLogin} after=${(u) => { const f = login.after; setLogin(null); if (pathname === "/login") go("/explore"); if (f) f(u); }} />`}
