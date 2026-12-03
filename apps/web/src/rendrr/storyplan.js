@@ -52,7 +52,7 @@ export function StoryboardsPage() {
 
   const side = html`<aside class="ax-side">
     <${Btn} size="sm" icon="plus" id="sb-new" onClick=${() => setPick(true)}>New storyboard<//>
-    ${VIEWS.map(([v, l, i]) => html`<button key=${v} type="button" class=${"ax-si" + (view === v ? " on" : "")} data-sb=${v} onClick=${() => setView(v)}><span class="tile-ic"><${Icon} name=${i} size="16" /></span>${l}<span class="n">${data.data ? count[v] || "" : ""}</span></button>`)}
+    ${VIEWS.map(([v, l, i]) => html`<button key=${v} type="button" class=${"ax-si" + (view === v ? " on" : "")} data-sb=${v} onClick=${() => setView(v)}><span class=${"tile-ic " + (v === "all" ? "ti-lime" : "ti-dark")}><${Icon} name=${i} size="16" /></span>${l}<span class="n">${data.data ? count[v] || "" : ""}</span></button>`)}
     <div class="sb-foot"><i />Made by Claude, ChatGPT or in the editor</div></aside>`;
 
   const grid = (list) => {
@@ -71,7 +71,7 @@ export function StoryboardsPage() {
     })}</div>`;
   };
 
-  return html`<div class="page wide sbx-page" id="storyboard-page"><div class="ax sbx">${side}<div class="ax-main">
+  return html`<div class="page mkp"><div class="mk-page sbx-page" id="storyboard-page"><div class="ax sbx">${side}<div class="ax-main">
       <div class="ax-cr"><span>Storyboards</span><${Icon} name="chev" size="13" /><b>${VIEWS.find((x) => x[0] === view)[1]}</b>${data.data ? html`<span class="c">${count[view]}</span>` : null}</div>
       <div class="sb-bar"><label class="sb-search"><${Icon} name="search" size="16" /><input id="sb-q" placeholder="Search storyboards, titles and lines" aria-label="Search storyboards" value=${q} onInput=${(e) => setQ(e.target.value)} /></label>
         <span class="sp" /><select class="sb-sel" id="sb-sort" aria-label="Sort" value=${sort} onChange=${(e) => setSort(e.target.value)}><option value="ed">Newest</option><option value="name">Name</option><option value="notes">Most comments</option></select></div>
@@ -82,5 +82,5 @@ export function StoryboardsPage() {
       onClose=${() => { setOpen(null); setN((x) => x + 1); }}
       onSeek=${(t) => go("/editor/" + open.projectId + "?t=" + Math.round((t || 0) * 1000) / 1000)}
       onRenderVideo=${() => go("/editor/" + open.projectId)} />`}
-  </div>`;
+  </div></div>`;
 }
