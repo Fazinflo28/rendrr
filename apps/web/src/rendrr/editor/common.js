@@ -82,7 +82,7 @@ const RAIL = [["media", "Media", "rMedia"], ["audio", "Audio", "rAudio"], ["text
 const PANEL_TOOLS = Object.fromEntries(RAIL.map(([k, l, ic]) => [k, [l, ic]]));
 // A tab remembered from the old layout opens Media (the clip's settings are in the inspector now).
 const railTab = (t) => (t === null ? null : PANEL_TOOLS[t] ? t : "media");
-const ASPECT_NAMES = { "9:16": "Reels, TikTok, Shorts", "16:9": "YouTube, broadcast", "4:5": "Instagram feed", "1:1": "Square" };
+const ASPECT_NAMES = { "9:16": "Reels, TikTok, Shorts", "16:9": "YouTube, broadcast", "4:5": "Instagram feed", "1:1": "Square", "16:10": "Mac screen, demos" };
 const r2 = (n) => Math.round(n * 100) / 100;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 

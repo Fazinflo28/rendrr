@@ -55,7 +55,7 @@ type Ctx = ToolCtx;
 
 const MAX_CHARS = 24_000; // ~6k tokens
 export const clip = (s: string) => (s.length > MAX_CHARS ? s.slice(0, MAX_CHARS) + "\n…(cut to stay short; ask for a narrower range)" : s);
-const actorFor = (c: Ctx, toolName: string, input: unknown): ChangeActor => ({ kind: c.ai === "chatgpt" ? "chatgpt" : "claude", userId: c.userId, ai: c.aiName, toolName, input });
+const actorFor = (c: Ctx, toolName: string, input: unknown): ChangeActor => ({ kind: c.ai === "chatgpt" ? "chatgpt" : c.ai === null ? "user" : "claude", userId: c.userId, ai: c.aiName, toolName, input });
 const aiName = (c: Ctx) => (c.ai === "chatgpt" ? "ChatGPT" : "Claude");
 const WEB = () => (process.env.PUBLIC_WEB_URL || "").replace(/\/$/, "");
 
@@ -515,6 +515,19 @@ async function pickAnswer(p: Pick, made: boolean): Promise<ToolOut> {
   const order = new Map(p.videoIds.map((id, k) => [id, k]));
   vs.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
   return { text: `From ${where}, ${vs.length} ${vs.length === 1 ? "file" : "files"}${p.done ? " (the user is done)" : " so far"}:\n${vs.map((v) => `- ${footageText(v, { projectId: p.projectId })}`).join("\n")}${coming ? `\n${coming.trim()}` : ""}${failed}\n${p.done ? "" : left}`.trim(), data: { pickId: p.id, videoIds: vs.map((v) => v.id), statuses: vs.map((v) => v.status) } };
+}
+
+/**
+ * A copy of an edit in another shape, reframed (the person's own change, from the Storyboard page): the same steps as
+ * create_project with fromProjectId, aspect and reframe. The first edit is untouched. Returns the copy's id.
+ */
+export async function copyInShape(userId: string, srcId: string, aspect: Aspect): Promise<string> {
+  const c: Ctx = { userId, ai: null, aiName: "You" };
+  const src = await getOwnedProject(userId, srcId);
+  const p = await copyProject(userId, src.id, { name: `${src.name} (${aspect})`.slice(0, 200), folderId: src.folderId }, { actorKind: "user" });
+  const st = await startEdits(p, { aspect, reframe: true });
+  if (st.edits.length) await applyEdits(c, p.id, st.edits, `A ${aspect} version of "${src.name}" for its storyboard.`, { projectId: p.id });
+  return p.id;
 }
 
 export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolOut>> = {

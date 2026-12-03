@@ -1,12 +1,13 @@
 import { AppError, applyTimelineChange, matteBlockUrls, notFound, projectChannel, restoreVersion, signGet } from "@rendrr/core";
 import { prisma, Prisma } from "@rendrr/db";
-import { COMMENT_IMAGES_MAX, CommentImageInput, PinCoord, CreateFolderInput, CreateProjectInput, DrawingInput, UseFootageInput, ProjectCommentInput, RenameFolderInput, UpdateProjectInput, type Snapshot, type Timeline } from "@rendrr/shared";
+import { ASPECTS, COMMENT_IMAGES_MAX, CommentImageInput, PinCoord, CreateFolderInput, CreateProjectInput, DrawingInput, UseFootageInput, ProjectCommentInput, RenameFolderInput, UpdateProjectInput, type Snapshot, type Timeline } from "@rendrr/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { faceTracks, skinFaceAreas, speakerCentres } from "../services/color";
 import { createCanvas } from "../services/canvas";
 import { autoPlan, syncAngle } from "../services/multicam";
 import { authenticate } from "../auth";
+import { copyInShape } from "../tools";
 import { listen, openSse } from "../live";
 import { activityOut, commentOut, folderOut, noteOut, projectOut, styleOut } from "../serialize";
 import { projectChat } from "../services/aiChat";
@@ -129,6 +130,15 @@ export default async function projects(app: FastifyInstance) {
     const fidelity = b.fidelity === "pixel" || b.fidelity === "style" ? b.fidelity : "timing";
     const r = await compareToReference(req.user!.id, { projectId: (req.params as { id: string }).id, fidelity, frames: b.frames !== false, from: typeof b.from === "number" ? b.from : undefined, to: typeof b.to === "number" ? b.to : undefined });
     return { text: r.text, sheets: r.images ?? [], ...(r.data ?? {}) };
+  });
+
+  // The same edit in another shape, reframed: a new edit (the Storyboard page draws a storyboard in the shape picked).
+  app.post("/projects/:id/shape", async (req) => {
+    const { aspect } = z.object({ aspect: z.enum(ASPECTS) }).parse(req.body);
+    const src = await getOwnedProject(req.user!.id, (req.params as { id: string }).id);
+    if (src.aspect === aspect) return projectOut(src);
+    const id = await copyInShape(req.user!.id, src.id, aspect);
+    return projectOut(await getOwnedProject(req.user!.id, id));
   });
 
   app.post("/projects", async (req) => {

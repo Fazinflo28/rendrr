@@ -76,7 +76,7 @@ export const LibraryFolderInput = z.object({ name: folderName, parentId: id.null
 /** Rename, or move inside another folder (parentId null: to the top of the library). */
 export const LibraryFolderPatchInput = z.object({ name: folderName.optional(), parentId: id.nullable().optional() }).refine((b) => b.name !== undefined || b.parentId !== undefined, "Send a new name or where to move the folder.");
 export const MoveVideosInput = z.object({ videoIds: z.array(id).min(1, "Pick at least one video.").max(200), libraryFolderId: id.nullable() });
-export const FolderProjectInput = z.object({ name: z.string().max(200).optional().nullable(), folderId: id.optional().nullable(), aspect: z.enum(["16:9", "9:16", "1:1", "4:5"]).optional() });
+export const FolderProjectInput = z.object({ name: z.string().max(200).optional().nullable(), folderId: id.optional().nullable(), aspect: z.enum(["16:9", "9:16", "1:1", "4:5", "16:10"]).optional() });
 export const LocalProgressInput = z.object({ status: z.enum(["previewing", "uploading", "paused", "failed"]), progress: z.number().min(0).max(100).optional(), error: z.string().max(300).optional() });
 export const LocalCompleteInput = z.object({
   seconds: z.number().min(0.1).max(24 * 3600),

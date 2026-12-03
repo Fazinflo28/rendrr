@@ -70,7 +70,7 @@ export function ViewerPrice({ g, onUse, onBuy, onSave, onForget, onPrice, busy }
 /** One template in a list page: its still, name, creator and price. */
 function TemplateRow({ g, right, onOpen }) {
   return html`<div class="mk-row" role="button" tabindex="0" onClick=${onOpen} onKeyDown=${(e) => e.key === "Enter" && onOpen?.()}>
-    <div class="mk-thumb" style=${{ aspectRatio: { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5" }[g.ori] || "9 / 16" }}>${g.poster ? html`<img src=${g.poster} alt="" />` : g.video ? html`<video src=${g.video + "#t=0.1"} muted playsinline preload="metadata" />` : html`<span class="gava">${initials(g.author)}</span>`}</div>
+    <div class="mk-thumb" style=${{ aspectRatio: { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5", "16:10": "16 / 10" }[g.ori] || "9 / 16" }}>${g.poster ? html`<img src=${g.poster} alt="" />` : g.video ? html`<video src=${g.video + "#t=0.1"} muted playsinline preload="metadata" />` : html`<span class="gava">${initials(g.author)}</span>`}</div>
     <div class="col grow" style="gap:4px;min-width:0"><b class="mk-name">${g.title}</b><span class="t-small muted">${g.mine ? "By you" : "by " + g.author}${g.savedAt ? " · saved " + fmtAgo(g.savedAt) : ""}</span><span><${PriceTag} g=${g} /></span></div>
     ${right}
   </div>`;

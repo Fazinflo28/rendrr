@@ -26,7 +26,7 @@ export type PublicBreakdown = {
 const s1 = (n: number) => `${Math.round(n * 10) / 10} s`;
 const span = (a: number, b: number) => `${Math.round(a * 10) / 10} to ${Math.round(b * 10) / 10} s`;
 const clip = (s: string, n = 140) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-const SHAPE: Record<string, string> = { "9:16": "Vertical (9:16)", "16:9": "Landscape (16:9)", "1:1": "Square (1:1)", "4:5": "Portrait (4:5)" };
+const SHAPE: Record<string, string> = { "9:16": "Vertical (9:16)", "16:9": "Landscape (16:9)", "1:1": "Square (1:1)", "4:5": "Portrait (4:5)", "16:10": "Mac screen (16:10)" };
 const KIND: Record<string, string> = { "talking head": "Talking head", "motion graphics": "Motion graphics", footage: "Camera footage", mixed: "Camera and graphics" };
 /** Ids, keys, links and emails never leave the server, whatever the AI wrote in its notes. */
 const clean = (s: string) => s.replace(/https?:\/\/\S+/gi, "").replace(/\S+@\S+\.\S+/g, "").replace(/\bc[a-z0-9]{20,}\b/g, "").replace(/\s{2,}/g, " ").trim();

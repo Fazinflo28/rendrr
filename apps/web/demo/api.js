@@ -181,6 +181,7 @@ Object.assign(api, {
   },
   listSamples: async (projectId) => (demoSamples[projectId] || []).slice(0, 4),
   // Storyboard mode (demo): a board with Claude's panels, or six of Rendrr's own; the style sheet as the worker reads it.
+  shapeCopy: async (id, aspect) => { const p = await getProject(id); if (p.aspect === aspect) return p; return createProject({ videoId: p.videoId, name: `${p.name} (${aspect})`, aspect, folderId: p.folderId }); },
   renderStoryboard: async (projectId, req = {}, onProgress) => {
     const steps = ["Reading timeline", "Measuring loudness", "Drawing the storyboard", "Packing the board"];
     for (let i = 0; i < steps.length; i++) { onProgress?.({ step: i, steps, percent: Math.round((i / steps.length) * 100) }); await wait(200); }

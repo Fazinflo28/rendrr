@@ -123,7 +123,7 @@ function Icon({ name, size }) {
 const Btn = ({ kind = "primary", size = "", icon, children, className = "", ...rest }) => html`<button class=${["btn", kind, size, icon && !children ? "icon" : "", className].join(" ")} ...${rest}>${icon && html`<${Icon} name=${icon} />`}${children}</button>`;
 const Toggle = ({ on, onChange, id, label }) => html`<button id=${id} role="switch" aria-checked=${!!on} aria-label=${label} class=${"toggle" + (on ? " on" : "")} onClick=${() => onChange(!on)} />`;
 // JS masonry: fills every column edge to edge (shortest column first), unlike CSS columns which leave trailing columns empty.
-const ORI_H = { "9:16": 16 / 9, "16:9": 9 / 16, "1:1": 1, "4:5": 5 / 4 };
+const ORI_H = { "9:16": 16 / 9, "16:9": 9 / 16, "1:1": 1, "4:5": 5 / 4, "16:10": 10 / 16 };
 // The column count is measured before the first paint (a layout effect), so the tiles never show in a wrong count first.
 const useIsoLayout = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 function Masonry({ items, render, oriOf, colWidth = 230, gap = 6 }) {

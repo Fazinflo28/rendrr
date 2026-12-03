@@ -689,7 +689,7 @@ function NewProjectModal({ onClose, onCreated, styleId, folderId, videoIds: init
     ${scratch ? html`<p class="t-small muted" id="np-scratch-note">A blank canvas your AI builds the video on.</p>
       <div class="row wrap" style="gap:12px">
         <${Field} label="Length (seconds)" id="np-seconds"><input id="np-seconds" class="input" type="number" min="1" max="3600" step="1" value=${secs} onInput=${(e) => setSecs(e.target.value)} style="width:120px" /><//>
-        <${Field} label="Shape" id="np-shape"><${Seg} size="sm" id="np-shape" value=${shape} options=${["16:9", "9:16", "1:1", "4:5"].map((v) => ({ value: v, label: v }))} onChange=${setShape} /><//>
+        <${Field} label="Shape" id="np-shape"><${Seg} size="sm" id="np-shape" value=${shape} options=${["16:9", "16:10", "9:16", "1:1", "4:5"].map((v) => ({ value: v, label: v }))} onChange=${setShape} /><//>
         <${Field} label="Background" id="np-color"><input id="np-color" type="color" value=${color} onInput=${(e) => setColor(e.target.value.toUpperCase())} aria-label="Background colour" style="width:48px;height:36px;padding:0;border:none;background:none" /><//>
       </div>` : html`<${Field} label="Footage" id="np-videos"><div class="col" style="gap:10px"><${Async} q=${vq} skeleton=${html`<${Skeleton} rows=${3} card=${false} />`}>${() => html`<${VideoOrderPicker} videos=${shown} value=${videoIds} onChange=${setVideoIds} />`}<//>${addRow}
         ${wait && html`<p class="t-small muted" id="np-wait">${wait}. The editor opens when it is ready.</p>`}</div><//>`}
@@ -802,7 +802,7 @@ const RAW_LOOK = { ori: ["16:9", "9:16", "1:1"], type: "raw", captionLook: "clea
 function StyleVideo({ s: given, ori, className = "", style }) {
   const s = given || RAW_LOOK;
   const o = ori && s.ori.includes(ori) ? ori : (ori === "All" || !ori ? s.ori[0] : ori);
-  const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5" }[o];
+  const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5", "16:10": "16 / 10" }[o];
   // For now every sample video is a plain black frame (the real videos and pictures go in later): nothing to load or animate.
   if (BLACK_MEDIA) return html`<div class=${"sv sv-black " + className} style=${{ ...(className.includes("fill") ? { aspectRatio: ar } : {}), ...style }} aria-hidden="true"><div class="sv-fr" style=${{ aspectRatio: ar }} /></div>`;
   const person = (extra = "") => html`<div class=${"sv-person " + extra}><i class="sv-head" /><i class="sv-body" /></div>`;
@@ -830,7 +830,7 @@ function StyleVideo({ s: given, ori, className = "", style }) {
   return html`<div class=${"sv " + className} style=${{ ...(className.includes("fill") ? { aspectRatio: ar } : {}), ...style }} aria-hidden="true"><div class=${"sv-fr " + s.type} style=${{ aspectRatio: ar }}>${(scene[s.type] || scene["talking-head"])()}</div></div>`;
 }
 const StyleArt = ({ s }) => html`<div class="style-art"><${StyleVideo} s=${s} /></div>`;
-const ORI_LABEL = { "9:16": "Vertical", "16:9": "Horizontal", "1:1": "Square", "4:5": "Portrait" };
+const ORI_LABEL = { "9:16": "Vertical", "16:9": "Horizontal", "1:1": "Square", "4:5": "Portrait", "16:10": "Mac screen" };
 function StylesPage() { return html`<${CreatePage} cat="clipping" />`; }
 /* ---------- /create/:cat: a full-width wall of community videos in that category (like, recreate) ---------- */
 function CreatePage({ cat }) {
@@ -917,7 +917,7 @@ const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : 
 // on it; the window plays it with sound and controls. One whose export is still being made shows the style's preview.
 function GalleryVideo({ g, big }) {
   const ref = useRef(null); const near = useNear(ref, !big && !!g.video);
-  const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5" }[g.ori] || "9 / 16";
+  const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5", "16:10": "16 / 10" }[g.ori] || "9 / 16";
   if (!g.video) return html`<${StyleVideo} s=${g.style} ori=${g.ori} className=${big ? "modal-sv" : "fill"} />`;
   // Without a still, the first frame (#t=0.1) stands in for it.
   const src = g.poster ? g.video : g.video + "#t=0.1";
@@ -948,7 +948,7 @@ const GvIcon = ({ d }) => html`<svg viewBox="0 0 24 24" width="18" height="18" a
 function ViewerPlayer({ g }) {
   const wrap = useRef(null), vid = useRef(null), clock = useRef(null), scrub = useRef(null);
   const [paused, setPaused] = useState(false), [muted, setMuted] = useState(false), [pop, setPop] = useState(null);
-  const ar = { "9:16": 9 / 16, "16:9": 16 / 9, "1:1": 1, "4:5": 4 / 5 }[g.ori] || 9 / 16;
+  const ar = { "9:16": 9 / 16, "16:9": 16 / 9, "1:1": 1, "4:5": 4 / 5, "16:10": 16 / 10 }[g.ori] || 9 / 16;
   const src = g.poster ? g.video : g.video + "#t=0.1";
   const paint = () => {
     const v = vid.current, w = wrap.current; if (!v || !w) return;

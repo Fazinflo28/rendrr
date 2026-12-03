@@ -13,10 +13,25 @@ const approved = (b) => b.board.status === "approved";
 const openCount = (b) => (b.comments || []).filter((c) => !c.resolved).length;
 const stateOf = (b) => (approved(b) ? "Approved" : b.status === "done" ? "In review" : b.status === "failed" ? "Did not draw" : "Drawing " + (b.percent || 0) + "%");
 
-// Pick the edit a new storyboard is drawn from.
-function PickEdit({ edits, onClose, onPick }) {
-  return html`<${Modal} title="New storyboard" sub="Pick the edit to storyboard. Rendrr draws its key frames, then you comment on any frame." onClose=${onClose}>
-    ${edits.length ? html`<div class="sp-edits">${edits.map((e) => html`<button key=${e.id} type="button" class="sp-edit" data-edit=${e.id} onClick=${() => onPick(e)}><${Icon} name="film" size="16" /><span class="grow">${e.name || "Untitled edit"}</span><small>${e.aspect || ""}</small><${Icon} name="chev" size="14" /></button>`)}</div>`
+// A new storyboard: its shape first, then the edit it is drawn from. An edit of another shape is copied in the shape
+// picked and reframed (the first edit is untouched), and the storyboard is drawn from the copy.
+export const SB_FORMATS = [
+  ["16:10", "Mac screen", "Demos, apps, screen recordings", 16, 10],
+  ["16:9", "YouTube", "Long form, widescreen", 16, 9],
+  ["9:16", "Vertical", "Reels, TikTok, Shorts", 9, 16],
+  ["1:1", "Square", "Feed posts", 1, 1],
+];
+function NewStoryboard({ edits, onClose, onPick }) {
+  const [fmt, setFmt] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const pickEdit = async (e) => { setBusy(e.id); try { await onPick(e, fmt); } finally { setBusy(null); } };
+  const shapeBox = (w, h) => { const m = Math.max(w, h); return html`<i class="sp-ar" style=${{ width: Math.round((30 * w) / m) + "px", height: Math.round((30 * h) / m) + "px" }} />`; };
+  if (!fmt) return html`<${Modal} title="New storyboard" sub="Pick the format. Rendrr draws the key frames in it, then anyone can comment on any frame." onClose=${onClose}>
+    <div class="sp-fmts" id="sb-formats">${SB_FORMATS.map(([a, l, d, w, h]) => html`<button key=${a} type="button" class="sp-fmt" data-aspect=${a} onClick=${() => setFmt(a)}>${shapeBox(w, h)}<b>${a}</b><span>${l}</span><small>${d}</small></button>`)}</div>
+  <//>`;
+  return html`<${Modal} title=${"New " + fmt + " storyboard"} sub="Pick the edit to storyboard. An edit in another shape gets a reframed copy in this one; the edit itself stays as it is." onClose=${onClose}>
+    <button type="button" class="link sp-back" onClick=${() => setFmt(null)}><${Icon} name="back" size="13" />Change format</button>
+    ${edits.length ? html`<div class="sp-edits">${edits.map((e) => { const same = (e.aspect || "16:9") === fmt; return html`<button key=${e.id} type="button" class="sp-edit" data-edit=${e.id} disabled=${!!busy} onClick=${() => pickEdit(e)}><${Icon} name="film" size="16" /><span class="grow">${e.name || "Untitled edit"}</span><small>${busy === e.id ? (same ? "Opening…" : "Making the " + fmt + " copy…") : same ? fmt : (e.aspect || "16:9") + " → " + fmt + " copy"}</small><${Icon} name="chev" size="14" /></button>`; })}</div>`
       : html`<${EmptyState} icon="film" title="No edits yet" text="Start an edit first, then storyboard it here or ask Claude to." />`}
   <//>`;
 }
@@ -62,7 +77,7 @@ export function StoryboardsPage() {
         <span class="sp" /><select class="sb-sel" id="sb-sort" aria-label="Sort" value=${sort} onChange=${(e) => setSort(e.target.value)}><option value="ed">Newest</option><option value="name">Name</option><option value="notes">Most comments</option></select></div>
       <${Async} q=${data} skeleton=${html`<${GridSkeleton} n=${6} />`}>${(d) => grid(d.boards)}<//>
     </div></div>
-    ${pick && html`<${PickEdit} edits=${data.data?.edits || []} onClose=${() => setPick(false)} onPick=${(e) => { setPick(false); setOpen({ projectId: e.id, id: null }); }} />`}
+    ${pick && html`<${NewStoryboard} edits=${data.data?.edits || []} onClose=${() => setPick(false)} onPick=${async (e, fmt) => { try { const p = (e.aspect || "16:9") === fmt ? e : await api.shapeCopy(e.id, fmt); setPick(false); if (p.id !== e.id) toast(`Made a ${fmt} copy of "${e.name}" for the storyboard`, { icon: "check", tone: "brand" }); setOpen({ projectId: p.id, id: null }); } catch (err) { toast(err.message || "That did not work. Try again.", { icon: "alert" }); } }} />`}
     ${open && html`<${StoryboardWindow} projectId=${open.projectId} initialId=${open.id} toast=${toast}
       onClose=${() => { setOpen(null); setN((x) => x + 1); }}
       onSeek=${(t) => go("/editor/" + open.projectId + "?t=" + Math.round((t || 0) * 1000) / 1000)}

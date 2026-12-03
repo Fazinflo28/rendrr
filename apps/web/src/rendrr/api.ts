@@ -527,6 +527,8 @@ export const api: any = {
     const started = await post(`/projects/${enc(projectId)}/storyboards`, req);
     return (await followRender(started, "The storyboard", 10, onProgress))?.samples ?? null;
   },
+  /** The same edit in another shape, reframed (a new edit; the same edit back when it is already that shape). */
+  shapeCopy: (projectId: string, aspect: string) => post(`/projects/${enc(projectId)}/shape`, { aspect }),
   listStoryboards: async (projectId: string) => (await get(`/projects/${enc(projectId)}/storyboards`)).boards || [],
   getStoryboard: (renderId: string) => get(`/storyboards/${enc(renderId)}`),
   approveStoryboard: (renderId: string, approved = true) => post(`/storyboards/${enc(renderId)}/approve`, { approved }),
