@@ -1462,6 +1462,7 @@ function ClientReviewPage({ token }) {
         <div class="rv2-crumb">${r.showLogo && r.logo && r.brand ? html`<span class="hs">${r.brand}</span><${Icon} name="chev" size="12" />` : null}<span class="muted">${r.folder ? r.folder.name + " · " + r.items.length + (r.items.length === 1 ? " video" : " videos") : r.project.name}</span>${r.folder && cur ? html`<${Icon} name="chev" size="12" /><b>${cur.name}</b>` : null}</div>
         ${versionPicker}
         <span class="rv2-sp" />
+        ${r.brand && html`<span class="rv2-by hide-s">Shared by ${r.brand}</span>`}
         ${r.allowDownload && html`<${Btn} kind="secondary" size="sm" icon="download" id="rv-download" onClick=${download}>Download<//>`}
         ${backBtn}
         <div class="rv-decide rv-acts rv2-acts">${r.approved ? html`<span class="rv2-appr done" id="rv-approved"><${Icon} name="check" size="14" />Approved v${r.version}</span>` : html`<${Btn} kind="secondary" size="sm" id="rv-changes" onClick=${() => setChanges(true)}>Request changes<//><${Btn} size="sm" id="rv-approve" icon="check" disabled=${busy === "approve"} onClick=${approve}>${busy === "approve" ? "Saving…" : "Approve"}<//>`}</div>
@@ -1500,7 +1501,7 @@ function ClientReviewPage({ token }) {
           </div>` : html`
           <div class="rv2-fh" role="group" aria-label="Show">${[["all", "All"], ["open", "Open"], ["done", "Resolved"]].map(([k, l]) => html`<button key=${k} type="button" data-filter=${k} class=${filter === k ? "on" : ""} aria-pressed=${filter === k} onClick=${() => setFilter(k)}>${l}<span>${counts[k]}</span></button>`)}</div>
           <div class="pb list rv2-list" ref=${listRef}>${shown.length === 0 ? html`<div class="rv2-empty"><span class="ico"><${Icon} name="bubble" size="20" /></span><b>${r.comments.length ? "Nothing here" : "No comments yet"}</b><p class="t-small muted">${r.comments.length ? "Try another filter." : "Click the video to pin one on the picture, or write below."}</p></div>` : shown.map((c) => html`<div key=${c.id} data-c=${c.id} class=${"li click rv2-c" + (c.resolved ? " done" : "") + (hl === c.id ? " hl" : "")} role="button" tabindex="0" onClick=${() => showComment(c)} onKeyDown=${(e) => { if (e.key === "Enter") showComment(c); }}>
-            <div class="rv2-ch"><span class="rv2-av" style=${{ "--av": avColor(c.author) }}>${initials(nameLetters(c.author))}</span><b>${c.author || "Someone"}</b><small>${fmtAgo(c.at)}</small>${c.resolved ? html`<span class="rv2-rs"><${Icon} name="check" size="12" />Resolved</span>` : null}</div>
+            <div class="rv2-ch"><span class="rv2-av" style=${{ "--av": avColor(c.author) }}>${initials(nameLetters(c.author))}</span><b>${c.author || "Someone"}</b><small>${fmtAgo(c.at)}</small><span class="rv2-no mono">#${r.comments.indexOf(c) + 1}</span>${c.resolved ? html`<span class="rv2-rs"><${Icon} name="check" size="12" />Resolved</span>` : null}</div>
             <p class="t">${c.time > 0 ? html`<span class="rv2-tc mono">${isPinned(c) ? html`<${Icon} name="flag" size="11" />` : html`<${Icon} name="clock" size="11" />`}${fmtTime(c.time)}</span>` : null}${c.text}</p>
           </div>`)}</div>
           <div class="rv-compose rv2-in" id="rv-compose">
