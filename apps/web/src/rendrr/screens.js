@@ -12,7 +12,10 @@ import { BrandLogo } from "./brandLogos";
 import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
 import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
+import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, NewOnRendrr, LaunchDeals, ClaudeMcp, FadeWall, SiteFooter, OnScreen, useConnect } from "./launch";
 const IS_PROD = process.env.NODE_ENV === "production";
+// Placeholder media: sample videos and community cards show a black frame until the real videos and pictures are added.
+const BLACK_MEDIA = true;
 
 /* ---------- login: a centred box over Explore (a tall 9:16 sample video on the left with just its title and one line,
    the form on the right). Phones: the form alone, in the middle of the screen. ---------- */
@@ -92,7 +95,7 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
 /* ---------- app shell: one top bar (Higgsfield-style), no side rail ---------- */
 // The header holds Explore and the categories only (Higgsfield's layout). Projects and Assets moved to icon buttons
 // beside Add footage (and stay in the phone tab bar and the profile menu).
-const TOP = [["/explore", "Explore"]];
+const TOP = [["/explore", "Explore"], ["/projects", "Projects"], ["/storyboard", "Storyboard"], ["/short-form", "Short form"], ["/long-form", "Long form"], ["/templates", "Templates"], ["/connect", "MCP"]];
 const RIGHT_ICONS = [["/projects", "Projects", "projects"], ["/assets", "Assets", "library"]];
 const CAT_ORDER = ["talking-head", "ads", "podcast", "clipping", "motion-graphics", "ugc", "documentary", "screen-tutorials", "brainrot"];
 const catRank = (c) => { const i = CAT_ORDER.indexOf(c.slug); return i < 0 ? CAT_ORDER.length : i; };
@@ -134,28 +137,30 @@ function Shell({ children }) {
   // While the session is checked: nothing where the account buttons go, and the signed-in frame if it was signed in.
   const pending = !user && auth === "checking"; const looksIn = !!user || (pending && wasIn);
   const [q, setQ] = useState(""); const [hits, setHits] = useState(null); const [menu, setMenu] = useState(false); const [sOpen, setSOpen] = useState(false);
-  const cq = useAsync(() => api.getCategories(), []);
   useEffect(() => { if (!q.trim()) { setHits(null); return; } let on = true; api.search(q).then((r) => on && setHits(r)).catch(() => on && setHits([])); return () => { on = false; }; }, [q]);
   useEffect(() => { const k = () => { setMenu(false); setHits(null); setSOpen(false); }; window.addEventListener("click", k); return () => window.removeEventListener("click", k); }, []);
   const setDemo = (m) => { api.demo.mode = m; toast(m === "ready" ? "Demo: normal data" : m === "empty" ? "Demo: empty states on" : "Demo: error states on"); go(route, true); };
   const isOn = (p) => (p === "/explore" ? route === "/explore" || route === "/home" : p === "/assets" ? route.startsWith("/assets") || route.startsWith("/library") : route.startsWith(p));
   return html`<div class=${"shell" + (looksIn ? " in" : "")}>
+    <${LaunchStrip} />
     <header class="top">
-      <button class="logo" aria-label="Rendrr home" title="Rendrr" onClick=${() => go("/explore")}><${AppIcon} size=${36} /></button>
-      <${CommunityMenu} />
+      <button class="logo" aria-label="Rendrr home" title="Rendrr" onClick=${() => go("/explore")}><${AppIcon} size=${40} lime /></button>
+      <${NewDrops} />
       <nav class="topnav" aria-label="Main">
-        ${TOP.map(([p, l]) => html`<button key=${p} class=${"nav" + (isOn(p) ? " on" : "")} data-tip=${l} onClick=${() => go(p)}>${l}</button>`)}
-        ${[...(cq.data || api.CATEGORIES)].sort((a, b) => catRank(a) - catRank(b)).map((c) => html`<button key=${c.slug} class=${"nav" + (route === "/create/" + c.slug ? " on" : "")} data-tip=${c.label} data-cat=${c.slug} onClick=${() => go("/create/" + c.slug)}>${c.label}</button>`)}
+        ${TOP.map(([p, l]) => html`<button key=${p} class=${"nav" + (isOn(p) ? " on" : "")} data-tip=${l} data-nav=${l} onClick=${() => go(p)}>${l}</button>`)}
+        <${CommunityMenu} />
+        <button class=${"nav" + (isOn("/academy") ? " on" : "")} data-nav="Learn" onClick=${() => go("/academy")}>Learn</button>
+        <div class="search-wrap" onClick=${(e) => e.stopPropagation()}>
+          <button class=${"nav icon" + (sOpen ? " on" : "")} id="search-btn" aria-label="Search" onClick=${() => setSOpen((o) => !o)}><${Icon} name="search" size="18" /></button>
+          ${sOpen && html`<div class="search pop"><${Icon} name="search" /><input id="search" class="input sm" autoFocus placeholder="Search footage, projects, styles" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search" />
+            ${hits && html`<div class="search-pop">${hits.length === 0 ? html`<p class="muted t-small" style="padding:8px 16px">Nothing matches "${q}"</p>` : hits.map((h) => html`<button key=${h.kind + h.id} onClick=${() => { requireUser(() => go(h.path)); setQ(""); setSOpen(false); }}><${Icon} name=${h.kind === "Footage" ? "film" : h.kind === "Project" ? "projects" : h.kind === "Edit" ? "scissors" : "styles"} size="16" />${h.name}<span class="kind">${h.kind}</span></button>`)}</div>`}</div>`}
+        </div>
       </nav>
       <div class="grow" />
-      <div class="search-wrap" onClick=${(e) => e.stopPropagation()}>
-        <button class=${"nav icon" + (sOpen ? " on" : "")} id="search-btn" aria-label="Search" onClick=${() => setSOpen((o) => !o)}><${Icon} name="search" size="18" /></button>
-        ${sOpen && html`<div class="search pop"><${Icon} name="search" /><input id="search" class="input sm" autoFocus placeholder="Search footage, projects, styles" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search" />
-          ${hits && html`<div class="search-pop">${hits.length === 0 ? html`<p class="muted t-small" style="padding:8px 16px">Nothing matches "${q}"</p>` : hits.map((h) => html`<button key=${h.kind + h.id} onClick=${() => { requireUser(() => go(h.path)); setQ(""); setSOpen(false); }}><${Icon} name=${h.kind === "Footage" ? "film" : h.kind === "Project" ? "projects" : h.kind === "Edit" ? "scissors" : "styles"} size="16" />${h.name}<span class="kind">${h.kind}</span></button>`)}</div>`}</div>`}
-      </div>
+      <button class=${"price-link" + (route.startsWith("/pricing") ? " on" : "")} id="pricing-btn" onClick=${() => go("/pricing")}><${Icon} name="zap" size="16" />Pricing<span class="tag">74% off</span></button>
+      <button class=${"dl-link hide-phone" + (route.startsWith("/download") ? " on" : "")} id="download-btn" aria-label="Download the Rendrr app" onClick=${() => go("/download")}><${Icon} name="download" size="16" /><span class="t">Download</span><span class="os"><${BrandLogo} brand="apple" size=${13} bare /><${BrandLogo} brand="windows" size=${13} bare /></span></button>
       ${user ? html`
-        ${RIGHT_ICONS.map(([p, l, i]) => html`<button key=${p} class=${"nav icon hide-phone" + (isOn(p) ? " on" : "")} data-tip=${l} aria-label=${l} title=${l} onClick=${() => go(p)}><${Icon} name=${i} size="18" /></button>`)}
-        <${Btn} size="sm" icon="plus" id="upload" onClick=${openAdd}>Add footage<//>
+        <${Btn} size="sm" icon="plus" id="upload" className="start-edit" onClick=${openAdd}>Start an edit<//>
         <div style="position:relative" onClick=${(e) => e.stopPropagation()}>
           <button class="avatar" id="profile" aria-label="Profile menu" onClick=${() => setMenu((m) => !m)}>${user?.photo ? html`<img src=${user.photo} alt="" />` : initials(user?.name)}</button>
           ${menu && html`<div class="menu">
@@ -170,7 +175,7 @@ function Shell({ children }) {
           </div>`}
         </div>`
       : pending ? (wasIn ? html`<span class="avatar skeleton" aria-hidden="true" />` : null)
-      : html`<${Btn} kind="ghost" size="sm" id="download-btn" icon="download" onClick=${() => go("/download")}>Download<//><${Btn} kind="ghost" size="sm" id="pricing-btn" onClick=${() => go("/pricing")}>Pricing<//><${Btn} kind="secondary" size="sm" id="login-btn" onClick=${() => openLogin()}>Log in<//><${Btn} size="sm" id="signup-btn" onClick=${() => openLogin(null, "signup")}>Sign up<//>`}
+      : html`<${Btn} kind="secondary" size="sm" id="login-btn" onClick=${() => openLogin()}>Log in<//><${Btn} size="sm" icon="plus" id="signup-btn" className="start-edit" onClick=${() => openLogin(null, "signup")}>Start an edit<//>`}
     </header>
     <main class="main" ref=${mainRef}>${children}</main>
     ${looksIn && html`<nav class="mnav" aria-label="Main">
@@ -179,6 +184,7 @@ function Shell({ children }) {
         : html`<button key=${l} class="mtab add" data-mtab="Add" aria-label="Add footage" onClick=${openAdd}><i><${Icon} name="plus" size="20" /></i></button>`)}
     </nav>`}
     ${addOpen && html`<${AddFootageModal} onClose=${closeAdd} initialKind=${addOpen.kind} folder=${addOpen.folder} />`}
+    <${ConnectHost} /><${OfferHost} />
   </div>`;
 }
 
@@ -797,6 +803,8 @@ function StyleVideo({ s: given, ori, className = "", style }) {
   const s = given || RAW_LOOK;
   const o = ori && s.ori.includes(ori) ? ori : (ori === "All" || !ori ? s.ori[0] : ori);
   const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5" }[o];
+  // For now every sample video is a plain black frame (the real videos and pictures go in later): nothing to load or animate.
+  if (BLACK_MEDIA) return html`<div class=${"sv sv-black " + className} style=${{ ...(className.includes("fill") ? { aspectRatio: ar } : {}), ...style }} aria-hidden="true"><div class="sv-fr" style=${{ aspectRatio: ar }} /></div>`;
   const person = (extra = "") => html`<div class=${"sv-person " + extra}><i class="sv-head" /><i class="sv-body" /></div>`;
   const cap = (words, look = s.captionLook) => html`<div class=${"sv-cap " + look}>${words.map((w, i) => html`<span key=${i} style=${{ animationDelay: (i * 1) + "s" }}>${w}</span>`)}</div>`;
   const scene = {
@@ -828,6 +836,46 @@ function StylesPage() { return html`<${CreatePage} cat="clipping" />`; }
 function CreatePage({ cat }) {
   const cq = useAsync(() => api.getCategories(), []); const c = (cq.data || api.CATEGORIES).find((x) => x.slug === cat) || api.CATEGORIES[0];
   return html`<${ExploreFeed} key=${c.slug} types=${c.types} title=${c.label} sub=${c.blurb} />`;
+}
+// Short form and Long form (header): every category of that kind on one wall, with the categories as chips on top.
+const FORMS = {
+  short: { title: "Short form", sub: "Reels, TikToks and Shorts. Recreate any of them on your footage.", cats: ["clipping", "talking-head", "ads", "ugc", "brainrot"] },
+  long: { title: "Long form", sub: "YouTube videos, podcasts, tutorials and documentaries.", cats: ["podcast", "documentary", "screen-tutorials", "motion-graphics"] },
+};
+function FormPage({ form }) {
+  const f = FORMS[form] || FORMS.short; const cq = useAsync(() => api.getCategories(), []);
+  const cats = (cq.data || api.CATEGORIES).filter((c) => f.cats.includes(c.slug)).sort((a, b) => f.cats.indexOf(a.slug) - f.cats.indexOf(b.slug));
+  const [cat, setCat] = useState(null); const pick = cats.find((c) => c.slug === cat);
+  const types = pick ? pick.types : [...new Set(cats.flatMap((c) => c.types))];
+  return html`<div class="form-page">
+    <div class="page wide form-chips"><div class="exp" role="tablist" aria-label="Category"><div class="exp-tr">
+      <button type="button" role="tab" aria-selected=${!cat} class=${!cat ? "on" : ""} onClick=${() => setCat(null)}><${Icon} name="layers" size="16" />All</button>
+      ${cats.map((c) => html`<button key=${c.slug} type="button" role="tab" aria-selected=${cat === c.slug} class=${cat === c.slug ? "on" : ""} data-cat=${c.slug} onClick=${() => setCat(c.slug)}>${c.label}</button>`)}
+    </div></div></div>
+    <${ExploreFeed} key=${form + (cat || "")} types=${types} title=${pick ? pick.label : f.title} sub=${pick ? pick.blurb : f.sub} />
+  </div>`;
+}
+// Storyboard (header): every storyboard on your recent edits, newest first. Claude makes them (create_storyboard), or
+// "Make storyboard" in the editor; a card opens the edit on that board.
+function StoryboardsPage() {
+  const { go } = useNav();
+  const q = useAsync(async () => {
+    const edits = [...(await api.listProjects())].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 16);
+    const lists = await Promise.all(edits.map((e) => api.listStoryboards(e.id).catch(() => [])));
+    return lists.flat().filter((b) => b && b.board);
+  }, []);
+  const [view, setView] = useState("all");
+  const shownOf = (list) => list.filter((b) => view === "all" || (view === "approved" ? b.board.status === "approved" : b.board.status !== "approved"));
+  const open = (b) => go("/editor/" + b.project.id + "?storyboard=" + b.renderId);
+  return html`<div class="page wide sbx-page"><div class="ax sbx">
+    <aside class="ax-side">${[["all", "My storyboards", "layers"], ["review", "In review", "eye"], ["approved", "Approved", "check"]].map(([v, l, i]) => html`<button key=${v} type="button" class=${"ax-si" + (view === v ? " on" : "")} data-sb=${v} onClick=${() => setView(v)}><span class="tile-ic"><${Icon} name=${i} size="16" /></span>${l}<span class="n">${q.data ? (v === "all" ? q.data.length : q.data.filter((b) => (v === "approved") === (b.board.status === "approved")).length) || "" : ""}</span></button>`)}
+      <div class="sb-foot"><i />Made by Claude or in the editor</div></aside>
+    <div class="ax-main"><div class="page-head"><div><h1 class="t-title">Storyboards</h1><p class="muted">Plan a video shot by shot before the whole render.</p></div></div>
+      <${Async} q=${q} skeleton=${html`<${ProjectsSkeleton} n=${6} />`} whenEmpty=${html`<${EmptyState} icon="layers" title="No storyboards yet" text="Ask Claude or ChatGPT with Rendrr to plan a video, or open an edit and choose Storyboard. Its storyboards show up here." action=${html`<${Btn} icon="link" onClick=${() => go("/connect")}>Connect Rendrr MCP<//>`} />`}>${(list) => { const shown = shownOf(list); return shown.length ? html`<div class="pjx-g">${shown.map((b) => html`<div key=${b.renderId} class="pjc" role="button" tabindex="0" data-board=${b.renderId} onClick=${() => open(b)} onKeyDown=${(e) => e.key === "Enter" && open(b)}>
+        <div class="pjc-th"><div class=${"sb-strip" + ((b.width || 9) >= (b.height || 16) ? " h" : "")}>${[0, 1, 2, 3].slice(0, (b.width || 9) >= (b.height || 16) ? 4 : 3).map((i) => { const it = b.items[i]; return html`<i key=${i}>${it?.still ? html`<img src=${it.still} alt="" loading="lazy" decoding="async" />` : null}</i>`; })}</div>
+          <span class="sb-fmt">${b.board.status === "approved" ? "Approved" : b.status === "done" ? "In review" : "Drawing " + (b.percent || 0) + "%"}</span><span class="pjc-n">${b.board.title || b.project.name}</span></div>
+        <div class="pjc-f">${b.items.length} ${b.items.length === 1 ? "panel" : "panels"} · ${b.project.name}<small>v${b.version}</small></div></div>`)}</div>` : html`<${EmptyState} icon="search" title="Nothing here" text="Try another list on the left." />`; }}<//>
+    </div></div></div>`;
 }
 function StylePacks({ fixedTypes, hideFilters, onPick, cols = 4, wall, rendrrOnly, shape = "16:9", counts }) {
   const { go } = useNav(); const { requireUser } = useApp(); const toast = useToast(); const q = useAsync(() => api.listStyles(), []); const fq = useAsync(() => api.getStyleFilters(), []);
@@ -888,7 +936,7 @@ const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : 
 // A published video: its real export. In the gallery the tile shows a still and plays (muted) while the pointer is
 // on it; the window plays it with sound and controls. One whose export is still being made shows the style's preview.
 function GalleryVideo({ g, big }) {
-  const ref = useRef(null);
+  const ref = useRef(null); const near = useNear(ref, !big && !!g.video);
   const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5" }[g.ori] || "9 / 16";
   if (!g.video) return html`<${StyleVideo} s=${g.style} ori=${g.ori} className=${big ? "modal-sv" : "fill"} />`;
   // Without a still, the first frame (#t=0.1) stands in for it.
@@ -899,7 +947,9 @@ function GalleryVideo({ g, big }) {
   if (big) return html`<video class="gvid big" ref=${start} src=${src} poster=${g.poster || undefined} playsinline loop onClick=${(e) => { const v = e.currentTarget; if (v.paused) v.play().catch(() => {}); else v.pause(); }} style=${{ aspectRatio: ar }} />`;
   const play = () => { const v = ref.current; if (v) { v.muted = true; v.play().catch(() => {}); } };
   const stop = () => { const v = ref.current; if (v) { v.pause(); v.currentTime = 0; } };
-  return html`<video ref=${ref} class="gvid" src=${src} poster=${g.poster || undefined} muted loop playsinline preload=${g.poster ? "none" : "metadata"} style=${{ aspectRatio: ar }} onMouseEnter=${play} onMouseLeave=${stop} />`;
+  if (BLACK_MEDIA) return html`<div class="gvid gvid-black" style=${{ aspectRatio: ar }} aria-hidden="true" />`;
+  // A wall can hold hundreds of these: nothing is fetched until the card is near the screen (useNear).
+  return html`<video ref=${ref} class="gvid" src=${near ? src : undefined} poster=${g.poster || undefined} muted loop playsinline preload=${g.poster || !near ? "none" : "metadata"} style=${{ aspectRatio: ar }} onMouseEnter=${play} onMouseLeave=${stop} />`;
 }
 // Numbers that roll: each digit is a strip of 0 to 9 that slides to its value, on first show and on every change.
 const ROLL_DIGITS = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
@@ -1033,6 +1083,7 @@ function ExPub({ rendrr, name }) {
 // Explore's featured row: three big cards at the top. The first is the newest community video (tagged New, with a
 // Recreate button), then the most liked one, then the Rendrr preset most videos were made with.
 function ExFeatMedia({ f, live }) {
+  if (BLACK_MEDIA) return html`<div class="xf-vid gvid-black" aria-hidden="true" />`;
   if (f.g?.video) return live ? html`<video class="xf-vid" src=${f.g.video} poster=${f.g.poster || undefined} muted loop autoplay playsinline />`
     : f.g.poster ? html`<img class="xf-vid" src=${f.g.poster} alt="" />` : html`<video class="xf-vid" src=${f.g.video + "#t=0.1"} muted playsinline preload="metadata" />`;
   return html`<${StyleVideo} s=${f.g ? f.g.style : f.s} ori="16:9" className="fill" />`;
@@ -1092,6 +1143,7 @@ function ClaudeShowcase() {
 // The whole card plays its video while the pointer is on it (the details sit over the video and would block its own hover).
 const xcPlay = (e) => { const v = e.currentTarget.querySelector("video.gvid"); if (v) { v.muted = true; v.play().catch(() => {}); } };
 const xcStop = (e) => { const v = e.currentTarget.querySelector("video.gvid"); if (v) { v.pause(); v.currentTime = 0; } };
+const MV_EXTRA = [["Captions that pop", "Two words at a time, the spoken word lights up.", "talking-head", "/projects"], ["B-roll on the words", "Every clip starts on its word and keeps moving.", "documentary", "/projects"], ["Match a look", "Grade every clip from one photo you like.", "cinematic", "/projects"]];
 const EX_SUB = "Hover a video to see who made it. Tap Recreate to use its style on your footage.";
 // Explore (no category): featured row, Make edits in one click, then the EXPLORE wall (a grid of wide cards) and Claude
 // with Rendrr. A category from the header (Talking head, Ads...) is the same page in place: its name and line on top
@@ -1110,6 +1162,7 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
   const sq = useAsync(() => (home ? api.listStyles() : Promise.resolve([])), [home]);
   const [ori, setOri] = useState("All"); const [plat, setPlat] = useState("all"); const [sort, setSort] = useState("trending"); const [mine, setMine] = useState(false);
   const [open, setOpen] = useState(null); const [publish, setPublish] = useState(false); const [recreate, setRecreate] = useState(null); const [limit, setLimit] = useState(60);
+  const [exPlat, setExPlat] = useState("all"); const [exAuthor, setExAuthor] = useState(null); const connect = useConnect();
   const [price, setPrice] = useState("all"); const [soon, setSoon] = useState(null); const [saving, setSaving] = useState(null); const [npStyle, setNpStyle] = useState(null);
   // The open video lives in the address (?v=<id>): Back closes it and a shared link opens it. shownRef = the videos on screen, for the arrow keys.
   const shownRef = useRef([]); const pushed = useRef(false);
@@ -1157,13 +1210,50 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
   })();
   const actions = html`<${Btn} kind=${mine ? "primary" : "secondary"} size="sm" icon="user" id="gallery-mine" aria-pressed=${mine} onClick=${() => requireUser(() => setMine((m) => !m))}>My videos<//><${Btn} size="sm" icon="globe" id="publish-video" onClick=${() => requireUser(() => setPublish(true))}>Publish a video<//>`;
   const sortSeg = html`<${Dropdown} id="sort-dd" left value=${sort} options=${[{ value: "trending", label: "Trending" }, { value: "newest", label: "Newest" }, { value: "recreated", label: "Most recreated" }]} onChange=${setSort} />`;
-  const gCard = (g) => html`<div key=${g.id} class="gcard vc xc" role="button" tabindex="0" data-g=${g.id} data-ori=${shape} data-shape=${g.ori} aria-label=${g.title} onClick=${() => setOpen(g)} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && setOpen(g)} onMouseEnter=${xcPlay} onMouseLeave=${xcStop}>
-    <${GalleryVideo} g=${g.video ? g : { ...g, ori: shape }} /><i class="vc-sh" aria-hidden="true" />${isPaid(g) && html`<span class="vc-price"><${PriceTag} g=${g} /></span>`}
+  const gCard = (g, shp = shape) => html`<div key=${g.id} class="gcard vc xc" role="button" tabindex="0" data-g=${g.id} data-ori=${shp} data-shape=${g.ori} aria-label=${g.title} onClick=${() => setOpen(g)} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && setOpen(g)} onMouseEnter=${xcPlay} onMouseLeave=${xcStop}>
+    <${OnScreen} className="vc-m"><${GalleryVideo} g=${g.video ? g : { ...g, ori: shp }} /><//><i class="vc-sh" aria-hidden="true" />${isPaid(g) && html`<span class="vc-price"><${PriceTag} g=${g} /></span>`}
     <div class="gtop"><${ExPub} name=${g.mine && user ? "You" : g.author} /></div>
     <div class="gbot vc-bot"><b class="vc-ti">${g.title}</b>
       <div class="vc-st"><span class="vc-views" title="Views"><${Icon} name="eye" size="16" />${fmtK(g.views || 0)}</span><button class=${"glike vc-lk" + (g.liked ? " on" : "")} aria-pressed=${!!g.liked} aria-label="Like" onClick=${(e) => like(e, g)}><${Icon} name=${g.liked ? "heartFill" : "heart"} size="16" /><${Roll} n=${g.likes} /></button></div>
       <div class="vc-row">${canUse(g) ? html`<button type="button" class="grec vc-rec" data-recreate=${g.id} disabled=${recreate === g.id} onClick=${(e) => startRecreate(e, g)}><${Icon} name="spark" size="16" />${recreate === g.id ? "Opening…" : "Recreate"}</button>` : html`<button type="button" class="grec vc-rec buy" data-buy=${g.id} onClick=${(e) => buy(e, g)}><${Icon} name="zap" size="16" />Buy · ${priceLabel(g)}</button>`}</div></div>
   </div>`;
+  const modals = html`${open && html`<${GalleryViewer} g=${open} list=${shownRef.current} onPick=${setOpen} onClose=${closeOpen} like=${like} recreate=${startRecreate} unpublish=${unpublish} recreating=${recreate === open.id} buy=${buy} save=${save} forget=${forget} setPrice=${setItemPrice} saving=${saving === open.id} />`}
+    ${soon && html`<${PremiumSoonModal} g=${soon} onClose=${() => setSoon(null)} />`}
+    ${npStyle && html`<${NewProjectModal} styleId=${npStyle} onClose=${() => setNpStyle(null)} onCreated=${(p) => { setNpStyle(null); go("/editor/" + p.id); }} />`}
+    ${publish && html`<${PublishModal} plats=${plats} onClose=${() => setPublish(false)} onPublished=${(g) => { q.setData((d) => [g, ...(d || [])]); setPublish(false); setMine(true); }} />`}`;
+  // Explore itself, as in the approved mock: the launch banner, New on Rendrr, the launch deals, Claude with Rendrr MCP,
+  // Short form and By creator (each a wall that fades into its "View all"), then the footer.
+  if (home) {
+    const list = q.data || []; shownRef.current = list;
+    const presets = (sq.data || []).filter((s) => !s.mine);
+    const mv = [...(feat || []).map((f) => ({ key: f.key, title: f.title, line: f.line, isNew: f.isNew, open: f.open, media: html`<${OnScreen} className="mv-ph"><${ExFeatMedia} f=${f} live=${false} /><//>` })),
+      ...MV_EXTRA.map(([t, p, type, to]) => ({ key: t, title: t, line: p, open: () => go(to), media: html`<${OnScreen} className="mv-ph"><${StyleVideo} s=${{ ori: ["16:9"], type, captionLook: "bold" }} ori="16:9" className="fill" /><//>` }))];
+    const pCard = (st) => html`<div key=${"p" + st.id} class="gcard vc xc pcard" role="button" tabindex="0" data-ori=${st.ori?.[0] || "9:16"} aria-label=${st.name} onClick=${() => requireUser(() => setNpStyle(st.id))} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && requireUser(() => setNpStyle(st.id))}>
+      <${OnScreen} className="vc-m"><${StyleVideo} s=${st} ori=${st.ori?.[0]} className="fill" /><//><i class="vc-sh" aria-hidden="true" />
+      <div class="gtop"><${ExPub} rendrr /></div>
+      <div class="gbot vc-bot"><b class="vc-ti">${st.name}</b><div class="vc-st"><span class="vc-views">${counts[st.id] ? fmtK(counts[st.id]) + " videos" : st.vibe || "Rendrr preset"}</span></div>
+        <div class="vc-row"><button type="button" class="grec vc-rec" onClick=${(e) => { e.stopPropagation(); requireUser(() => setNpStyle(st.id)); }}><${Icon} name="spark" size="16" />Recreate</button></div></div>
+    </div>`;
+    const wallOf = (items, render, n = 24) => html`<${Masonry} items=${items.slice(0, n)} oriOf=${(x) => x.ori?.[0] || x.ori || "9:16"} colWidth=${260} gap=${10} render=${render} />`;
+    const sfList = list.filter((g) => (exPlat === "all" || (g.platforms || []).includes(exPlat)));
+    const authors = [...new Map(list.filter((g) => g.author && !g.mine).map((g) => [g.author, g])).keys()].slice(0, 14);
+    const crList = list.filter((g) => !exAuthor || g.author === exAuthor);
+    const loading = q.status === "loading";
+    return html`<div class="page wide ex-page ex-home" data-ex="home">
+      <${LaunchBanner} />
+      <${NewOnRendrr} items=${mv} />
+      <${LaunchDeals} />
+      <${ClaudeMcp}><${FadeWall} id="cl-more" className="cl-pv" label="Connect Rendrr MCP" onMore=${() => connect("claude")}>${presets.length ? wallOf(presets, pCard, 20) : html`<${MasonrySkeleton} n=${10} />`}<//><//>
+      <section class="exs" id="ex-short" aria-labelledby="exs-sf"><div class="r31-h"><h2 id="exs-sf">Short form</h2></div>
+        <div class="exp" role="tablist" aria-label="Platform"><div class="exp-tr">${[{ id: "all", label: "All" }, ...plats].map((p) => html`<button key=${p.id} type="button" role="tab" aria-selected=${exPlat === p.id} class=${exPlat === p.id ? "on" : ""} onClick=${() => setExPlat(p.id)}>${p.id === "all" ? html`<${Icon} name="layers" size="16" />` : null}${p.label}</button>`)}</div></div>
+        <${FadeWall} id="sf-more" label="View all short form" onMore=${() => go("/short-form")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : sfList.length ? wallOf(sfList, (g) => gCard(g, g.ori)) : presets.length ? wallOf(presets, pCard) : html`<${EmptyState} icon="globe" title="Nothing here yet" text="Publish a finished edit and it shows up here." />`}<//></section>
+      <section class="exs" id="ex-creators" aria-labelledby="exs-cr"><div class="r31-h"><h2 id="exs-cr">By creator</h2></div>
+        <div class="crx-mq" role="tablist" aria-label="Creator"><div class="crx-tr"><button type="button" role="tab" aria-selected=${!exAuthor} class=${"crt-p" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="16" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a} type="button" role="tab" aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} onClick=${() => setExAuthor(a)}><i class="crt-av" style=${{ background: XC_AV[avBg(a)] }}>${initials(a)}</i><span>${a}</span></button>`)}</div></div>
+        <${FadeWall} id="cr-more" label="View all creators" onMore=${() => go("/creators")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : crList.length ? wallOf(crList, (g) => gCard(g, g.ori)) : presets.length ? wallOf([...presets].reverse(), pCard) : html`<${EmptyState} icon="usersThree" title="No creators yet" text="Videos people publish show up here, by who made them." />`}<//></section>
+      <${SiteFooter} />
+      ${modals}
+    </div>`;
+  }
   return html`<div class=${embedded ? "col" : "page wide ex-page"} style=${embedded ? "gap:16px" : ""} data-ex=${home ? "home" : "cat"}>
     ${home && html`${feat ? (feat.length ? html`<${ExFeatured} items=${feat} />` : null) : html`<${ExFeaturedSkeleton} />`}<${OneClick} />`}
     ${embedded ? html`<div class="row between">${sortSeg}<div class="row">${actions}</div></div>` : html`<div class="ex-head" id="ex-head">
@@ -1571,6 +1661,6 @@ function SettingsPage() {
 
 export {
   LoginPage, Shell, SourceBadge, DrivePicker, AddFootageModal, LibraryPage, DeleteVideoModal, FootagePage, NewProjectModal, VideoOrderPicker, ProjectsPage, FolderPage,
-  StyleVideo, StyleArt, ReferencePicker, StylesPage, StylePacks, HomePage, CreatePage, ExploreFeed, PublishModal, CreateLinkModal, ClientReviewPage, ConnectPage,
+  StyleVideo, StyleArt, ReferencePicker, StylesPage, StylePacks, HomePage, CreatePage, FormPage, StoryboardsPage, ExploreFeed, PublishModal, CreateLinkModal, ClientReviewPage, ConnectPage,
   SettingsPage,
 };

@@ -9,6 +9,7 @@ export function Mark({ size = 18, className = "", color = "#bde815" }) {
 
 // The Rendrr app icon, exactly as the brand file draws it (app/icon.svg): the lime mark on the dark rounded square.
 // The top bar, the login window and the other pages show it alone, without the word, like Higgsfield's.
-export function AppIcon({ size = 30, className = "" }) {
-  return html`<svg class=${"appicon " + className} viewBox="0 0 1000 1000" width=${size} height=${size} role="img" aria-label="Rendrr"><rect width="1000" height="1000" rx="200" fill="#0b0c0e" /><path transform="translate(45.14 23.69) scale(0.95358)" fill="#bde815" d=${MARK} /></svg>`;
+// lime: the header's icon (lime tile, dark mark), as in the approved mock.
+export function AppIcon({ size = 30, className = "", lime = false }) {
+  return html`<svg class=${"appicon " + className} viewBox="0 0 1000 1000" width=${size} height=${size} role="img" aria-label="Rendrr"><rect width="1000" height="1000" rx=${lime ? 120 : 200} fill=${lime ? "#bde815" : "#0b0c0e"} /><path transform="translate(45.14 23.69) scale(0.95358)" fill=${lime ? "#0b0c0e" : "#bde815"} d=${MARK} /></svg>`;
 }

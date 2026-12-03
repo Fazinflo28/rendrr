@@ -13,7 +13,7 @@ import { AppIcon, Mark } from "./logo";
 import { appLink, isChallenge } from "./desktopLogin";
 import { AssetsPage } from "./assets";
 import { AddPickPage } from "./addPick";
-import { LoginPage, HomePage, CreatePage, LibraryPage, FootagePage, ProjectsPage, FolderPage, StylesPage, ClientReviewPage, ConnectPage, SettingsPage, Shell } from "./screens";
+import { LoginPage, HomePage, CreatePage, FormPage, StoryboardsPage, LibraryPage, FootagePage, ProjectsPage, FolderPage, StylesPage, ClientReviewPage, ConnectPage, SettingsPage, Shell } from "./screens";
 import { UsageBillingPage, LimitDialog, LockedPage } from "./billing";
 import { AdminPage } from "./admin";
 import { PricingPage } from "./pricing";
@@ -29,6 +29,8 @@ const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } }
 const ROUTES = [
   [/^\/(explore|home)?$/, () => html`<${HomePage} />`, { pub: true }],
   [/^\/create\/([^/]+)$/, (m) => html`<${CreatePage} cat=${m[1]} />`, { pub: true }],
+  [/^\/(short|long)-form$/, (m) => html`<${FormPage} key=${m[1]} form=${m[1]} />`, { pub: true }],
+  [/^\/storyboard$/, () => html`<${StoryboardsPage} />`],
   [/^\/styles$/, () => html`<${StylesPage} />`, { pub: true }],
   [/^\/templates$/, () => html`<${TemplatesPage} />`, { pub: true }],
   [/^\/templates\/([^/]+)$/, (m) => html`<${TemplatePage} key=${m[1]} id=${m[1]} />`, { pub: true }],

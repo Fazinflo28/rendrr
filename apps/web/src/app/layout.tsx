@@ -6,6 +6,7 @@ import "../rendrr/breakdown.css";
 import "../rendrr/pages.css";
 import "../rendrr/templates.css";
 import "../rendrr/community.css";
+import "../rendrr/launch.css";
 
 // The login is Supabase Auth only (src/rendrr/supa.ts); no Clerk script is loaded.
 
