@@ -27,7 +27,7 @@ export function UsageBillingPage({ initialTab = "usage" }) {
     ${paid && html`<div class="note ok" id="paid-note"><${Icon} name="check" size="16" /> Thanks. Editor Pro is on: your allowance renews every month.</div>`}
     <${Async} q=${q} skeleton=${sk}>${(b) => html`
       <${PlanBar} b=${b} busy=${busy} onStart=${start} onManage=${manage} />
-      ${tab === "usage" ? html`<${UsageTab} b=${b} onLimit=${() => setLimitOpen(true)} />` : html`<${BillingTab} b=${b} busy=${busy} onStart=${start} onManage=${manage} />`}
+      ${tab === "usage" ? html`<${UsageTab} b=${b} onLimit=${() => setLimitOpen(true)} />` : html`<${BillingTab} b=${b} busy=${busy} onStart=${start} onManage=${manage} onLimit=${() => setLimitOpen(true)} />`}
       ${limitOpen && html`<${LimitModal} b=${b} onClose=${() => setLimitOpen(false)} onSaved=${(cents) => { q.setData({ ...b, spendLimitCents: cents }); setLimitOpen(false); toast("Spending limit saved", { icon: "check", tone: "brand" }); }} />`}
     `}<//>
   </div>`;
@@ -202,36 +202,35 @@ function DailyChart({ days }) {
 // billing code maps onto them (trial: Free, starter: Editor Pro). Editor Pro's button opens the checkout that already exists;
 // Agency Pro has none yet, so it says Coming soon.
 const ON_PLAN = { trial: "free", starter: "editor" };
-function BillingTab({ b, busy, onStart, onManage }) {
+function BillingTab({ b, busy, onStart, onManage, onLimit }) {
   const { go } = useNav();
-  const current = ON_PLAN[b.plan];
-  return html`
-    <div class="three" style="align-items:stretch" id="plans">${PLANS.filter((p) => p.id !== "studio").map((p) => html`<div key=${p.id} class=${"card col plan" + (current === p.id ? " plan-on" : "")} style="gap:10px" data-plan=${p.id}>
-      <div class="row between"><b class="t-heading">${p.name}</b>${current === p.id && html`<span class="tag accent">Current</span>`}</div>
-      <span class="t-title" style="font-size:28px">${"$" + p.price}<span class="t-small muted per-month">${p.price ? " / month" : ""}</span></span>
-      <ul class="incl">
-        <li>${p.minutes} cloud render minutes a month (about ${Math.floor(p.minutes / 5)} short videos)</li>
-        <li>${p.storageGB} GB storage</li>
-        <li>${p.watermark ? "Rendrr watermark on exports" : "No watermark"}</li>
-        ${p.priority && html`<li>Faster cloud renders, front of the line</li>`}
-        <li>${p.extra != null ? "Extra minutes $" + p.extra.toFixed(2) + " each" : "No extra minutes"}</li>
-        <li>Renders on your own Mac or PC, and footage from your computer: free</li>
-        ${p.trialDays && html`<li>${p.trialDays} days, then your account locks until you pick a plan</li>`}
-      </ul>
-      <div class="grow" />
-      ${p.checkout && b.plan !== "starter" && b.plan !== "comp" && html`<${Btn} id="plan-start" disabled=${busy || !b.payments.enabled} onClick=${onStart}>${b.payments.enabled ? "Start Editor Pro" : "Payments coming soon"}<//>`}
-      ${p.id === "agency" && html`<${Btn} kind="secondary" id="plan-agency" disabled=${true}>Coming soon<//>`}
-    </div>`)}</div>
-    <div class="row" style="justify-content:center"><button class="link" id="plans-compare" onClick=${() => go("/pricing")}>Compare plans and what uses minutes</button></div>
-    <div class="two" style="align-items:start">
-      <div class="card col" style="gap:12px" id="payment-card"><b class="t-heading">Payment method</b>
-        ${b.payments.customer ? html`<p class="t-small muted">Your card, receipts and cancelling are on Stripe's secure page.</p><div class="row"><${Btn} kind="secondary" size="sm" id="open-portal" disabled=${busy} onClick=${onManage}>Manage card and billing<//></div>`
-          : html`<p class="t-small muted">${b.payments.enabled ? "No card on file. You add one when you start Editor Pro." : "Payments are being set up. Your free plan keeps working until then."}</p>`}</div>
-      <div class="card col" style="gap:8px" id="invoices"><b class="t-heading">Invoices</b>
-        ${b.invoices.length ? html`<table class="tbl"><thead><tr><th>Invoice</th><th>Period</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>
-          ${b.invoices.map((i) => html`<tr key=${i.id}><td>${i.url ? html`<a href=${i.url} target="_blank" rel="noreferrer">${i.number || "Invoice"}</a>` : i.number || "Invoice"}</td><td>${day(i.periodStart)} – ${day(i.periodEnd)}</td><td class="num">${money(i.totalCents)}</td><td><${Chip} tone=${i.status === "paid" ? "brand" : "neutral"} size="sm">${i.status}<//></td></tr>`)}</tbody></table>`
-          : html`<p class="t-small muted">No invoices yet.</p>`}</div>
-    </div>`;
+  const m = b.meters.find((x) => x.metric === "cloud") || b.meters.find((x) => x.metric === "export") || b.meters.find((x) => x.included != null);
+  const renews = b.trial ? (b.trial.ended ? "ended " : "ends ") + day(b.trial.endsAt) : (b.status === "canceled" ? "ends " : "renews ") + day(b.period.end);
+  const price = b.priceCents ? money(b.priceCents) + " a month" : b.plan === "trial" ? "Free for 7 days" : "Free";
+  const st = { active: ["Active", "ok"], trialing: ["Trial", "ok"], past_due: ["Payment failed", "bad"], canceled: ["Cancelled", "bad"], expired: ["Ended", "bad"] }[b.status] || [b.status, ""];
+  const starter = b.plan === "starter";
+  const lim = b.spendLimitCents || 0; const spent = b.usageCents || 0;
+  return html`<section class="bl-sec mkp" id="your-billing"><h2 class="caps">Your billing</h2><p>Your plan, invoices and spending limit, all in one place.</p>
+    <div class="bl2">
+      <div class="bl2-c bl2-plan" id="plan-card"><div class="bl2-k"><span>Current plan</span><span class=${"rc-st " + st[1]}>${st[0]}</span></div>
+        <div class="bl2-pl"><b id="plan-name">${b.planName}</b><span>${price} · ${renews}</span></div>
+        ${m && m.included != null && html`<div class="bl2-use"><div class="r"><span>Cloud minutes this ${b.trial ? "trial" : "month"}</span><b>${num(m.used)} <small>of ${num(m.included)}</small></b></div><div class="bl2-bar"><i style=${{ width: pct(m.used, m.included) + "%" }} /></div>
+          <a href="/usage" onClick=${(e) => { e.preventDefault(); go("/usage"); }}>See usage <${Icon} name="chev" size="14" /></a></div>`}
+        ${b.payments.customer ? html`<div class="bl2-card" id="payment-card"><span class="cc"><${Icon} name="lock" size="14" /></span><span>Card on file<small>Kept on Stripe's secure page</small></span><button class="btn xs b-quiet" type="button" id="open-portal" disabled=${busy} onClick=${onManage}>Manage card</button></div>`
+          : html`<div class="bl2-card" id="payment-card"><span class="cc"><${Icon} name="lock" size="14" /></span><span>No card on file<small>${b.payments.enabled ? "You add one when you start Editor Pro" : "Payments are being set up"}</small></span></div>`}
+        <div class="bl2-acts">
+          ${b.plan === "comp" ? null : starter && b.status !== "canceled" ? html`<button class="btn sm b-white" type="button" onClick=${() => go("/pricing")}>Change plan</button><button class="btn sm b-quiet" type="button" id="manage-billing" disabled=${busy} onClick=${onManage}>Cancel plan</button>`
+            : html`<button class="btn sm b-white" type="button" id="plan-start" disabled=${busy || !b.payments.enabled} onClick=${onStart}>${b.payments.enabled ? "Start Editor Pro · $5/mo" : "Payments coming soon"}</button><button class="btn sm b-quiet" type="button" onClick=${() => go("/pricing")}>See all plans</button>`}
+        </div></div>
+      <div class="bl2-c bl2-lim" id="limit-card"><div class="bl2-k"><span>Spending limit</span>${starter && html`<button class="edit-chip" type="button" id="edit-limit" onClick=${onLimit}><${Icon} name="edit" size="12" />Edit</button>`}</div>
+        ${starter ? html`<div class="bl2-big"><b id="spend-limit">${money(lim)}</b><span>a month</span></div><p>Extra cloud minutes are ${money(b.rates.exportMinuteCents)} each on your plan. We stop at your limit and ask before going past it.</p>
+          <div class="bl2-lb"><div class="r"><span>Spent on extra minutes</span><b>${money(spent)} of ${money(lim)}</b></div><div class="bl2-bar p"><i style=${{ width: (lim ? Math.min(100, (spent / lim) * 100) : 0) + "%" }} /></div></div>`
+          : html`<div class="bl2-big"><b>–</b></div><p>${b.plan === "comp" ? "Your plan has no limits." : "Extra minutes come with Editor Pro. Free has no extra minutes, so there is nothing to limit."}</p>`}</div>
+      <div class="bl2-c bl2-inv" id="invoices"><div class="bl2-k"><span>Invoices</span></div>
+        ${b.invoices.length ? html`<div class="bl2-t"><div class="hd"><span>Date</span><span>Description</span><span>Amount</span><span>Status</span><span></span></div>
+          ${b.invoices.map((i) => html`<div key=${i.id}><span>${day(i.paidAt || i.periodEnd)}</span><span>${b.planName}${i.usageCents ? " + extra minutes" : ", monthly"}</span><b>${money(i.totalCents)}</b><span><i class=${i.status === "paid" ? "paid2" : "due2"}>${i.status === "paid" ? "Paid" : i.status === "open" ? "Due" : i.status}</i></span>${i.pdf || i.url ? html`<a class="ib" href=${i.pdf || i.url} target="_blank" rel="noreferrer" aria-label=${"Download invoice for " + day(i.paidAt || i.periodEnd)}><${Icon} name="download" size="15" /></a>` : html`<span />`}</div>`)}</div>`
+          : html`<p class="bl2-none">No invoices yet. They show here after your first bill.</p>`}</div>
+    </div></section>`;
 }
 
 function LimitModal({ b, onClose, onSaved }) {
