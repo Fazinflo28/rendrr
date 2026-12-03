@@ -6,6 +6,7 @@ import { useState, useEffect, useRef, html, Icon, Btn, Modal, Field, EmptyState,
 import { Avatar, Verified, FollowBtn, WorkTile, fmtK, washOf, socialUrl, SOCIAL_KEYS, SOCIAL_LABEL } from "./community-ui";
 import { PostCard } from "./community";
 import { api } from "./api";
+import { RI } from "./rendrrIcons";
 
 const BADGES = {
   "early": ["rocket", "Early editor", "Joined in Rendrr's first year", "var(--g-purple-card)"],
@@ -20,7 +21,7 @@ const BADGES = {
 };
 const badgeOf = (k) => BADGES[k] || ["star", String(k).replace(/[-_]+/g, " ").replace(/^\w/, (c) => c.toUpperCase()), "", "linear-gradient(135deg,#eef0f2,#80858d)"];
 const SOCIAL_ICON = { instagram: "instagram", youtube: "youtube", x: "xLogo", tiktok: "tiktok", website: "website" };
-const TABS = [["all", "All works"], ["projects", "Projects"], ["shorts", "Shorts"], ["posts", "Posts"], ["achievements", "Achievements"]];
+const TABS = [["all", "All works"], ["portfolio", "Portfolio"], ["projects", "Projects"], ["shorts", "Shorts"], ["posts", "Posts"], ["achievements", "Achievements"]];
 
 /** /profile: your own page (logged out, the app asks to log in first). */
 export function MyProfilePage() {
@@ -125,6 +126,10 @@ export function ProfilePage({ handle }) {
   const works = wq.data || null;
   const featured = works && works.length ? [...works].sort((a, b) => (b.likes || 0) - (a.likes || 0))[0] : null;
   const badges = p.badges || [];
+  const viewsN = p.views != null ? p.views : works ? works.reduce((n, g) => n + (g.views || 0), 0) : null;
+  const pfUrl = "rendrr.live/p/" + p.handle;
+  const rest = works && featured ? works.filter((g) => g.id !== featured.id) : works || [];
+  const recent = works ? [...works].sort((a, b) => String(b.createdAt || b.publishedAt || "").localeCompare(String(a.createdAt || a.publishedAt || ""))) : null;
   const links = SOCIAL_KEYS.map((k) => [k, socialUrl(k, p.links?.[k])]).filter(([, u]) => u);
   const since = p.memberSince ? new Date(p.memberSince).toLocaleDateString([], { month: "long", year: "numeric" }) : null;
   const setFollow = (r) => { setIFollow(r.following); pq.setData((d) => ({ ...d, followersCount: r.followers, followers: r.followers })); };
@@ -138,9 +143,10 @@ export function ProfilePage({ handle }) {
         <div class="cm-pp-av"><${Avatar} user=${p} size=${124} /></div>
         <h1>${p.name || p.handle}</h1>
         <div class="cm-pp-hd">@${p.handle}<${Verified} on=${p.verified} size=${18} />${p.followingMe && !p.isMe && html`<span class="cm-chip">Follows you</span>`}</div>
-        <div class="cm-pp-st"><div><b id="pp-followers" title=${Number(followersN).toLocaleString()}>${fmtK(followersN)}</b><span>Followers</span></div><div><b>${fmtK(followingN)}</b><span>Following</span></div><div><b>${fmtK(p.likes || 0)}</b><span>Likes</span></div></div>
+        <div class="cm-pp-st"><div><b id="pp-followers" title=${Number(followersN).toLocaleString()}>${fmtK(followersN)}</b><span>Followers</span></div><div><b>${fmtK(followingN)}</b><span>Following</span></div>${viewsN != null && html`<div><b id="pp-views">${fmtK(viewsN)}</b><span>Views</span></div>`}<div><b>${fmtK(p.likes || 0)}</b><span>Likes</span></div></div>
         ${p.isMe ? html`<div class="cm-pp-acts"><${Btn} kind="white" icon="edit" id="edit-profile" onClick=${() => setEdit(true)}>Edit profile<//><${Btn} kind="secondary" icon="share" aria-label="Copy profile link" title="Copy profile link" onClick=${share} /></div>`
           : html`<div class="cm-pp-acts">${iFollow === null ? html`<div class="skeleton" style="flex:1;height:44px;border-radius:12px" />` : html`<${FollowBtn} user=${{ ...p, followers: followersN }} on=${iFollow} size="lg" id="profile-follow" onChange=${setFollow} />`}<${Btn} kind="secondary" icon="chats" aria-label="Send a message" title="Send a message" id="profile-message" disabled=${dmBusy} onClick=${message} /></div>`}
+        <a class="pp-pf" id="your-portfolio" href=${"/p/" + p.handle} onClick=${(e) => { e.preventDefault(); go("/p/" + p.handle); }}><span class="pp-pf-ic">${RI({ n: "vid" })}</span><span class="t"><b>${p.isMe ? "Your portfolio" : "Portfolio"}</b><small>${pfUrl}</small></span>${RI({ n: "chev" })}</a>
         ${p.bio && html`<div class="cm-pp-div" /><p class="cm-pp-bio">${p.bio}</p>`}
         ${badges.length > 0 && html`<div class="cm-pp-div" /><div class="cm-pp-bdg">${badges.slice(0, 3).map((k) => { const [ic, label, , bg] = badgeOf(k); return html`<span key=${k} class="b" style=${{ background: bg }} title=${label} aria-label=${label}><${Icon} name=${ic} size="22" /></span>`; })}${badges.length > 3 ? html`<button type="button" class="more" onClick=${() => setTab("achievements")}>+${badges.length - 3}<${Icon} name="chev" size="13" /></button>` : html`<button type="button" class="more" onClick=${() => setTab("achievements")}>See all<${Icon} name="chev" size="13" /></button>`}</div>`}
         ${since && html`<div class="cm-pp-div" /><div class="cm-pp-mem"><span class="lg">R</span>Member since ${since}</div>`}
@@ -149,10 +155,13 @@ export function ProfilePage({ handle }) {
       <section class="cm-pp-r">
         <div class="cm-pp-tabs" role="tablist">${TABS.map(([k, l]) => html`<button key=${k} type="button" role="tab" aria-selected=${tab === k} class=${tab === k ? "on" : ""} data-pptab=${k} onClick=${() => setTab(k)}>${l}</button>`)}</div>
         ${tab === "all" && html`<div>
-          ${featured && html`<div class="cm-pp-feat"><${WorkTile} g=${featured} big /><div class="ov"><span class="cm-chip">Featured</span><h2>${featured.title}</h2><div class="stx"><span><${Icon} name="heart" size="16" />${fmtK(featured.likes)}</span><span><${Icon} name="eye" size="16" />${fmtK(featured.views)}</span></div><${Btn} kind="white" icon="spark" onClick=${() => go("/explore?side=community&v=" + encodeURIComponent(featured.id))}>Use this style<//></div></div>`}
-          <div class="cm-pp-sh">All works <span>${works ? works.length : ""}</span></div>
-          <${WorksGrid} items=${works} empty=${p.isMe ? "You have not published an edit yet" : "No published works yet"} />
+          <div class="cm-pp-sh">Projects <span>${works ? works.length : ""}</span></div>
+          ${featured && html`<div class="cm-pp-feat"><${WorkTile} g=${featured} big /><span class="star">${RI({ n: "spark" })}</span><div class="ov"><h2>${featured.title}</h2>${featured.description && html`<p>${featured.description}</p>`}<div class="stx"><span><${Icon} name="heart" size="16" />${fmtK(featured.likes)}</span><span><${Icon} name="eye" size="16" />${fmtK(featured.views)}</span></div><${Btn} kind="white" icon="spark" onClick=${() => go("/explore?side=community&v=" + encodeURIComponent(featured.id))}>Recreate this style<//></div></div>`}
+          ${rest.length > 0 && html`<div class="cm-pp-grid">${rest.slice(0, 3).map((g) => html`<${WorkTile} key=${g.id} g=${g} aspect="16 / 10" />`)}</div>`}
+          <div class="cm-pp-sh" style="margin-top:28px">Recent works <span>${recent ? recent.length : ""}</span></div>
+          <${WorksGrid} items=${recent} empty=${p.isMe ? "You have not published an edit yet" : "No published works yet"} />
         </div>`}
+        ${tab === "portfolio" && html`<${PortfolioTab} p=${p} works=${works} url=${pfUrl} />`}
         ${tab === "projects" && html`<div><div class="cm-pp-sh">Projects <span>${works ? works.filter((g) => g.ori !== "9:16").length : ""}</span></div><${WorksGrid} items=${works && works.filter((g) => g.ori !== "9:16")} empty="No projects yet" /></div>`}
         ${tab === "shorts" && html`<div><div class="cm-pp-sh">Shorts <span>${shorts ? shorts.length : ""}</span></div><${WorksGrid} items=${shorts} vertical empty="No shorts yet" /></div>`}
         ${tab === "posts" && html`<div><div class="cm-pp-sh">Posts</div><${PostsTab} handle=${p.handle} /></div>`}
@@ -162,4 +171,82 @@ export function ProfilePage({ handle }) {
     </div>
     ${edit && html`<${EditProfileModal} p=${p} onClose=${() => setEdit(false)} onSaved=${(np, stay) => { if (np.handle && np.handle !== p.handle && !stay) go("/u/" + np.handle); else pq.setData((d) => ({ ...d, ...np })); }} />`}
   </div>`;
+}
+
+/** Sections for a portfolio: the person's published works, long ones and tall ones apart. */
+function pfSections(works, shorts) {
+  const all = [...(works || [])];
+  const seen = new Set(all.map((g) => g.id));
+  (shorts || []).forEach((g) => { if (!seen.has(g.id)) all.push({ ...g, ori: g.ori || "9:16" }); });
+  const tall = (g) => g.ori === "9:16" || g.ori === "vertical";
+  return [["Long form", all.filter((g) => !tall(g)), false], ["Short form", all.filter(tall), true]].filter(([, l]) => l.length);
+}
+const fmtDur = (s) => { s = Math.round(+s || 0); return s ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : ""; };
+
+function PortfolioTab({ p, works, url }) {
+  const { go } = useNav(); const toast = useToast();
+  const secs = works ? pfSections(works) : null;
+  const n = secs ? secs.reduce((a, [, l]) => a + l.length, 0) : 0;
+  const copy = async () => { try { await navigator.clipboard.writeText("https://" + url); toast("Portfolio link copied", { icon: "check", tone: "brand" }); } catch { toast("https://" + url); } };
+  return html`<div class="pfe">
+    <div class="pfe-head"><div><div class="cm-pp-sh" style="margin:0">Portfolio <span>${secs ? secs.length + (secs.length === 1 ? " section · " : " sections · ") + n + (n === 1 ? " video" : " videos") : ""}</span></div>
+      <p class="pfe-sub">Your published edits, sorted into long form and short form, on one link you can send to any client.</p></div>
+      <div class="pfe-acts"><div class="pfe-link">${RI({ n: "globe" })}<span>${url}</span><button type="button" id="pf-copy" onClick=${copy}>${RI({ n: "copy" })}Copy link</button></div>
+      <${Btn} kind="white" icon="eye" id="pf-preview" onClick=${() => go("/p/" + p.handle)}>Preview as a client<//></div></div>
+    ${!secs ? html`<div class="skeleton" style="height:220px;border-radius:20px" />` : !secs.length ? html`<${EmptyState} icon="film" title=${p.isMe ? "Publish an edit to start your portfolio" : "No works yet"} text="Published edits show here, sorted into sections." />`
+      : secs.map(([name, list, tall]) => html`<div key=${name} class="pfe-sec"><div class="pfe-sh"><h3>${name}</h3><span class="n">${list.length} ${list.length === 1 ? "video" : "videos"}</span></div>
+        <div class="pfe-grid">${list.map((g) => html`<div key=${g.id} class=${"pfe-v" + (tall ? " v" : "")}><${WorkTile} g=${g} aspect=${tall ? "9 / 16" : "16 / 9"} /></div>`)}</div></div>`)}
+  </div>`;
+}
+
+/** /p/:handle: the public portfolio a client sees. No app chrome: the editor's name, their works in sections, a player. */
+export function PortfolioPage({ handle }) {
+  const { requireUser } = useApp(); const { go } = useNav(); const toast = useToast();
+  const h = String(handle || "").toLowerCase();
+  const pq = useAsync(() => api.getPublicProfile(h), [h]);
+  const wq = useAsync(() => api.listUserWorks(h), [h]);
+  const [shorts, setShorts] = useState(null); const [on, setOn] = useState(0); const [lb, setLb] = useState(null);
+  useEffect(() => { api.listUserShorts(h).then(setShorts).catch(() => setShorts([])); }, [h]);
+  useEffect(() => { if (!lb) return; const k = (e) => { if (e.key === "Escape") setLb(null); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [lb]);
+  const p = pq.data;
+  if (pq.status === "error") return html`<div class="pfp"><div class="page"><${ErrorState} error=${pq.error} title=${pq.error?.status === 404 ? "No one has that handle" : null} back=${{ label: "Go to Rendrr", onClick: () => go("/explore") }} onRetry=${pq.error?.status === 404 ? null : pq.reload} /></div></div>`;
+  if (!p) return html`<div class="pfp"><div class="pfp-top" /><div class="pfp-hero"><div class="pfp-hin"><div class="skeleton sk-line" style="width:40%;height:80px" /></div></div></div>`;
+  const secs = wq.data && shorts ? pfSections(wq.data, shorts) : null;
+  const total = secs ? secs.reduce((a, [, l]) => a + l.length, 0) : 0;
+  const views = p.views != null ? p.views : (wq.data || []).reduce((n, g) => n + (g.views || 0), 0);
+  const first = (p.name || p.handle).split(/\s+/)[0];
+  const cover = secs && secs[0] && secs[0][1][0];
+  const copy = async () => { const u = location.origin + "/p/" + p.handle; try { await navigator.clipboard.writeText(u); toast("Link copied", { icon: "check", tone: "brand" }); } catch { toast(u); } };
+  const hire = () => requireUser(async () => { try { const d = await api.openDm(p.handle); go("/feed/dm/" + encodeURIComponent(d.id)); } catch (er) { toast(er.message); } });
+  const jump = (i) => { setOn(i); document.getElementById("pfs" + i)?.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const flat = secs ? secs.flatMap(([, l, tall]) => l.map((g) => ({ g, tall }))) : [];
+  const li = lb ? flat.findIndex((x) => x.g.id === lb.id) : -1;
+  const cur = li >= 0 ? flat[li] : null;
+  return html`<div class="pfp" id="portfolio-page">
+    <header class="pfp-top"><a class="pfp-me" href=${"/u/" + p.handle} onClick=${(e) => { e.preventDefault(); go("/u/" + p.handle); }}><${Avatar} user=${p} size=${40} /><span><b>${p.name || p.handle}<${Verified} on=${p.verified} size=${16} /></b><small>@${p.handle}</small></span></a>
+      <div class="pfp-ta"><button class="btn sm secondary" type="button" id="pfp-copy" onClick=${copy}>${RI({ n: "link" })}<span class="hide-s">Copy link</span></button><button class="btn sm primary" type="button" id="pfp-hire" onClick=${hire}><${Icon} name="chats" size="16" />Work with ${first}</button></div></header>
+    <section class="pfp-hero">${cover && (cover.poster ? html`<img class="ph" src=${cover.poster} alt="" />` : cover.video ? html`<video class="ph" src=${cover.video + "#t=0.1"} muted playsInline preload="metadata" />` : html`<i class="ph" style=${{ background: washOf(p.handle) }} />`)}${!cover && html`<i class="ph" style=${{ background: washOf(p.handle) }} />`}
+      <div class="pfp-hin"><span class="kick">Video editing portfolio</span><h1 class="caps">${p.name || p.handle}</h1>${p.bio && html`<p>${p.bio}</p>`}
+        <div class="pfp-stats"><span><b>${total}</b> ${total === 1 ? "video" : "videos"}</span><span><b>${secs ? secs.length : 0}</b> ${secs && secs.length === 1 ? "section" : "sections"}</span><span><b>${fmtK(views)}</b> views on Rendrr</span></div></div></section>
+    ${secs && secs.length > 1 && html`<nav class="pfp-nav">${secs.map(([name, l], i) => html`<button key=${name} type="button" class=${on === i ? "on" : ""} onClick=${() => jump(i)}>${name}<span>${l.length}</span></button>`)}</nav>`}
+    ${!secs ? html`<section class="pfp-sec"><div class="pfp-grid">${[0, 1, 2].map((i) => html`<div key=${i} class="skeleton" style="aspect-ratio:16/9;border-radius:8px" />`)}</div></section>`
+      : !secs.length ? html`<section class="pfp-sec"><${EmptyState} icon="film" title="No videos yet" text=${(p.name || p.handle) + " has not published an edit yet."} /></section>`
+      : secs.map(([name, list, tall], i) => html`<section key=${name} class="pfp-sec" id=${"pfs" + i}><div class="pfp-sh"><h2 class="caps">${name}</h2><span>${list.length} ${list.length === 1 ? "video" : "videos"}</span></div>
+        <div class=${"pfp-grid" + (tall ? " tall" : "")}>${list.map((g) => html`<${PfVideo} key=${g.id} g=${g} tall=${tall} onOpen=${() => setLb(g)} />`)}</div></section>`)}
+    <footer class="pfp-foot"><span class="pfp-made">Made with <span class="pfp-r"><b>R</b>Rendrr</span></span><p>Editors use Rendrr to edit with their AI and share work like this with clients.</p><a class="btn white" href="/login" onClick=${(e) => { e.preventDefault(); go("/login"); }}>Make your portfolio free</a></footer>
+    ${cur && html`<div class="pfp-lb" onClick=${(e) => { if (e.target === e.currentTarget) setLb(null); }} role="dialog" aria-modal="true" aria-label=${cur.g.title}>
+      <div class=${"pfp-lbx" + (cur.tall ? " v" : "")}><button type="button" class="btn icon secondary pfp-lbc" aria-label="Close" onClick=${() => setLb(null)}><${Icon} name="x" size="18" /></button>
+        <div class="pfp-lbp">${cur.g.video ? html`<video key=${cur.g.id} src=${cur.g.video} poster=${cur.g.poster || undefined} controls autoplay playsInline />` : cur.g.poster ? html`<img src=${cur.g.poster} alt="" />` : html`<i class="ph" style=${{ background: washOf(cur.g.id) }} />`}</div>
+        <div class="pfp-lbi"><div><b>${cur.g.title}</b><small>${fmtK(cur.g.views)} views${cur.g.duration ? " · " + fmtDur(cur.g.duration) : ""}</small></div>
+          <div class="pfp-lbn"><button type="button" class="btn icon secondary" aria-label="Previous" disabled=${li <= 0} onClick=${() => setLb(flat[li - 1].g)}>${RI({ n: "chevl" })}</button><button type="button" class="btn icon secondary" aria-label="Next" disabled=${li >= flat.length - 1} onClick=${() => setLb(flat[li + 1].g)}>${RI({ n: "chev" })}</button></div></div></div></div>`}
+  </div>`;
+}
+
+function PfVideo({ g, tall, onOpen }) {
+  const ref = useRef(null);
+  const play = () => { const v = ref.current; if (v) { v.muted = true; v.play().catch(() => {}); } };
+  const stop = () => { const v = ref.current; if (v) v.pause(); };
+  return html`<button class=${"pfp-v " + (tall ? "v" : "h")} type="button" data-pfv=${g.id} onClick=${onOpen} onMouseEnter=${play} onMouseLeave=${stop} onFocus=${play} onBlur=${stop} aria-label=${"Play " + (g.title || "video")}>
+    ${g.video ? html`<video class="ph" ref=${ref} src=${g.poster ? g.video : g.video + "#t=0.1"} poster=${g.poster || undefined} muted loop playsInline preload=${g.poster ? "none" : "metadata"} />` : g.poster ? html`<img class="ph" src=${g.poster} alt="" loading="lazy" />` : html`<i class="ph" style=${{ background: washOf(g.id) }} />`}
+    <span class="pl">${RI({ n: "play" })}</span><span class="pfp-vt"><b>${g.title}</b>${g.duration ? html`<small>${fmtDur(g.duration)}</small>` : null}</span><span class="prog" /></button>`;
 }
