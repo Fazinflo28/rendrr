@@ -4,6 +4,7 @@
 // the Short form and By creator previews, the footer, the connect consent screen and the Agency Pro offer.
 // Everything here is plain markup and CSS (launch.css); videos only load when they come on screen.
 import { React, useState, useEffect, useRef, html, Icon, Btn, useNav, useApp } from "./ui";
+import { openStock } from "./stock";
 import { BrandLogo } from "./brandLogos";
 import { AppIcon } from "./logo";
 
@@ -50,7 +51,7 @@ export function LaunchStrip() {
 }
 
 /* ---------- New drops: what is live and what is in process ---------- */
-const DROPS = [["Connect G Drive, G Photos and Dropbox", 1, "/library", ["drive", "photos", "dropbox"]], ["Upload from local system", 1, "/library"], ["Rendrr MCP", 1, "/connect", ["claude"]], ["Connect to Claude, ChatGPT and Gemini", 1, "/connect", ["claude", "chatgpt", "gemini"]], ["Mac and Windows app", 1, "/download", ["apple", "windows"]], ["Render files for free on local", 1, "/download"], ["Recreate templates", 1, "/templates"], ["Recreate style by any link", 1, "/projects"], ["Launch editors community", 1, "/feed"], ["Connect to Internet Archive", 1, "/library"], ["Connect to Artlist", 0], ["Connect to Adobe Stock", 0], ["Connect to Envato Elements", 0], ["Connect to Shutterstock", 0], ["Connect to Coverr", 0], ["Connect to Storyblocks", 0], ["Connect Higgsfield", 0], ["Rendrr Edit with AI course", 0, "/academy"], ["Rendrr Cut 2, faster output", 0], ["Rendrr Video Analyst 2.0", 0], ["Rendrr edit contest", 0, "/feed"], ["2027 trend templates", 0, "/templates"]];
+const DROPS = [["Connect G Drive, G Photos and Dropbox", 1, "/library", ["drive", "photos", "dropbox"]], ["Upload from local system", 1, "/library"], ["Rendrr MCP", 1, "/connect", ["claude"]], ["Connect to Claude, ChatGPT and Gemini", 1, "/connect", ["claude", "chatgpt", "gemini"]], ["Mac and Windows app", 1, "/download", ["apple", "windows"]], ["Render files for free on local", 1, "/download"], ["Recreate templates", 1, "/templates"], ["Recreate style by any link", 1, "/projects"], ["Launch editors community", 1, "/feed"], ["Connect to Internet Archive", 1, "/stock?p=internet_archive"], ["Connect to Artlist", 1, "/stock?p=artlist"], ["Connect to Adobe Stock", 1, "/stock?p=adobe_stock"], ["Connect to Envato Elements", 1, "/stock?p=envato"], ["Connect to Shutterstock", 1, "/stock?p=shutterstock"], ["Connect to Coverr", 1, "/stock?p=coverr"], ["Connect to Storyblocks", 1, "/stock?p=storyblocks"], ["Connect Higgsfield", 1, "/stock?p=higgsfield"], ["Rendrr Edit with AI course", 0, "/academy"], ["Rendrr Cut 2, faster output", 0], ["Rendrr Video Analyst 2.0", 0], ["Rendrr edit contest", 0, "/feed"], ["2027 trend templates", 0, "/templates"]];
 const LIVE_N = DROPS.filter((d) => d[1]).length + 2;
 export function NewDrops() {
   const { go } = useNav(); const [open, setOpen] = useState(false); const [hot, setHot] = useState(0); const wrap = useRef(null);
@@ -65,7 +66,7 @@ export function NewDrops() {
     <button type="button" class=${"nd-b" + (open ? " on" : "")} id="drops-btn" aria-expanded=${open} aria-haspopup="true" aria-controls="nd-drop" onClick=${() => setOpen((o) => !o)}><i />New drops<span class="nd-n">${LIVE_N}</span><${Icon} name="down" size="12" /></button>
     <div class=${"nd" + (open ? " on" : "")} id="nd-drop" role="menu" aria-label="New drops" aria-hidden=${!open}>
       <div class="nd-hd">New drops<span><em><i class="ok" />Live</em><em><i class="wip" />In process</em></span></div>
-      <div class=${"nd-l" + (open ? " anim" : "")}>${DROPS.map(([t, live, to, logos], i) => html`<button type="button" role="menuitem" key=${t} class=${"nd-i " + (live ? "ok" : "wip") + (hot === i ? " f" : "")} style=${{ animationDelay: i * 35 + "ms" }} onMouseEnter=${() => setHot(i)} onClick=${() => { setOpen(false); go(to || "/explore"); }}><span class="d" /><div><b>${t}${logos ? html`<span class="nd-lg">${logos.map((b) => html`<${BrandLogo} key=${b} brand=${b} size=${18} />`)}</span>` : null}</b><small>${live ? "Live" : "In process"}</small></div><${Icon} name="chev" size="13" /></button>`)}</div>
+      <div class=${"nd-l" + (open ? " anim" : "")}>${DROPS.map(([t, live, to, logos], i) => html`<button type="button" role="menuitem" key=${t} class=${"nd-i " + (live ? "ok" : "wip") + (hot === i ? " f" : "")} style=${{ animationDelay: i * 35 + "ms" }} onMouseEnter=${() => setHot(i)} onClick=${() => { setOpen(false); const sp = /^\/stock\?p=(\w+)$/.exec(to || ""); if (sp) openStock(go, sp[1]); else go(to || "/explore"); }}><span class="d" /><div><b>${t}${logos ? html`<span class="nd-lg">${logos.map((b) => html`<${BrandLogo} key=${b} brand=${b} size=${18} />`)}</span>` : null}</b><small>${live ? "Live" : "In process"}</small></div><${Icon} name="chev" size="13" /></button>`)}</div>
     </div>
   </div>`;
 }

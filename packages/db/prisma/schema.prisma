@@ -47,6 +47,7 @@ model User {
   drive       DriveConnection?
   driveRemoved DriveRemoved[]
   videos      Video[]
+  stockConnections StockConnection[]
   folders     Folder[]
   libraryFolders LibraryFolder[]
   projects    Project[]
@@ -1057,4 +1058,16 @@ model Payout {
   batches     CreatorBatch[]
 
   @@index([userId, createdAt])
+}
+// A stock footage or AI video service the user connected (Settings › Connected apps, or Add footage › Stock & AI):
+// their own key for it, encrypted (AES-256-GCM), never logged or sent back. One per service.
+model StockConnection {
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider    String   // coverr | shutterstock | adobe_stock | storyblocks | higgsfield
+  secret      String   // encrypted JSON of the fields the service needs
+  label       String   @default("") // a hint of the key shown back (its last 4 characters)
+  connectedAt DateTime @default(now())
+
+  @@id([userId, provider])
 }

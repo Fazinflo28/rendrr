@@ -44,6 +44,7 @@ import { clipRefsText } from "./services/footagePicker";
 import { ensureLibraryFolderPath, findLibraryFolder, folderFootage, listLibraryFolders, moveVideos, projectFromLibraryFolder } from "./services/libraryFolders";
 import { syncDriveFolder, syncText } from "./services/driveLibrary";
 import { fileTaskText, noFileDeviceText, queueFileTask, waitFileTask } from "./services/desktopFiles";
+import { generateClip, importStock, importStockLink, jobView, listConnections, providerOf, searchStock, type StockProvider } from "./services/stock";
 import { AUDIO_FILE, footageFromSource, footageText, footageUploadLink, intoEdit, resolveFootageRefs, uploadBlockedHelp, waitForFootage } from "./services/footage";
 import { resolveSoundRefs, soundFromSource, soundLine, soundOut, soundsText, soundUploadLink } from "./services/sounds";
 import { drawingText, storedDrawing, storedImages } from "./services/commentMedia";
@@ -528,6 +529,21 @@ export async function copyInShape(userId: string, srcId: string, aspect: Aspect)
   const st = await startEdits(p, { aspect, reframe: true });
   if (st.edits.length) await applyEdits(c, p.id, st.edits, `A ${aspect} version of "${src.name}" for its storyboard.`, { projectId: p.id });
   return p.id;
+}
+
+/** A stock import or a Higgsfield generation, waited on up to ms. */
+async function waitStockJob(userId: string, id: string, ms: number) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const j = await jobView(userId, id);
+    if (j.status === "ready" || j.status === "failed" || Date.now() >= end) return j;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+function stockJobText(j: Awaited<ReturnType<typeof jobView>>): ToolOut {
+  if (j.status === "ready") return { text: `"${j.title}" is in the library: videoId ${j.videoId}${j.projectId ? ", and in the edit's Media panel" : ""}. Its preview is being made: get_footage shows it once ready.`, data: j };
+  if (j.status === "failed") return { text: `"${j.title}" did not come in: ${j.error}`, data: j };
+  return { text: `${j.kind === "generate" ? "Higgsfield is making" : "Bringing in"} "${j.title}" (${j.status}). Call again with jobId ${j.id} and wait_seconds to get its videoId.`, data: j };
 }
 
 export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolOut>> = {
@@ -1185,6 +1201,29 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     const r = await addFont(c.userId, f.data, buf);
     const css = `font-family: "${r.family}"${r.weight !== 400 ? `; font-weight: ${r.weight}` : ""}${r.style === "italic" ? "; font-style: italic" : ""}`;
     return { text: `${r.replaced ? "Replaced" : "Added"} font "${r.family}" ${r.weight}${r.style === "italic" ? " italic" : ""} (${r.format}, ${Math.round(r.size / 1024)} KB).${r.installed ? ` ${r.family} is also installed: graphics that name it now draw with this file.` : ""} Use it in create_graphic code by name: ${css}, or ctx.font = "${r.style === "italic" ? "italic " : ""}${r.weight} 48px '${r.family}'".`, data: { fontId: r.id } };
+  },
+
+  async stock_footage(c, i) {
+    if (i.jobId) return stockJobText(await waitStockJob(c.userId, i.jobId, Math.min(120, i.wait_seconds ?? 30) * 1000));
+    if (!i.provider) {
+      const ps = (await listConnections(c.userId)).filter((p) => p.kind !== "ai");
+      return { text: `Stock services:\n${ps.map((p) => `- ${p.id} (${p.name}): ${p.kind === "link" ? "no public API: url with a download link the user copied" : p.connected ? "connected" : "not connected: the user connects it in Rendrr › Settings › Connected apps"}. ${p.terms}`).join("\n")}` };
+    }
+    const p = providerOf(i.provider) as StockProvider;
+    const o = { projectId: i.projectId ?? null, ai: (c.ai === "chatgpt" ? "chatgpt" : "claude") as "claude" | "chatgpt", aiName: c.aiName };
+    if (i.url) return stockJobText(await waitStockJob(c.userId, (await importStockLink(c.userId, p, i.url, { ...o, title: i.name })).id, Math.min(120, i.wait_seconds ?? 20) * 1000));
+    if (i.id) return stockJobText(await waitStockJob(c.userId, (await importStock(c.userId, p, i.id, { ...o, title: i.name })).id, Math.min(120, i.wait_seconds ?? 20) * 1000));
+    if (!i.query && p !== "internet_archive") return { text: "Send query (what to look for), id (a clip to bring in) or url." };
+    const r = await searchStock(c.userId, p, i.query || "", { page: i.page, perPage: 12, orientation: i.orientation });
+    const t = (s: number | null) => (s == null ? "" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
+    return { text: r.items.length ? `${r.total ?? r.items.length} results on ${p} for "${r.query}" (page ${r.page}):\n${r.items.map((x: any) => `- id ${x.id}: ${x.title}${x.duration ? `, ${t(x.duration)}` : ""}${x.width ? `, ${x.width}x${x.height}` : ""}${x.license ? `. Licence: ${x.license}` : ""}`).join("\n")}\nstock_footage provider + id brings one in.` : `Nothing on ${p} for "${r.query}". Try other words.`, data: r };
+  },
+
+  async generate_clip(c, i) {
+    if (i.jobId) return stockJobText(await waitStockJob(c.userId, i.jobId, Math.min(120, i.wait_seconds ?? 60) * 1000));
+    if (!i.prompt) return { text: "Send prompt: what the clip shows (subject, action, camera, light)." };
+    const j = await generateClip(c.userId, { ...i, projectId: i.projectId ?? null, ai: c.ai === "chatgpt" ? "chatgpt" : "claude", aiName: c.aiName });
+    return stockJobText(await waitStockJob(c.userId, j.id, Math.min(120, i.wait_seconds ?? 45) * 1000));
   },
 
   async add_audio(c, i) {

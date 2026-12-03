@@ -29,6 +29,7 @@ import fonts from "./routes/fonts";
 import reviews from "./routes/reviews";
 import downloads from "./routes/downloads";
 import picks from "./routes/picks";
+import stock from "./routes/stock";
 import marketplace from "./routes/marketplace";
 import community from "./routes/community";
 import { backfillOutputSeconds, refreshFillerFlags } from "./services/projects";
@@ -158,6 +159,7 @@ export async function buildServer() {
   await app.register(community);
   await app.register(downloads);
   await app.register(picks);
+  await app.register(stock);
   await app.register(internal);
   return app;
 }

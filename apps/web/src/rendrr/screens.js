@@ -10,6 +10,7 @@ import { PriceTag, PremiumSoonModal, PriceField, ViewerPrice, isPaid, canUse, pr
 import { api } from "./api";
 import { BrandLogo } from "./brandLogos";
 import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
+import { StockPanel, StockConnections } from "./stock";
 import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
 import { CREATORS, CR_SAMPLES, CreatorAv, CreatorCard } from "./launch";
@@ -291,11 +292,13 @@ function AddFootageModal({ onClose, initialKind = "footage", folder = null }) {
       <button class=${"srcopt" + (tab === "dropbox" ? " on" : "")} id="src-dropbox" onClick=${() => setTab("dropbox")}><span class="ic w"><${BrandLogo} brand="dropbox" size=${22} bare /></span><span><b>Dropbox</b></span></button>
       <button class=${"srcopt" + (tab === "gphotos" ? " on" : "")} id="src-gphotos" onClick=${() => setTab("gphotos")}><span class="ic w"><${BrandLogo} brand="photos" size=${22} bare /></span><span><b>Google Photos</b></span></button>
       <button class=${"srcopt" + (tab === "link" ? " on" : "")} id="src-link" title="A YouTube, TikTok or Instagram video as a reference" onClick=${() => { setTab("link"); setAsRef(true); }}><span class="ic"><${Icon} name="link" size="18" /></span><span><b>Video link</b></span></button>
+      <button class=${"srcopt" + (tab === "stock" ? " on" : "")} id="src-stock" title="Stock footage and AI clips from your own accounts" onClick=${() => { setTab("stock"); setAsRef(false); }}><span class="ic"><${Icon} name="film" size="18" /></span><span><b>Stock & AI</b></span></button>
     </div>
     ${tab === "link" && html`<${LinkPanel} libraryFolderId=${folder?.id} onArrived=${arrivedInLibrary} />`}
     ${tab === "dropbox" && html`<${DropboxPanel} kind=${kind} onArrived=${arrivedInLibrary} />`}
     ${tab === "gphotos" && html`<${GooglePhotosPanel} kind=${kind} onArrived=${arrivedInLibrary} />`}
-    ${tab === "dropbox" || tab === "gphotos" || tab === "link" ? null : tab === "drive" ? html`<${DrivePicker} onAdd=${(ids) => addFromDrive(ids, kind, folder?.id)} onImportFolder=${(f, subs) => importDriveFolder(f, kind, folder?.id, subs)} onImportFolders=${(fs, subs, ids) => importDriveFolders(fs, kind, folder?.id, subs, ids)} importInto=${folder} onLocal=${() => setTab("local")} />` : html`<div class="col" style="gap:12px">
+    ${tab === "stock" && html`<${StockPanel} compact folderId=${folder?.id} onArrived=${arrivedInLibrary} />`}
+    ${tab === "dropbox" || tab === "gphotos" || tab === "link" || tab === "stock" ? null : tab === "drive" ? html`<${DrivePicker} onAdd=${(ids) => addFromDrive(ids, kind, folder?.id)} onImportFolder=${(f, subs) => importDriveFolder(f, kind, folder?.id, subs)} onImportFolders=${(fs, subs, ids) => importDriveFolders(fs, kind, folder?.id, subs, ids)} importInto=${folder} onLocal=${() => setTab("local")} />` : html`<div class="col" style="gap:12px">
       <input type="file" accept="video/*" multiple ref=${fileRef} class="hide" onChange=${(e) => { const fs = e.target.files; if (fs?.length) startUpload(Array.from(fs), kind, folder?.id); e.target.value = ""; }} />
       <input type="file" webkitdirectory="" directory="" multiple ref=${dirRef} class="hide" id="local-folder-input" onChange=${(e) => { const fs = e.target.files; if (fs?.length) startUpload(Array.from(fs), kind, folder?.id); e.target.value = ""; }} />
       <div class=${"drop" + (over ? " over" : "")} id="local-drop" style="padding:40px 24px" onClick=${() => fileRef.current.click()} onDragOver=${(e) => { e.preventDefault(); setOver(true); }} onDragLeave=${() => setOver(false)} onDrop=${(e) => { e.preventDefault(); setOver(false); api.captureDrop?.(e.dataTransfer); api.filesFromDrop(e.dataTransfer).then((fs) => { if (fs.length) startUpload(fs, kind, folder?.id); }); }}>
@@ -1767,7 +1770,9 @@ function SetApps() {
       ${d.connected && !d.saveAnywhere ? html`<div class="srow" id="drive-write-row"><div class="t"><b>Save finals into your folders</b><small>Lets Rendrr put finals in any Drive folder you pick</small></div><button class="btn sm b-white" type="button" id="drive-write" disabled=${dbusy} onClick=${allowWrite}>Allow</button></div>` : null}
       <div class="srow" data-storage="photos"><${BrandLogo} brand="photos" size=${36} /><div class="t"><b>Google Photos</b><small>${d.photos ? "Allowed. Rendrr only sees what you choose." : "Not connected"}</small></div>${d.photos ? html`<span class="mc-sub"><i class="dot on" /> Ready</span>` : html`<button class="btn sm b-quiet" type="button" id="photos-connect" disabled=${dbusy} onClick=${connectPhotos}>Connect</button>`}</div>
       <div class="srow" data-storage="dropbox"><${BrandLogo} brand="dropbox" size=${36} /><div class="t"><b>Dropbox</b><small>Paste a share link when you add footage. No sign-in needed.</small></div><button class="btn sm b-quiet" type="button" id="dropbox-add" onClick=${() => openAdd()}>Add footage</button></div>
-    </div>`}<//>`;
+    </div>`}<//>
+    <div class="sp-head" style="margin-top:28px"><div style="flex:1"><h3>Stock footage and AI</h3><p>Search stock libraries and generate clips with your own accounts. Keys are kept encrypted.</p></div><button class="btn sm b-quiet" type="button" id="st-open-stock" onClick=${() => go("/stock")}>Open Stock & AI</button></div>
+    <${StockConnections} />`;
 }
 
 export {

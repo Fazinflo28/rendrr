@@ -8,6 +8,7 @@ import { desktopApp, forgetVerifier, newChallenge, s256, savedVerifier } from ".
 import { demoBillingApi } from "./billingDemo.js";
 import { demoAssetsApi } from "./assetsDemo.js";
 import { demoCommunityApi } from "./communityDemo.js";
+import { demoStockApi } from "./stockDemo.js";
 import { MOTION_TEMPLATES, motionTemplateLite, motionTemplateText } from "../../../packages/shared/src/motionTemplate.ts";
 import { referenceSpec } from "../../../packages/shared/src/recreate.ts";
 
@@ -598,6 +599,7 @@ Object.assign(api, demoBillingApi, { getProfile: async (...a) => {
 
 demoAssetsApi(api); // the Assets page: favourites, the Trash, elements and audio
 demoCommunityApi(api); // the community: feed, chat, creators, Academy and profiles
+demoStockApi(api); // Stock & AI: services, searches, imports and Higgsfield generations
 // The AI connector's consent page (Supabase's OAuth server): a test sets globalThis.__demoOAuth.
 Object.assign(api, {
   oauthDetails: async (id) => { const o = globalThis.__demoOAuth || {}; if (o.done) return { redirect_url: o.redirect }; if (!id || id === "bad") throw Object.assign(new Error("This connection request has expired. Start again from Claude or ChatGPT."), { friendly: true }); return { authorization_id: id, client: { client_name: o.name || "Claude" }, user: { email: "you@example.com" }, scope: "openid email", redirect_uri: "https://claude.ai/api/mcp/auth_callback" }; },
