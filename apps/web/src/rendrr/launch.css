@@ -1402,3 +1402,8 @@ header.top > .grow { flex: 1 1 auto; }
 .srcpick .srcopt .ic{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:rgba(255,255,255,.1);color:#fff;flex:none}
 .srcpick .srcopt .ic.w{background:#fff}
 @media(max-width:640px){.srcpick{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+
+/* ===== Storyboard: frames deal in one after another (deckIn), from the mock ===== */
+@keyframes deckIn{from{opacity:0;transform:perspective(600px) translateX(40px) rotateY(16deg)}to{opacity:1;transform:none}}
+.sb-grid .sb-thumb{animation:deckIn .62s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(.14s + var(--d,0s))}
+@media(prefers-reduced-motion:reduce){.sb-grid .sb-thumb{animation:none}}
