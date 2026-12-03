@@ -23,3 +23,6 @@ keeps the PC from going to sleep (the screen can still turn off).
 Finals you save go straight to your Downloads folder. Links to other sites open in your browser.
 
 Rendrr for Windows includes FFmpeg (GPL, ffmpeg.org; the build from github.com/BtbN/FFmpeg-Builds).
+
+**New in this version**
+- The new Rendrr look: the redesigned header, Explore, Download and Storyboard pages.

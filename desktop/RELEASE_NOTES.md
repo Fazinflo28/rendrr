@@ -32,3 +32,6 @@ lid still puts it to sleep; turning rendering off in Settings lets it sleep agai
 Finals you save go straight to your Downloads folder. Links to other sites open in your browser.
 
 Rendrr for Mac includes FFmpeg (GPL, ffmpeg.org).
+
+**New in this version**
+- The new Rendrr look: the redesigned header, Explore, Download and Storyboard pages.
