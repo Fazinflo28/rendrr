@@ -7,6 +7,7 @@ import { userOut } from "../serialize";
 import { approveDesktopLogin, redeemDesktopLogin } from "../services/desktopLogin";
 import { createLinkCode, listLogins, unlinkLogin } from "../services/logins";
 import { claimReferral, dropReferral } from "../services/referrals";
+import { assertNewAccountAllowed, signalsOf } from "../services/signupGuard";
 
 const TOOLS: [string, string][] = [
   ["Read footage", "Each video as text and frames: shots, pacing, transcript, silences"],
@@ -38,6 +39,7 @@ export default async function account(app: FastifyInstance) {
       const email = String(((req.body || {}) as { email?: unknown }).email || "").trim();
       if (!email) throw new AppError("Enter your email.", 400, "signup");
       if (!mayOpenAccount(email)) throw new AppError("Sign ups are invite only for now.", 403, "invite-only");
+      await assertNewAccountAllowed(email, signalsOf(req));
       return { ok: true };
     });
     // The Mac app logs in through the browser (services/desktopLogin.ts): it trades the grant the browser approved,

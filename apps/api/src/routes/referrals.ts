@@ -8,6 +8,7 @@ import {
   addCreatorVideo, adminCreatorQueue, adminDecideBatch, adminMarkPaid, adminPayouts, adminReviewVideo, claimReferral, creatorProgram,
   referralDashboard, removeCreatorVideo, sendCreatorBatch, setPayoutTo,
 } from "../services/referrals";
+import { allowBlockedSignup, blockedSignups } from "../services/signupGuard";
 
 export default async function referrals(app: FastifyInstance) {
   app.register(async (a) => {
@@ -30,6 +31,8 @@ export default async function referrals(app: FastifyInstance) {
     a.patch("/admin/creator-program/videos/:id", async (req) => adminReviewVideo((req.params as { id: string }).id, AdminCreatorVideoPatch.parse(req.body)));
     a.post("/admin/creator-program/sets/:id", async (req) => { const b = AdminBatchDecision.parse(req.body); return adminDecideBatch(req.user!.id, (req.params as { id: string }).id, b.decision, b.note); });
     a.get("/admin/payouts", async () => adminPayouts());
+    a.get("/admin/signup-blocks", async () => blockedSignups());
+    a.post("/admin/signup-blocks/:id/allow", async (req) => allowBlockedSignup(req.user!.id, (req.params as { id: string }).id));
     a.post("/admin/payouts/:userId", async (req) => adminMarkPaid(req.user!.id, (req.params as { userId: string }).userId, AdminPayoutInput.parse(req.body ?? {})));
   });
 }

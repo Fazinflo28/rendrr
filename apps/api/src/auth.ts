@@ -3,6 +3,9 @@ import { TRIAL_ENDED } from "@rendrr/shared";
 import { prisma, type User } from "@rendrr/db";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { newReferralCode } from "./services/referrals";
+import { assertNewAccountAllowed, emailKey, recordSignals, signalsOf, type Signals } from "./services/signupGuard";
+
+const NO_SIGNALS: Signals = { ip: null, device: null, fp: null, mobile: false };
 
 export type ReqUser = Pick<User, "id" | "clerkId" | "email" | "name">;
 export type AiClient = "claude" | "chatgpt" | null;
@@ -35,7 +38,7 @@ export function mayOpenAccount(email: string): boolean {
   return !allow.length || allow.includes(email.trim().toLowerCase());
 }
 
-export async function ensureUser(clerkId: string, hint?: SupabaseLogin | null): Promise<ReqUser> {
+export async function ensureUser(clerkId: string, hint?: SupabaseLogin | null, signals?: Signals | null): Promise<ReqUser> {
   const c = cache.get(clerkId);
   if (c && c.until > Date.now()) return c.user;
   let u = await prisma.user.findUnique({ where: { clerkId }, select: SELECT });
@@ -49,8 +52,11 @@ export async function ensureUser(clerkId: string, hint?: SupabaseLogin | null): 
       return owner;
     }
     if (!mayOpenAccount(email)) throw new AppError("Sign ups are invite only for now.", 403, "invite-only");
+    // One account per person: not another account's email (aliases too), device, fingerprint or network.
+    await assertNewAccountAllowed(email, signals ?? NO_SIGNALS);
     try {
-      u = await prisma.user.create({ data: { clerkId, email, name, referralCode: newReferralCode(), ...trialFields() }, select: SELECT });
+      u = await prisma.user.create({ data: { clerkId, email, emailKey: email ? emailKey(email) : null, name, referralCode: newReferralCode(), ...trialFields() }, select: SELECT });
+      if (signals) await recordSignals(u.id, signals);
     } catch {
       // Two first requests at once: the other one created it.
       u = await prisma.user.findUniqueOrThrow({ where: { clerkId }, select: SELECT });
@@ -127,8 +133,10 @@ async function authenticateInner(req: FastifyRequest, _reply: FastifyReply) {
   if (isSupabaseToken(tok)) {
     const login = await verifySupabaseToken(tok);
     if (!login) throw unauthorized("Your login has expired. Please log in again.");
-    req.user = await ensureUser(login.loginId, login);
+    const signals = signalsOf(req);
+    req.user = await ensureUser(login.loginId, login, signals);
     req.loginId = login.loginId;
+    void recordSignals(req.user.id, signals);
     return;
   }
   // Supabase is the only login: a token Supabase did not sign is simply not a login.

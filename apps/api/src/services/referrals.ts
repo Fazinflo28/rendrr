@@ -12,6 +12,7 @@
 import { randomInt } from "node:crypto";
 import { AppError } from "@rendrr/core";
 import { prisma, type Prisma } from "@rendrr/db";
+import { shareSignals } from "./signupGuard";
 import {
   CREATOR_BATCH_CENTS, CREATOR_BATCH_SIZE, CREATOR_MIN_VIEWS, normalReferralCode, normalVideoUrl, REFERRAL_ALPHABET, REFERRAL_CLAIM_DAYS,
   REFERRAL_CODE_LENGTH, REFERRAL_FREE_DAYS, REFERRAL_REWARD_CENTS,
@@ -62,6 +63,7 @@ export async function claimReferral(userId: string, raw: string) {
   if (existing) { if (existing.referrerId === owner.id) return existing; throw new AppError("This account already has a friend's code.", 400, "referral_taken"); }
   const block = await claimBlock(userId);
   if (block) throw new AppError(block, 400, "referral_closed");
+  if (await shareSignals(userId, owner.id)) throw new AppError("That code is from an account on this same device or network, so it cannot be used here.", 400, "referral_same_person");
   try {
     const r = await prisma.referral.create({ data: { referrerId: owner.id, referredId: userId, code } });
     await prisma.user.update({ where: { id: userId }, data: { referredById: owner.id } });
@@ -95,6 +97,10 @@ export async function markFreeMonth(userId: string) {
 /** The friend's first paid Editor Pro bill: the referrer earns, once. */
 export async function rewardReferrer(userId: string, amountPaidCents: number) {
   if (amountPaidCents <= 0) return false;
+  // Two accounts of one person (they came to share a device or network): no reward.
+  const r0 = await prisma.referral.findUnique({ where: { referredId: userId }, select: { referrerId: true, paidAt: true } });
+  if (!r0 || r0.paidAt) return false;
+  if (await shareSignals(userId, r0.referrerId)) return false;
   const r = await prisma.referral.updateMany({ where: { referredId: userId, paidAt: null }, data: { paidAt: new Date(), rewardCents: REFERRAL_REWARD_CENTS } });
   return r.count > 0;
 }

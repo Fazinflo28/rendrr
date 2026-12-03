@@ -65,7 +65,7 @@ export async function buildServer() {
       cb(null, isWebOrigin(origin, origins));
     },
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["authorization", "content-type", "x-review-key", "x-rendrr-task-token"],
+    allowedHeaders: ["authorization", "content-type", "x-review-key", "x-rendrr-task-token", "x-rendrr-device"],
     maxAge: 600,
   };
   // The one-time upload links (add_footage / add_audio upload, and the Rendrr card's Add files) take a file from any
