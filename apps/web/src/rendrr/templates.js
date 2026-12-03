@@ -3,8 +3,12 @@
 // morphs) and its camera, with a slot for every word, picture and colour. /templates lists Rendrr's and yours;
 // /templates/:id shows how it is built and Recreate makes an edit from it with your words, pictures and colours.
 // A whole new video in the same design and motion is made by your AI (the prompt to send is on the page).
-import { useState, useEffect, html, Icon, Btn, Field, useToast, useAsync, Async, EmptyState, Skeleton, copyText, useNav, useApp } from "./ui";
+import { useState, useEffect, useRef, html, Icon, Btn, Field, useToast, useAsync, Async, EmptyState, Skeleton, MasonrySkeleton, Masonry, copyText, useNav, useApp } from "./ui";
 import { api } from "./api";
+import { NewProjectModal, ExploreFeed } from "./screens";
+import { Marquee } from "./launch";
+import { SfIcon } from "./sfIcons";
+import { AppIcon } from "./logo";
 
 const IMG_MAX_W = 1280;
 // A picture the user picks, made small enough for the template (about 1280 px wide JPEG; PNG kept for a logo).
@@ -51,12 +55,70 @@ export function MotionTemplatesStrip() {
   </section>`;
 }
 
+/* ---------- /templates, as the mock: Rendrr templates or Community templates, a row of kinds, then a wall of cards
+ * (Rendrr chip, Free, and on hover the name, kind and "Use template"). Rendrr's side is its presets and motion
+ * templates; the community side is the published gallery with its own recreate, buy and viewer. ---------- */
+const TPL_CATS = [
+  ["all", "All", null, null],
+  ["talking-head", "Talking head", "Talking heads", ["talking-head", "greenscreen"]],
+  ["ads", "Ads", "Short-form ads", ["ugc-ad", "cinematic", "before-after"]],
+  ["podcast", "Podcast", "Podcasts", ["podcast-clip"]],
+  ["clipping", "Clipping", "Clipping", ["clipping", "listicle", "tier-ranking"]],
+  ["motion", "Motion graphics", "2D animation", ["motion-graphics", "slideshow"]],
+  ["ugc", "UGC", "UGC", ["ugc-ad", "text-story"]],
+  ["documentary", "Documentary", "Documentary", ["documentary", "news"]],
+  ["tutorials", "Screen tutorials", "Screen tutorials", ["tutorial"]],
+  ["brainrot", "Brainrot", "Brainrot", ["brainrot", "split-screen"]],
+];
+const catOf = (type) => TPL_CATS.find((c) => c[3]?.includes(type))?.[1] || "Template";
+const fmtN = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n || 0));
+const TG_SRC = [["r", "Rendrr templates"], ["c", "Community templates"]];
+
+function TplToggle({ value, onChange }) {
+  const ref = useRef(null); const [ind, setInd] = useState(null);
+  useEffect(() => { const b = ref.current?.querySelector("button.on"); if (b) setInd({ x: b.offsetLeft, w: b.offsetWidth }); }, [value]);
+  return html`<div class="tpl-tg" id="tplTg" role="tablist" aria-label="Template source" ref=${ref}>
+    <span class="ind" style=${ind ? { width: ind.w + "px", translate: ind.x + "px", opacity: 1 } : { opacity: 0 }} />
+    ${TG_SRC.map(([k, l]) => html`<button key=${k} type="button" role="tab" data-s=${k} aria-selected=${value === k} class=${value === k ? "on" : ""} onClick=${() => onChange(k)}>${k === "r" ? html`<${AppIcon} size=${20} lime />` : html`<${Icon} name="usersThree" size="16" />`}${l}</button>`)}
+  </div>`;
+}
+
+// One Rendrr template: a black frame (a sample, no video file yet), the Rendrr chip, Free, then name, kind and the button.
+function TplCard({ x, onUse }) {
+  const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5" }[x.ori] || "9 / 16";
+  return html`<div class="crt-v tpx" data-tpl=${x.id} data-ori=${x.ori} data-sz=${x.ori === "16:9" ? "s" : x.ori === "1:1" ? "l" : undefined} style=${{ aspectRatio: ar }} role="button" tabindex="0" aria-label=${x.name} onClick=${onUse} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && onUse()}>
+    <div class="ph" />
+    <span class="crx-who"><i class="crt-av rl"><${AppIcon} size=${26} lime /></i><span>Rendrr</span></span>
+    <span class="tpx-pr free">Free</span>
+    <div class="crt-vt"><b>${x.name}</b><small>${x.kind}${x.uses ? " · " + fmtN(x.uses) + " videos" : ""}</small></div>
+    <button type="button" class="crt-rec" onClick=${(e) => { e.stopPropagation(); onUse(); }}>Use template</button>
+  </div>`;
+}
+
 export function TemplatesPage() {
-  const { go } = useNav();
-  const q = useAsync(() => api.listTemplates(), []);
-  return html`<div class="page wide">
-    <div class="page-head"><div><h1 class="t-title">Motion templates</h1><p class="muted">Each one keeps a video's design, animations and camera moves. Swap in your own words, pictures and colours, or have your AI make a new video in the same style.</p></div></div>
-    <${Async} q=${q} skeleton=${html`<${Skeleton} h=${220} />`} whenEmpty=${html`<${EmptyState} icon="sparkles" title="No templates yet" text="Ask your AI to make a template from a motion-graphic video you like." />`}>${(list) => html`<div class="mt-grid">${list.map((t) => html`<${TemplateCard} key=${t.id} t=${t} onOpen=${() => go("/templates/" + t.id)} />`)}</div>`}<//>
+  const { go } = useNav(); const { requireUser } = useApp();
+  const [src, setSrc] = useState(() => (typeof window !== "undefined" && new URL(window.location.href).searchParams.get("src") === "community" ? "c" : "r"));
+  const [cat, setCat] = useState("all"); const [style, setStyle] = useState(null);
+  const sq = useAsync(() => api.listStyles().catch(() => []), []);
+  const mq = useAsync(() => api.listTemplates().catch(() => []), []);
+  // How many published videos used each preset (as Explore counts them).
+  const cq = useAsync(() => api.listGallery().then((l) => { const m = {}; for (const g of l || []) if (g.styleId) m[g.styleId] = (m[g.styleId] || 0) + 1; return m; }).catch(() => ({})), []);
+  useEffect(() => { const u = new URL(window.location.href); if (src === "c") u.searchParams.set("src", "community"); else u.searchParams.delete("src"); window.history.replaceState(null, "", u); }, [src]);
+  const counts = cq.data || {};
+  const items = [
+    ...(sq.data || []).filter((s) => !s.mine).map((s) => ({ id: "s:" + s.id, kind: catOf(s.type), type: s.type, name: s.name, ori: s.ori?.[0] || "9:16", uses: counts[s.id], use: () => requireUser(() => setStyle(s.id)) })),
+    ...(mq.data || []).map((t) => ({ id: "t:" + t.id, kind: "Motion graphics", type: "motion-graphics", name: t.name, ori: t.spec?.aspect || "16:9", use: () => go("/templates/" + t.id) })),
+  ];
+  const c = TPL_CATS.find((k) => k[0] === cat); const shown = cat === "all" ? items : items.filter((x) => c[3].includes(x.type));
+  const loading = sq.status === "loading" || mq.status === "loading";
+  return html`<div class="page wide tpl-page" id="templates-page">
+    <div class="ex-h tpl-h"><h1 class="sr-only">Templates</h1><${TplToggle} value=${src} onChange=${setSrc} /></div>
+    ${src === "r" ? html`
+      <div class="exp" id="tpPills"><${Marquee} className="exp-mq" label="Kinds of template">${(dup) => TPL_CATS.map(([k, l, ic]) => html`<button key=${k + dup} type="button" role="tab" data-k=${k} tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${cat === k} class=${cat === k ? "on" : ""} onClick=${() => setCat(k)}>${ic ? html`<${SfIcon} name=${ic} />` : html`<${Icon} name="grid" size="22" />`}${l}</button>`)}<//></div>
+      ${loading ? html`<${MasonrySkeleton} n=${15} />` : shown.length ? html`<div class="crx-g tpx-g" id="tpxG"><${Masonry} items=${shown} oriOf=${(x) => x.ori} colWidth=${200} gap=${12} cols=${5} render=${(x) => html`<${TplCard} key=${x.id} x=${x} onUse=${x.use} />`} /></div>`
+        : html`<${EmptyState} icon="sparkles" title="No templates of this kind yet" text="Pick another kind, or see the community's." action=${html`<${Btn} kind="secondary" onClick=${() => setSrc("c")}>Community templates<//>`} />`}`
+      : html`<div class="tpl-comm"><${ExploreFeed} embedded title="Community templates" /></div>`}
+    ${style && html`<${NewProjectModal} styleId=${style} onClose=${() => setStyle(null)} onCreated=${(p) => { setStyle(null); go("/editor/" + p.id); }} />`}
   </div>`;
 }
 

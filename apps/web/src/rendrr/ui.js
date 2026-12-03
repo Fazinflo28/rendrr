@@ -203,7 +203,10 @@ const useToast = () => useContext(ToastCtx);
 // page's scrolling area kept it underneath the top bar and the tab bar, which covered its buttons. On a phone the
 // window follows the part of the screen the keyboard leaves free, so a name box and its button stay in view.
 function Modal({ title, sub, onClose, children, wide, footer }) {
-  useEffect(() => { const k = (e) => e.key === "Escape" && onClose?.(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  // Closing by the X, the scrim or Escape swings the dialog out first (the mock's dialogOut), then closes.
+  const [closing, setClosing] = useState(false);
+  const shut = useCallback(() => { if (!onClose) return; if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { onClose(); return; } setClosing(true); setTimeout(() => onClose(), 190); }, [onClose]);
+  useEffect(() => { const k = (e) => e.key === "Escape" && shut(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [shut]);
   const scrim = useRef(null);
   useEffect(() => {
     const vv = window.visualViewport, el = scrim.current;
@@ -213,8 +216,8 @@ function Modal({ title, sub, onClose, children, wide, footer }) {
     fit(); vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
     return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
   }, []);
-  const node = html`<div class="scrim" ref=${scrim} onMouseDown=${(e) => e.target === e.currentTarget && onClose?.()}><div class=${"modal" + (wide ? " wide" : "")} role="dialog" aria-modal="true" aria-label=${title}>
-    <div class="modal-head"><div><h2 class="t-title">${title}</h2>${sub && html`<p class="muted">${sub}</p>`}</div>${onClose && html`<${Btn} kind="quiet" icon="x" aria-label="Close" onClick=${onClose} />`}</div>
+  const node = html`<div class=${"scrim" + (closing ? " closing" : "")} ref=${scrim} onMouseDown=${(e) => e.target === e.currentTarget && shut()}><div class=${"modal" + (wide ? " wide" : "")} role="dialog" aria-modal="true" aria-label=${title}>
+    <div class="modal-head"><div><h2 class="t-title">${title}</h2>${sub && html`<p class="muted">${sub}</p>`}</div>${onClose && html`<${Btn} kind="quiet" icon="x" aria-label="Close" onClick=${shut} />`}</div>
     ${children}
     ${footer && html`<div class="row modal-foot" style="justify-content:flex-end">${footer}</div>`}
   </div></div>`;

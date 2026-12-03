@@ -841,3 +841,39 @@ header.top > .grow { flex: 1 1 auto; }
 .crx-g .crt-v[data-sz="s"] .crx-who span { display: none; } .crx-g .crt-v[data-sz="s"] .crx-who { padding: 0 3px; }
 @media (hover: none) { .crx-g .crt-v .crx-who, .crx-g .crt-v .crt-vt, .crx-g .crt-v .crt-rec { opacity: 1; transform: none; } .crx-g .crt-v::after { opacity: 1; } }
 @media (max-width: 700px) { .crx-g .crx-who span { display: none; } .crx-g .crx-who { padding: 0 3px; } .crx-g .crt-vt b { font-size: 13px; } }
+
+/* ---------- More of the mock's motion ---------- */
+@keyframes dialogOut { to { opacity: 0; filter: blur(8px); transform: perspective(600px) rotateX(4deg) rotateY(12deg) translateZ(-60px); } }
+@keyframes scrimOut { to { opacity: 0; } }
+.scrim.closing { animation: scrimOut .2s cubic-bezier(.4,0,1,1) both; }
+.scrim.closing .modal { animation: dialogOut .2s cubic-bezier(.4,0,1,1) both; }
+@keyframes stripOut { to { min-height: 0; height: 0; padding-block: 0; opacity: 0; } }
+.pstrip.gone { animation: stripOut .32s cubic-bezier(.4,0,1,1) forwards; overflow: hidden; }
+@keyframes chromeShine { 0% { background-position: 105% 0, 0 0; } 40%, 100% { background-position: -5% 0, 0 0; } }
+.cw.r31cl .cw-t .chrome { background: linear-gradient(110deg, transparent 40%, rgba(255,255,255,.95) 50%, transparent 60%), linear-gradient(180deg, #fff 0%, #d9dbdf 45%, #8d9097 100%); background-size: 250% 100%, 100% 100%; background-position: 105% 0, 0 0; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; color: transparent; animation: chromeShine 6s cubic-bezier(.45,0,.55,1) infinite; }
+@keyframes crxIn { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+.crx-g .crt-v { animation: crxIn .45s cubic-bezier(.16,1,.3,1) backwards; }
+@keyframes ping { from { opacity: .7; scale: 1; } to { opacity: 0; scale: 2.8; } }
+.nd-b > i { position: relative; }
+.nd-b > i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--accent); animation: ping 1.8s cubic-bezier(.16,1,.3,1) infinite; }
+@media (prefers-reduced-motion: reduce) { .scrim.closing, .scrim.closing .modal, .pstrip.gone, .cw.r31cl .cw-t .chrome, .crx-g .crt-v, .nd-b > i::after { animation: none !important; } }
+
+/* ---------- Templates (the mock's): source toggle, kind pills, a wall of cards ---------- */
+.tpl-h { justify-content: flex-end; margin-bottom: 18px; display: flex; }
+.tpl-tg { position: relative; display: inline-flex; padding: 4px; border-radius: 14px; background: rgba(255,255,255,.07); gap: 2px; }
+.tpl-tg .ind { position: absolute; top: 4px; left: 0; height: calc(100% - 8px); border-radius: 10px; background: #fff; transition: translate .35s cubic-bezier(.16,1,.3,1), width .35s cubic-bezier(.16,1,.3,1), opacity .2s; z-index: 0; }
+.tpl-tg button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--ink-dim); white-space: nowrap; transition: color .2s; }
+.tpl-tg button:hover { color: var(--ink); } .tpl-tg button.on { color: #111; }
+.tpl-tg button svg { width: 16px; height: 16px; } .tpl-tg button .app-ic, .tpl-tg button > span:first-child { width: 20px; height: 20px; border-radius: 6px; }
+.tpl-page .exp { display: block; margin: 2px 0 12px; min-width: 0; }
+.tpl-page .exp-mq { -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+.tpl-page .exp-mq .mq-tr { gap: 10px; padding: 2px 0; }
+.tpl-page .exp-mq button { flex: none; display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 22px 0 18px; border: 0; border-radius: 999px; background: var(--surface, #141518); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); color: var(--ink); font: 500 16px var(--font); cursor: pointer; white-space: nowrap; transition: background-color .2s, transform .2s cubic-bezier(.34,1.56,.64,1); }
+.tpl-page .exp-mq button:hover { background: #1b1c1f; } .tpl-page .exp-mq button:active { transform: scale(.96); }
+.tpl-page .exp-mq button.on { background: var(--accent); color: #141414; box-shadow: none; }
+.tpl-page .exp-mq button svg { width: 22px; height: 22px; flex: none; }
+.tpx-pr { position: absolute; top: 10px; right: 10px; z-index: 2; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(0,0,0,.6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; }
+.tpx-pr.free { color: var(--accent); }
+.crx-g .crt-av.rl { background: #141414; overflow: hidden; } .crx-g .crt-av.rl svg, .crx-g .crt-av.rl > * { width: 100%; height: 100%; }
+.crx-g .tpx[data-sz="s"] .crx-who span { display: none; }
+@media (max-width: 700px) { .tpl-h { justify-content: stretch; } .tpl-tg { width: 100%; } .tpl-tg button { flex: 1; justify-content: center; padding: 0 10px; font-size: 13px; } .tpl-page .exp-mq button { height: 44px; font-size: 14px; padding: 0 16px 0 12px; } }
