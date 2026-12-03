@@ -157,3 +157,10 @@ export function RI({ n, cls = "i", size, title }) {
   const st = size ? `width:${size}px;height:${size}px` : undefined;
   return html`<svg class=${cls} viewBox=${s[0]} style=${st} aria-hidden=${title ? undefined : "true"} role=${title ? "img" : undefined} aria-label=${title} dangerouslySetInnerHTML=${{ __html: s[1] }}></svg>`;
 }
+
+// The Gemini mark fills with this gradient (#r31gem); defined once for the whole page.
+if (typeof document !== "undefined" && !document.getElementById("r31gem")) {
+  const add = () => { if (document.getElementById("r31gem")) return; const d = document.createElement("div"); d.setAttribute("aria-hidden", "true"); d.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
+    d.innerHTML = '<svg width="0" height="0"><defs><linearGradient id="r31gem" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4796e3"/><stop offset=".5" stop-color="#9177c7"/><stop offset="1" stop-color="#ca6673"/></linearGradient></defs></svg>'; document.body.appendChild(d); };
+  if (document.body) add(); else document.addEventListener("DOMContentLoaded", add);
+}

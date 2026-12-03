@@ -13,6 +13,7 @@ import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
 import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
 import { CREATORS, CR_SAMPLES, CreatorAv, CreatorCard } from "./launch";
+import { McpShowcase, AGENTS } from "./mcp";
 import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, NewOnRendrr, LaunchDeals, ClaudeMcp, FadeWall, SiteFooter, OnScreen, useConnect, Marquee } from "./launch";
 import { SfIcon } from "./sfIcons";
 import { useHeaderMenu } from "./headerMenus";
@@ -1534,12 +1535,14 @@ function ConnectPage() {
   const { user } = useApp();
   const toast = useToast(); const q = useAsync(() => api.getConnectStatus(), []); const aq = useAsync(() => api.getAiActivity(), []);
   const [tab, setTab] = useState("claude"); const [busy, setBusy] = useState(false);
+  const [ag, setAgRaw] = useState("claude"); const setAg = (k) => { setAgRaw(k); if (!AGENTS[k].soon) setTab(k); };
   const steps = { claude: ["Open Claude › Settings › Connectors › Add custom connector", "Paste your connector URL and name it Rendrr", "Say: 'Edit my latest footage in the Clean Podcast style'"], chatgpt: ["Open ChatGPT › Settings › Apps (turn on Developer mode under Advanced if you do not see Create) › Create", "Paste your connector URL, name it Rendrr and sign in with your Rendrr account", "Say: 'Make a 30 second reel from my gym footage'"] };
   const test = async () => { setBusy(true); try { const d = await api.testConnection(tab); q.setData(d); toast((tab === "claude" ? "Claude" : "ChatGPT") + " is connected", { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } finally { setBusy(false); } };
   const disc = async () => { setBusy(true); try { const d = await api.disconnect(tab); q.setData(d); toast("Disconnected"); } catch (e) { toast(e.message); } finally { setBusy(false); } };
   // The logins card and the activity list load beside the connector card (each on its own), not after it.
-  return html`<div class="page">
-    <div class="page-head"><div><h1 class="t-title">MCP</h1><p class="muted">Your own AI edits your videos through Rendrr. Rendrr charges nothing for it.</p></div></div>
+  return html`<div class="page mkp cn-page"><div class="mk-page">
+    <${McpShowcase} ag=${ag} setAg=${setAg} url=${q.data?.url} />
+    <div class="cn-mine" id="your-connection"><div class="feat-head"><h3>Your connection</h3></div><p class="muted cn-sub">Your own AI edits your videos through Rendrr. Rendrr charges nothing for it.</p>
     <div class="two" style="align-items:start">
       <div class="col" style="gap:24px">
         <${Async} q=${q} skeleton=${html`<div class="col" style="gap:24px"><div class="card col" style="gap:16px"><div class="skeleton sk-line" style="width:40%" /><div class="skeleton" style="height:56px;border-radius:12px" /><div class="skeleton sk-line" style="width:70%" /></div><div class="card col" style="gap:16px"><div class="skeleton sk-pill" style="width:180px;height:36px" />${[0, 1, 2].map((i) => html`<div key=${i} class="skeleton" style="height:52px;border-radius:12px" />`)}<div class="skeleton sk-pill" style="width:130px;height:36px" /></div></div>`}>${(c) => { const on = c[tab] === "connected"; return html`
@@ -1547,7 +1550,7 @@ function ConnectPage() {
           <div class="card col" style="gap:16px">
             <div class="row between"><b class="t-heading">Pick your AI</b>
               <${Chip} tone=${on ? "brand" : "neutral"} id="conn-status"><i class=${"dot " + (on ? "on" : "")} />${on ? "Connected" : "Not connected"}<//></div>
-            <div class="ai-pick" role="tablist" aria-label="AI app">${AI_APPS.map((a) => { const isOn = c[a.id] === "connected"; return html`<button key=${a.id} type="button" role="tab" aria-selected=${tab === a.id} class=${"ai-opt" + (tab === a.id ? " on" : "")} data-ai=${a.id} disabled=${!!a.soon} onClick=${() => setTab(a.id)}><${BrandLogo} brand=${a.id} size=${36} /><span class="grow"><b>${a.name}</b><small>${a.soon ? "Coming soon" : html`<i class=${"dot " + (isOn ? "on" : "")} />${isOn ? "Connected" : "Not connected"}`}</small></span></button>`; })}</div>
+            <div class="ai-pick" role="tablist" aria-label="AI app">${AI_APPS.map((a) => { const isOn = c[a.id] === "connected"; return html`<button key=${a.id} type="button" role="tab" aria-selected=${tab === a.id} class=${"ai-opt" + (tab === a.id ? " on" : "")} data-ai=${a.id} disabled=${!!a.soon} onClick=${() => setAg(a.id)}><${BrandLogo} brand=${a.id} size=${36} /><span class="grow"><b>${a.name}</b><small>${a.soon ? "Coming soon" : html`<i class=${"dot " + (isOn ? "on" : "")} />${isOn ? "Connected" : "Not connected"}`}</small></span></button>`; })}</div>
             <div class="col" style="gap:16px">${steps[tab].map((st, i) => html`<div key=${i} class="step-card"><div class="n">${i + 1}</div><p>${st}</p></div>`)}</div>
             <div class="row">${on ? html`<${Btn} kind="secondary" size="sm" disabled=${busy} onClick=${disc}>Disconnect<//>` : html`<${Btn} size="sm" id="test-conn" icon="zap" disabled=${busy} onClick=${test}>${busy ? "Checking…" : "Test connection"}<//>`}</div>
           </div>`; }}<//>
@@ -1558,7 +1561,7 @@ function ConnectPage() {
         <${Async} q=${aq} skeleton=${html`<${Skeleton} card=${false} rows=${4} />`} whenEmpty=${html`<p class="muted t-small">Nothing yet. Ask your AI to edit something.</p>`}>${(list) => html`<div class="list">${list.slice(0, 6).map((x) => html`<div key=${x.id} class="li"><${Chip} tone="neutral" size="sm">${x.ai}<//><div class="grow"><div class="t">${x.text}</div><div class="sub">${x.project?.name} · ${fmtAgo(x.at)}</div></div></div>`)}</div>`}<//>
       </div>
     </div>
-  </div>`;
+  </div></div></div>`;
 }
 
 /**
