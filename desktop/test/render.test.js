@@ -11,7 +11,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { checkTask, probeFfmpeg, runTask, lightArgs, keepCopy } = require("../render");
+const { checkTask, probeFfmpeg, runTask, stopOnRendrr, lightArgs, keepCopy } = require("../render");
 
 const FFMPEG = process.env.RENDRR_FFMPEG || "ffmpeg";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rendrr-render-test-"));
@@ -177,6 +177,22 @@ test("Rendrr says stop (the user stopped it, or the cloud took over): it stops a
   assert.equal(r.ok, false);
   assert.equal(r.stopped, "stopped");
   assert.ok(!got.reports.slice(reports).some((x) => x.what === "failed" || x.what === "done"), "no failure or done reported");
+});
+
+test("Stop Export on this computer: it stops at once, reports no failure, and Rendrr is told to end it", async () => {
+  const reports = got.reports.length;
+  const slow = task({ commands: [{ args: ["-hide_banner", "-nostdin", "-y", "-re", "-stream_loop", "-1", "-i", "source", "-c:v", "libx264", "-preset", "ultrafast", "-t", "60", "-progress", "pipe:1", "-nostats", "out.mp4"], seconds: 60 }] });
+  const stopper = new AbortController();
+  const t0 = Date.now();
+  setTimeout(() => { stopper.abort(); stopOnRendrr(slow); }, 1500);
+  const r = await runTask(slow, { ...opts(), signal: stopper.signal });
+  assert.equal(r.ok, false);
+  assert.equal(r.stopped, "stopped by you");
+  assert.ok(Date.now() - t0 < 15000, "it stopped well before the 60 s run");
+  await new Promise((res) => setTimeout(res, 200));
+  const mine = got.reports.slice(reports);
+  assert.ok(mine.some((x) => x.what === "stop" && x.token === "tok"), "Rendrr told, with the task's token");
+  assert.ok(!mine.some((x) => x.what === "failed" || x.what === "done"), "no failure or done reported");
 });
 
 test("a run that fails is reported, with FFmpeg's reason", async () => {

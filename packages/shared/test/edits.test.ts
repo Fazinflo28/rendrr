@@ -128,7 +128,8 @@ describe("connector tool list", () => {
     // 54: create_storyboard (Storyboard mode: a board of panels and the style sheet to review before the whole render).
     // 56: get_filmstrip and compare_to_reference (recreate a reference end to end, as reanimate does: read it frame by
     // frame, then check the edit against its spec and the preview's frames against its frames).
-    expect(MCP_TOOLS.length).toBeLessThanOrEqual(56);
+    // 57: stop_render (renders stopped when the user asks: one, an edit's, or all; it lists what runs).
+    expect(MCP_TOOLS.length).toBeLessThanOrEqual(57);
     const names = MCP_TOOLS.map((t) => t.name);
     expect(new Set(names).size).toBe(names.length);
     for (const gone of ["cut_silences", "remove_fillers", "add_zoom", "set_captions", "list_references", "get_reference"]) expect(names).not.toContain(gone);

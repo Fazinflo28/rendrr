@@ -215,10 +215,14 @@ Object.assign(api, {
   },
   stopRender: async (renderId) => {
     await wait(200);
+    globalThis.__demoStopped = [...(globalThis.__demoStopped || []), renderId];
     if (demoRun?.id === renderId) { const r = demoRun; demoRun = null; r.reject(Object.assign(new Error("You stopped this export."), { friendly: true, code: "stopped" })); }
     globalThis.__stopped = (globalThis.__stopped || 0) + 1;
     return { stopped: true, status: "failed" };
   },
+  // Exports running elsewhere (globalThis.__demoActive: rows as GET /renders/active gives them).
+  activeRenders: async () => (globalThis.__demoActive || []).filter((r) => !(globalThis.__demoStopped || []).includes(r.id)),
+  stopAllRenders: async () => { const n = (globalThis.__demoActive || []).length; globalThis.__demoStopped = (globalThis.__demoActive || []).map((r) => r.id); return { stopped: n }; },
   // A file the browser remembers from a drop (globalThis.__demoRemembered[videoId]: a File, or "denied" when the
   // browser can no longer open it). The real app opens it in the click; this one hands it over the same way.
   hasLocalFile: (videoId) => hasLocalFile0(videoId) || !!globalThis.__demoRemembered?.[videoId],

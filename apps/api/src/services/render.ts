@@ -167,3 +167,24 @@ export async function stopRender(r: Render) {
   await publishRender(r.id, { status: "failed", step: 0, steps: (r.steps as string[]) || [], percent: 0, error, code: "stopped" });
   return { stopped: true, status: "failed" };
 }
+
+/** The user's renders still waiting or running (newest first), with the edit's name, the percent and where each is
+ *  made: the app's "Exports running" list and Claude's stop_render. Samples and storyboards count too. */
+export async function activeRenders(userId: string, projectId?: string | null) {
+  const rs = await prisma.render.findMany({ where: { userId, status: { in: ["queued", "running"] }, ...(projectId ? { projectId } : {}) }, orderBy: { createdAt: "desc" }, take: 30, include: { project: { select: { name: true } } } });
+  return Promise.all(rs.map(async (r) => {
+    const live = await readRender(r.id).catch(() => null);
+    const steps = (live?.steps?.length ? live.steps : (r.steps as string[])) || [];
+    const step = live?.step ?? r.step;
+    const w = renderWhere(r, live);
+    return { id: r.id, projectId: r.projectId, name: r.project?.name || "Untitled edit", kind: r.kind, version: r.version, by: r.by, status: (live?.status === "running" ? "running" : r.status) as "queued" | "running", percent: Math.max(0, Math.min(100, Math.round(live?.percent ?? r.progress ?? 0))), stepName: steps[step] ?? null, on: w.renders, device: w.device ?? null, platform: w.platform ?? null, createdAt: r.createdAt.toISOString() };
+  }));
+}
+
+/** Stops every render of the user still waiting or running (or only those of one edit). How many it stopped. */
+export async function stopAllRenders(userId: string, projectId?: string | null) {
+  const rs = await prisma.render.findMany({ where: { userId, status: { in: ["queued", "running"] }, ...(projectId ? { projectId } : {}) } });
+  let n = 0;
+  for (const r of rs) if ((await stopRender(r).catch(() => ({ stopped: false }))).stopped) n++;
+  return { stopped: n };
+}

@@ -564,6 +564,9 @@ export const api: any = {
   deleteAllFinals: () => post("/account/delete-finals"),
   // "Stop export": the render ends at once (failed, code "stopped"); the export window closes on that.
   stopRender: (renderId: string) => post(`/renders/${enc(renderId)}/stop`),
+  // Every render still waiting or running for this account (here, by the user's AI, or on another computer); Stop all.
+  activeRenders: async (projectId?: string) => (await get(`/renders/active${projectId ? `?projectId=${enc(projectId)}` : ""}`)).renders || [],
+  stopAllRenders: (projectId?: string) => post("/renders/stop-all", projectId ? { projectId } : {}),
   saveFinalToDrive: (renderId: string) => post(`/renders/${enc(renderId)}/save-to-drive`),
 
   // ---- reviews ----
