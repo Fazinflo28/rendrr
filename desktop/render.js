@@ -152,6 +152,9 @@ async function report(t, what, body) {
   } catch { return null; }
 }
 
+/** The user stopped this render on this computer: Rendrr ends it for good (not handed to its cloud). */
+const stopOnRendrr = (t) => report(t, "stop", {});
+
 /** Big files come in several ranged requests at once (one connection to a far-away server is slow; a few fill the line). */
 const PAR = { min: 64 << 20, chunk: 16 << 20, streams: 6 };
 /** How many of a render's files are fetched at once. */
@@ -421,6 +424,7 @@ function freeName(dir, name) {
  * goes in it), saveDir (where a final is kept: Downloads), allowHttp (tests), cacheBytes, onState ({phase, frac}),
  * localFile(videoId, size): where this Mac keeps that video's original (null when it no longer has that file).
  * Rendrr may answer a report with stop (the user stopped it, or the cloud took over): it stops at once and says nothing more.
+ * o.signal: the user stopped it on this computer (Stop Export); the caller tells Rendrr (stopOnRendrr).
  */
 async function runTask(t, o) {
   checkTask(t, { allowHttp: !!o.allowHttp });
@@ -433,6 +437,9 @@ async function runTask(t, o) {
     pending = report(t, "progress", state).then((r) => { if (r && r.stop && !stop) { stop = r.stop; ac.abort(); } });
   };
   const beat = setInterval(() => say(true), 10000); // a long step still says it is alive
+  // The user chose Stop Export here (o.signal): it stops at once, as when Rendrr says stop.
+  const userStop = () => { if (!stop) { stop = "stopped by you"; ac.abort(); } };
+  if (o.signal) { if (o.signal.aborted) userStop(); else o.signal.addEventListener("abort", userStop, { once: true }); }
   const job = await fsp.mkdtemp(path.join(o.workDir || os.tmpdir(), "rendrr-render-"));
   try {
     say(true);
@@ -575,4 +582,4 @@ async function makePreview(ffmpeg, file, dir, { hw = null, onPct, signal } = {})
   return { proxy, audio, info, proxySize: (await fsp.stat(proxy)).size, audioSize: (await fsp.stat(audio)).size };
 }
 
-module.exports = { PROTOCOL, FEATURES, HW_ENCODERS, probeFfmpeg, probeFile, checkTask, runTask, trimCache, adaptArgs, lightArgs, keepCopy, linkInto, download, makePreview, upload, linkOk };
+module.exports = { PROTOCOL, FEATURES, HW_ENCODERS, probeFfmpeg, probeFile, checkTask, runTask, stopOnRendrr, trimCache, adaptArgs, lightArgs, keepCopy, linkInto, download, makePreview, upload, linkOk };

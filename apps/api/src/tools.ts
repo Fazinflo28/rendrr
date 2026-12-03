@@ -16,7 +16,7 @@ import type { AppOpen } from "@rendrr/shared";
 import { createCanvas } from "./services/canvas";
 import { addFont, fetchFont, fontsText, listFonts } from "./services/fonts";
 import { lutSource, lutsText, lutUploadLink, resolveLutRefs, saveLut } from "./services/luts";
-import { renderResult, renderStatus, startRender } from "./services/render";
+import { activeRenders, renderResult, renderStatus, startRender, stopAllRenders, stopRender } from "./services/render";
 import { macStatus, pickTarget, queueMacExport, renderWhere } from "./services/macExport";
 import { deleteItems, emptyTrash, restoreItems, trashList } from "./services/deleting";
 import { pendingLine, sentLines } from "./services/handoff";
@@ -361,7 +361,7 @@ async function renderOut(renderId: string): Promise<ToolOut> {
     const st = await renderStatus(r);
     const left = st.etaSec != null ? `, about ${fmtLeft(st.etaSec)} left` : ", estimating the time left";
     const dl = driveLine(r);
-    return { text: `The ${r.kind} render is ${st.status === "queued" ? "queued" : `at ${st.percent}% (${st.steps[st.step] ?? "starting"})${left}`} (render id ${r.id}, ${r.quality ?? ""}). get_render {renderId: "${r.id}", wait_seconds: 120} waits for it.\nWhere: ${whereText(renderWhere(r, await readRender(r.id).catch(() => null)), r.kind, false)}${dl ? `\n${dl}` : ""}` };
+    return { text: `The ${r.kind} render is ${st.status === "queued" ? "queued" : `at ${st.percent}% (${st.steps[st.step] ?? "starting"})${left}`} (render id ${r.id}, ${r.quality ?? ""}). get_render {renderId: "${r.id}", wait_seconds: 120} waits for it; stop_render {renderId: "${r.id}"} stops it.\nWhere: ${whereText(renderWhere(r, await readRender(r.id).catch(() => null)), r.kind, false)}${dl ? `\n${dl}` : ""}` };
   }
   const res = await renderResult(r);
   const took = res.renderSeconds != null ? `, rendered in ${res.renderSeconds < 60 ? `${Math.round(res.renderSeconds)} s` : `${Math.floor(res.renderSeconds / 60)} min ${Math.round(res.renderSeconds % 60)} s`}` : "";
@@ -1464,6 +1464,24 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     // wait_seconds: answered as soon as it is done or failed, or when the time is up.
     if (i.wait_seconds) await waitFor(async () => { const x = await prisma.render.findUnique({ where: { id: r.id }, select: { status: true } }); return x && (x.status === "done" || x.status === "failed") ? x : null; }, Math.min(120, i.wait_seconds) * 1000, 1000);
     return renderOut(r.id);
+  },
+  async stop_render(c, i) {
+    const where = (r: { on: string; device: string | null }) => (r.on === "mac" ? `on ${r.device || "the user's computer"}` : "on Rendrr's cloud");
+    const line = (r: Awaited<ReturnType<typeof activeRenders>>[number]) => `- ${r.name} v${r.version}, ${r.kind}: ${r.status === "queued" ? "waiting" : `${r.percent}%${r.stepName ? ` (${r.stepName})` : ""}`} ${where(r)} (render id ${r.id})`;
+    if (i.renderId) {
+      const r = await prisma.render.findUnique({ where: { id: i.renderId } });
+      if (!r || r.userId !== c.userId) throw notFound("That render does not exist.");
+      const out = await stopRender(r);
+      return { text: out.stopped ? `Stopped render ${r.id} (${r.kind} of v${r.version}). It saves no file.` : `Render ${r.id} had already ${out.status === "done" ? "finished" : "ended"}; nothing to stop.` };
+    }
+    if (!i.projectId && !i.all) {
+      const list = await activeRenders(c.userId);
+      return { text: list.length ? `Running or waiting (${list.length}):\n${list.map(line).join("\n")}\nstop_render with renderId, projectId or all: true stops them.` : "No render is running or waiting." };
+    }
+    if (i.projectId) await getOwnedProject(c.userId, i.projectId);
+    const before = await activeRenders(c.userId, i.projectId ?? null);
+    const { stopped } = await stopAllRenders(c.userId, i.projectId ?? null);
+    return { text: stopped ? `Stopped ${stopped} ${stopped === 1 ? "render" : "renders"}:\n${before.map(line).join("\n")}` : "No render was running or waiting." };
   },
   async create_review_link(c, i) {
     if (!i.projectId === !i.folderId) throw new AppError("Give projectId (one edit) or folderId (a whole project folder, from list_folders), not both.", 400);

@@ -2,7 +2,9 @@
 // waiting for a Mac and takes one (signed in as the user); the Mac app's own process then downloads, renders and
 // uploads, reporting here with the task's token (handed only to the Mac that took it). Done or failed, the worker
 // waiting on the task carries on: it checks the file, or makes the render on Rendrr's cloud server instead.
-import { claimMacTask, env, failMacTask, finishMacTask, listMacTasks, macInputLink, macManifest, reportMacTask, type MacReport } from "@rendrr/core";
+import { claimMacTask, env, failMacTask, finishMacTask, listMacTasks, macInputLink, macManifest, macTaskRender, reportMacTask, type MacReport } from "@rendrr/core";
+import { prisma } from "@rendrr/db";
+import { stopRender } from "../services/render";
 import { deviceName } from "@rendrr/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authenticate } from "../auth";
@@ -35,6 +37,15 @@ export default async function macRender(app: FastifyInstance) {
     const name = String(((req.body ?? {}) as { name?: unknown }).name ?? "").slice(0, 300);
     const link = id && name ? await macInputLink(id, tokenOf(req), name).catch(() => null) : null;
     return link ?? gone(reply);
+  });
+  // The user chose Stop Export in the app's menu: the render ends for good (not handed to the cloud), as the web app's
+  // Stop export does.
+  app.post("/desktop/tasks/:id/stop", async (req, reply) => {
+    const id = idOf(req);
+    const t = id ? await macTaskRender(id, tokenOf(req)) : null;
+    const r = t ? await prisma.render.findUnique({ where: { id: t.renderId } }) : null;
+    if (!r || r.userId !== t!.userId) return gone(reply);
+    return stopRender(r);
   });
   app.post("/desktop/tasks/:id/failed", async (req, reply) => {
     const id = idOf(req);

@@ -286,6 +286,13 @@ export async function reportMacTask(id: string, token: string, p: MacReport): Pr
   return { stop: stop || null };
 }
 
+/** The render a task makes, when this token is the one its computer was handed (the app's Stop Export menu). */
+export async function macTaskRender(id: string, token: string): Promise<{ renderId: string; userId: string } | null> {
+  if (!(await runFor(id, token))) return null;
+  const t = await readMacTask(id);
+  return t ? { renderId: t.renderId, userId: t.userId } : null;
+}
+
 /** The Mac made it: each output's size (bytes); saved: the file name it kept in Downloads, if it kept one. */
 export async function finishMacTask(id: string, token: string, outputs: Record<string, number>, saved: string | null): Promise<boolean> {
   const run = await runFor(id, token);
