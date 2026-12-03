@@ -658,3 +658,7 @@
 .mkp .sbx-page .ax-main{padding:20px 24px 90px}
 @media (min-width:801px){.mkp .sbx-page .ax{grid-template-columns:216px minmax(0,1fr)}}
 @media (max-width:800px){.mkp .sbx-page .ax-side{border-right:0;border-bottom:1px solid var(--line);padding:10px;flex-direction:row}}
+/* Assets as the mock: one panel, the side list sits flat on it with a divider (no inner card). */
+.mkp .ax.assets{gap:0;align-items:stretch}
+.mkp .ax.assets .ax-side{background:transparent;box-shadow:none;border-radius:0;border-right:1px solid var(--line);position:relative;top:auto}
+@media (max-width:900px){.mkp .ax.assets .ax-side{border-right:0;border-bottom:1px solid var(--line)}}
