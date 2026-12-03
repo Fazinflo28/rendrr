@@ -405,39 +405,39 @@ header.top > .grow { flex: 1 1 auto; }
 .nd-lg .brand-tile { border-radius: 5px; background: #fff; display: inline-grid; place-items: center; padding: 3px; }
 .nd-lg .brand-tile svg { width: 100%; height: 100%; }
 
-/* ---- Download (mock dl2) ---- */
-.dl2 { max-width: 1040px; margin: 0 auto; padding: 28px 28px 64px; display: flex; flex-direction: column; align-items: center; gap: 28px; }
-.dl2-ban { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--accent); color: #0b0c0d; border-radius: 14px; padding: 13px 18px; font-size: 15px; font-weight: 600; text-align: center; }
-.dl2-ban b { font-weight: 800; }
-.dl2-head { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.dl2-brand { display: inline-flex; align-items: center; gap: 12px; }
-.dl2-brand b { font-size: 22px; font-weight: 800; letter-spacing: .14em; }
-.dl2-head h1 { font-size: clamp(30px, 4vw, 46px); line-height: 1.05; margin: 6px 0 0; letter-spacing: -.02em; }
-.dl2-head p { color: var(--text-2, #a1a1aa); margin: 0; font-size: 16px; }
-.dl2-cards { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-.dl2-card { position: relative; background: var(--panel, #0d0e10); border: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 22px; padding: 36px 28px 26px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
-.dl2-card.mine { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.dl2-mine { position: absolute; top: 14px; right: 14px; font-size: 11px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 4px 9px; border-radius: 99px; }
-.dl2-logo { width: 88px; height: 88px; border-radius: 22px; background: var(--surface, #141518); display: grid; place-items: center; margin-bottom: 8px; color: #fff; }
-.dl2-logo svg path { fill: currentColor; }
-.dl2-card h2 { font-size: 26px; margin: 0; }
-.dl2-sub { color: var(--text-2, #a1a1aa); margin: 0 0 10px; font-size: 14px; }
-.dl2-btn { background: var(--g-lime-btn) !important; display: inline-flex; align-items: center; justify-content: center; gap: 9px; width: 100%; max-width: 300px; height: 50px; border-radius: 14px; background: var(--accent); color: #0b0c0d; font-weight: 700; font-size: 15.5px; text-decoration: none; transition: transform .15s, filter .15s; }
-.dl2-btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
-.dl2-alt { color: var(--text-2, #a1a1aa); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; margin-top: 4px; }
-.dl2-alt:hover { color: var(--text, #fff); }
-.dl2-ver { color: var(--text-3, #71717a); font-size: 12px; }
-.dl2-how { width: 100%; margin-top: 10px; text-align: left; font-size: 13.5px; color: var(--text-2, #a1a1aa); }
-.dl2-how summary { cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; list-style: none; }
+/* ---- Download: the mock's #/download page (assets/dl.js), its own values ---- */
+.page.dl2 { display: block; max-width: 856px; margin: 0 auto; padding: 40px 0 64px; gap: 0; }
+.dl2-ban { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 44px; padding: 14px 20px; border-radius: 16px; background: linear-gradient(180deg, rgba(189,232,21,.05), rgba(189,232,21,.13)); box-shadow: inset 0 0 0 1px rgba(189,232,21,.3), inset 0 -18px 30px -18px rgba(189,232,21,.45); font-size: 15px; color: #a3a4a7; text-align: center; }
+.dl2-ban b { color: #fff; font-weight: 600; }
+.dl2-ban svg { width: 18px; height: 18px; color: #bde815; flex: none; }
+.dl2-brand { display: flex; flex-direction: column; align-items: center; gap: 18px; margin: 0 0 44px; }
+.dl2-brand img { width: 104px; height: 104px; display: block; filter: drop-shadow(0 0 18px rgba(189,232,21,.55)) drop-shadow(0 0 4px rgba(189,232,21,.8)); }
+.dl2-brand span { font: 800 clamp(52px, 7vw, 84px)/.9 var(--font-display); letter-spacing: -.01em; text-transform: uppercase; color: #fff; }
+.dl2-g { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.dl2-c { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 44px 28px 28px; border-radius: 24px; background: #0d0e10; box-shadow: 0 0 0 1px rgba(255,255,255,.08); transition: box-shadow .3s; }
+.dl2-c:hover { box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), inset 0 -40px 60px -40px rgba(189,232,21,.25); }
+.dl2-mine { position: absolute; top: 18px; right: 18px; height: 24px; padding: 0 10px; border-radius: 999px; background: rgba(189,232,21,.24); color: #d4f53c; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; }
+.dl2-os { width: 120px; height: 120px; display: grid; place-items: center; color: #fff; }
+.dl2-os svg { width: 100px; height: 100px; }
+.dl2-v { margin: 22px 0; }
+.dl2-v b { display: block; font: 700 22px var(--font-display); color: #fff; }
+.dl2-v small { display: block; margin-top: 6px; font-size: 14px; color: #6d6e72; }
+.dl2-b { width: 100%; height: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; background: #bde815; color: #141414; font-size: 16px; font-weight: 600; text-decoration: none; transition: filter .2s, transform .2s; }
+.dl2-b:hover { filter: brightness(1.06); }
+.dl2-b:active { transform: scale(.98); }
+.dl2-alt { margin-top: 12px; color: #6d6e72; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.dl2-alt:hover { color: #fff; }
+.dl2-ver { margin-top: 4px; color: #6d6e72; font-size: 12px; }
+.dl2-how { width: 100%; margin-top: 10px; text-align: left; font-size: 13px; color: #a3a4a7; }
+.dl2-how summary { cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px; list-style: none; color: #6d6e72; }
 .dl2-how summary::-webkit-details-marker { display: none; }
 .dl2-how ol { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 6px; }
-.dl2-steps { list-style: none; width: 100%; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.dl2-steps li { position: relative; background: var(--panel, #0d0e10); border: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--text, #fff); }
-.dl2-steps .n { position: absolute; top: 16px; right: 18px; font-size: 12px; font-weight: 800; color: var(--accent); }
-.dl2-steps li > svg { color: var(--accent); margin-bottom: 4px; }
-.dl2-steps small { color: var(--text-2, #a1a1aa); font-size: 13px; line-height: 1.45; }
-.dl2-foot { color: var(--text-3, #71717a); font-size: 13px; }
-@media (max-width: 760px) { .dl2-cards, .dl2-steps { grid-template-columns: 1fr; } .dl2 { padding: 18px 16px 48px; } }
+.dl2-st { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+.dl2-st > li { padding: 18px 20px; border-radius: 18px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.dl2-st em { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #bde815; color: #141414; font: 700 14px var(--font-display); font-style: normal; }
+.dl2-st b { display: block; margin-top: 10px; font-size: 16px; color: #fff; }
+.dl2-st small { display: block; margin-top: 4px; font-size: 13.5px; color: #6d6e72; line-height: 1.45; }
+@media (max-width: 700px) { .dl2-g, .dl2-st { grid-template-columns: 1fr; } .page.dl2 { padding-top: 16px; } }
 /* the photo banner on phones: room under the artwork for the countdown */
 @media (max-width: 640px) {
   .lo-ban { aspect-ratio: auto; min-height: 0; height: auto; display: flex; flex-direction: column; }
@@ -637,3 +637,4 @@ header.top > .grow { flex: 1 1 auto; }
 @media (max-width: 1023px) { .ex-home > .r31f { margin-left: 0; margin-right: 0; } .exp-mq button { height: 46px; font-size: 15px; } }
 /* Phones: the launch strip shows only its tag and See plans, as in the mock. */
 @media (max-width: 560px) { .pstrip .ptxt { display: none; } .pstrip .pgo { display: inline-flex; } }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
