@@ -8,6 +8,13 @@ import { ASSET_SECTIONS, ELEMENT_ACCEPT, TRASH_DAYS, fmtBytes } from "@rendrr/sh
 import { LibraryPage, DeleteVideoModal } from "./screens";
 import { BrandLogo } from "./brandLogos";
 
+// Only mock media is black (no file, or a placeholder data: picture); real uploads show their real frames.
+const isReal = (u) => typeof u === "string" && u !== "" && !u.includes("data-mock");
+// The side bar's coloured tiles, as the mock.
+const TILE = { all: ["layers", "ti-lime"], videos: ["vid", "ti-blue"], images: ["img", "ti-purple"], audio: ["music", "ti-dark"], elements: ["wand", "ti-dark"], favorites: ["star", "ti-dark"], trash: ["trash", "ti-dark"] };
+import { RENDRR_ICONS } from "./rendrrIcons";
+const DI = ({ n }) => { const d = RENDRR_ICONS[n]; return d ? html`<svg class="i" viewBox=${d[0]} aria-hidden="true" dangerouslySetInnerHTML=${{ __html: d[1] }} />` : null; };
+
 const SEC = Object.fromEntries(ASSET_SECTIONS.map((s) => [s.id, s]));
 const TYPE_LABEL = { video: "Video", image: "Image", element: "Element", audio: "Audio" };
 const TYPE_ICON = { video: "film", image: "image", element: "spark", audio: "wave" };
@@ -35,26 +42,34 @@ export function AssetsPage({ section = "all" }) {
   const sq = useAsync(() => api.assetsSummary(), []);
   const n = sq.data || {};
   useEffect(() => { const k = () => sq.reload(); window.addEventListener("rendrr:library", k); window.addEventListener("rendrr:assets", k); return () => { window.removeEventListener("rendrr:library", k); window.removeEventListener("rendrr:assets", k); }; }, []);
-  const item = (id) => { const s = SEC[id]; return html`<button key=${id} class=${"as-nav" + (section === id ? " on" : "")} data-section=${id} aria-current=${section === id ? "page" : undefined} onClick=${() => go(pathOf(id))}>
-      <${Icon} name=${s.icon} size="16" /><span class="grow">${s.label}</span>${n[id] != null && html`<span class="as-count" data-count=${id}>${n[id] > 999 ? "999+" : n[id]}</span>`}</button>`; };
-  return html`<div class="assets" id="assets-page">
-    <aside class="as-side" aria-label="Assets">
-      ${["all", "favorites", "trash"].map(item)}
-      <div class="as-label">Types</div>
-      ${["videos", "images", "elements", "audio"].map(item)}
-      <div class="as-foot" id="assets-foot">
+  const fq = useAsync(() => api.listLibraryFolders().catch(() => []), []);
+  const tops = (fq.data || []).filter((f) => !f.parentId);
+  const [newF, setNewF] = useState(null);
+  const openFolder = (id) => { try { sessionStorage.setItem("rendrr:libfolder", id); } catch { /* private window */ } go("/assets/videos"); setTimeout(() => window.dispatchEvent(new CustomEvent("rendrr:openfolder", { detail: id })), 0); };
+  const makeFolder = async () => { const name = (newF || "").trim(); if (!name) return; try { const f = await api.createLibraryFolder(name); setNewF(null); fq.reload(); if (f?.id) openFolder(f.id); } catch (e) { setNewF(null); } };
+  const item = (id) => { const s = SEC[id]; const t = TILE[id] || ["layers", "ti-dark"]; return html`<button key=${id} type="button" class=${"ax-si as-nav" + (section === id ? " on" : "")} data-section=${id} aria-current=${section === id ? "page" : undefined} onClick=${() => go(pathOf(id))}>
+      <span class=${"tile-ic " + t[1]}><${DI} n=${t[0]} /></span>${id === "favorites" ? "Favourites" : s.label}${n[id] != null && html`<span class="n as-count" data-count=${id}>${n[id] > 999 ? "999+" : n[id]}</span>`}</button>`; };
+  return html`<div class="page mkp"><div class="mk-page ax-page"><div class="ax assets" id="assets-page">
+    <aside class="ax-side as-side" aria-label="Assets">
+      ${["all", "videos", "images", "audio", "elements"].map(item)}
+      <div class="ax-hr" />
+      ${["favorites", "trash"].map(item)}
+      <div class="ax-lab">Folders<button class="ib" type="button" id="assets-new-folder" aria-label="New folder" onClick=${() => setNewF("")}><${DI} n="plus" /></button></div>
+      ${tops.map((f) => html`<button key=${f.id} type="button" class="ax-si sub" data-folder-id=${f.id} onClick=${() => openFolder(f.id)}><span class="fo"><${DI} n="folder" /></span>${f.name}<span class="n">${f.total ?? f.count ?? ""}</span></button>`)}
+      <div class="ax-foot" id="assets-foot">
         <div class="as-label" style="margin:0 8px">Bring in from</div>
         <div class="as-sources" style="padding:0 8px">${SOURCES.map(([b, name]) => html`<button key=${b} type="button" title=${"Add from " + name} aria-label=${"Add from " + name} data-source=${b} onClick=${() => openAdd()}><${BrandLogo} brand=${b} size=${36} /></button>`)}<button type="button" class="btn quiet sm icon" title="Add from this computer" aria-label="Add from this computer" onClick=${() => openAdd()}><${Icon} name="laptop" size="18" /></button></div>
         ${gb != null && html`<div class="as-store" id="assets-storage"><span><b>${gb < 10 ? gb.toFixed(1) : Math.round(gb)} GB</b><span class="muted"> stored with Rendrr</span></span><span class="muted">Free has 5 GB, Editor Pro 10 GB, Agency Pro 100 GB.</span><button type="button" class="link" style="text-align:left" onClick=${() => go("/pricing")}>See plans</button></div>`}
       </div>
     </aside>
-    <section class="as-main">${section === "videos"
+    <section class="ax-main as-main">${section === "videos"
       ? html`<${LibraryPage} embedded only="videos" />`
-      : html`<${AssetGrid} key=${section} section=${section} onChange=${() => sq.reload()} />`}</section>
-  </div>`;
+      : html`<${AssetGrid} key=${section} section=${section} folders=${section === "all" ? tops : []} onFolder=${openFolder} onNewFolder=${() => setNewF("")} onChange=${() => sq.reload()} />`}</section>
+    ${newF != null && html`<${Modal} title="New folder" onClose=${() => setNewF(null)} footer=${html`<${Btn} kind="ghost" onClick=${() => setNewF(null)}>Cancel<//><${Btn} id="assets-create-folder" disabled=${!newF.trim()} onClick=${makeFolder}>Create folder<//>`}><input class="input" autoFocus id="assets-folder-name" value=${newF} placeholder="B-roll" onInput=${(e) => setNewF(e.target.value)} onKeyDown=${(e) => e.key === "Enter" && makeFolder()} aria-label="Folder name" /><//>`}
+  </div></div></div>`;
 }
 
-function AssetGrid({ section, onChange }) {
+function AssetGrid({ section, onChange, folders = [], onFolder, onNewFolder }) {
   const { go } = useNav(); const toast = useToast(); const { startUpload } = useApp();
   const q = useAsync(async () => {
     if (section === "trash") return (await api.listTrash()).map(fromAny);
@@ -69,6 +84,7 @@ function AssetGrid({ section, onChange }) {
     if (section === "favorites") items = items.filter((x) => x.favorite);
     return items.sort((a, b) => (b.at || 0) - (a.at || 0));
   }, [section]);
+  const [view, setView] = useState("grid");
   const [search, setSearch] = useState(""); const [over, setOver] = useState(false); const [uploading, setUploading] = useState(0);
   const [open, setOpen] = useState(null); const [forever, setForever] = useState(null); const [emptyAsk, setEmptyAsk] = useState(false);
   const file = useRef(null);
@@ -136,23 +152,27 @@ function AssetGrid({ section, onChange }) {
     trash: ["trash", "The Trash is empty", `Deleted assets wait here ${TRASH_DAYS} days, then go for good.`],
   }[section];
   return html`<div class=${"as-pane" + (over ? " over" : "")} id=${"assets-" + section} ...${dropProps}>
-    <div class="as-head">
-      <div class="col" style="gap:2px"><h1 class="t-title" id="assets-title">${s.label}</h1>
-        <p class="t-small muted" id="assets-sub">${section === "trash" ? `Deleted assets go for good after ${TRASH_DAYS} days.` : section === "elements" ? "Logos and overlays for your edits. Your AI can place them too." : q.data ? `${q.data.length} ${q.data.length === 1 ? "item" : "items"}` : " "}</p></div>
-      <div class="row wrap" style="gap:8px">
-        <div class="search" style="width:220px"><${Icon} name="search" /><input class="input sm" id="assets-search" placeholder="Search" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Search assets" /></div>
+    <div class="ax-h as-head">
+      <h2 id="assets-title">${section === "favorites" ? "Favourites" : s.label} <span id="assets-sub">${q.data ? `${q.data.length}${folders.length ? ` · ${folders.length} ${folders.length === 1 ? "folder" : "folders"}` : ` ${q.data.length === 1 ? "item" : "items"}`}` : ""}</span></h2>
+      <div class="ax-tools">
+        <label class="fsearch2"><${DI} n="search" /><input id="assets-search" placeholder=${section === "all" ? "Search all assets" : "Search " + s.label.toLowerCase()} value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Search assets" /></label>
+        ${section !== "trash" && section !== "audio" && html`<div class="ax-vt" role="group" aria-label="View"><button type="button" class=${view === "grid" ? "on" : ""} aria-label="Grid" aria-pressed=${view === "grid"} onClick=${() => setView("grid")}><${DI} n="grid" /></button><button type="button" class=${view === "list" ? "on" : ""} aria-label="List" aria-pressed=${view === "list"} onClick=${() => setView("list")}><${DI} n="list" /></button></div>`}
+        ${section === "all" && html`<button class="btn sm b-quiet" type="button" id="assets-new-folder-top" onClick=${onNewFolder}><${DI} n="folder" />New folder</button>`}
         ${section === "trash" && (q.data || []).length > 0 && html`<${Btn} kind="ghost" size="sm" icon="trash" id="empty-trash" onClick=${() => setEmptyAsk(true)}>Empty trash<//>`}
         ${canUpload && html`<${Btn} size="sm" icon=${uploading ? undefined : "upload"} id="assets-upload" disabled=${uploading > 0} onClick=${() => file.current?.click()}>${uploading ? html`<span class="spin" /> Uploading ${uploading}…` : uploadLabel}<//>
           <input ref=${file} type="file" multiple id="assets-file" accept=${ACCEPT[section] || "image/*,audio/*,video/*"} style="display:none" onChange=${(e) => { upload(e.target.files); e.target.value = ""; }} />`}
       </div>
     </div>
+    <p class="ax-sub">${section === "trash" ? `Deleted assets go for good after ${TRASH_DAYS} days.` : section === "elements" ? "Logos and overlays for your edits. Your AI can place them too." : section === "all" ? "Everything you have uploaded or rendered. Drag files onto a folder to file them." : section === "favorites" ? "Everything you pressed the heart on." : section === "audio" ? "Your music, voice-overs and sound effects." : "Photos, screenshots and product shots."}</p>
+    ${folders.length > 0 && !search.trim() && html`<div class="ax-lbl">Folders</div><div class="axf-g" id="assets-folders">${folders.map((f) => html`<button key=${f.id} type="button" class="axf" data-fid=${f.id} onClick=${() => onFolder(f.id)}><span class="fi"><${DI} n="folder" /></span><span class="t"><b>${f.name}</b><small>${f.total ?? f.count ?? 0} ${(f.total ?? f.count) === 1 ? "item" : "items"} · Video</small></span></button>`)}</div>`}
+    ${folders.length > 0 && !search.trim() && html`<div class="ax-lbl">Files</div>`}
     ${over && html`<div class="as-drop" id="assets-drop"><${Icon} name="upload" size="22" /><b>Drop to add ${section === "elements" ? "elements" : section === "audio" ? "audio" : section === "images" ? "images" : "files"}</b></div>`}
-    <${Async} q=${q} skeleton=${html`<div class="as-grid">${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => html`<div key=${i} class="skeleton" style="aspect-ratio:4/3;border-radius:14px" />`)}</div>`}
+    <${Async} q=${q} skeleton=${html`<div class="axa-g">${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => html`<div key=${i} class="skeleton" style="aspect-ratio:16/10;border-radius:8px" />`)}</div>`}
       whenEmpty=${html`<${EmptyState} icon=${empty[0]} title=${empty[1]} text=${empty[2]} action=${canUpload ? html`<${Btn} size="sm" icon="upload" onClick=${() => file.current?.click()}>${uploadLabel}<//>` : null} />`}>
       ${() => items.length === 0 ? html`<${EmptyState} icon="search" title="Nothing matches" action=${html`<${Btn} kind="secondary" size="sm" onClick=${() => setSearch("")}>Clear search<//>`} />`
         : section === "trash" ? html`<div class="col as-trash" id="trash-list">${items.map((x) => html`<${TrashRow} key=${x.id} x=${x} onRestore=${() => restore(x)} onDelete=${() => deleteForever(x)} />`)}</div>`
         : section === "audio" ? html`<div class="col as-audio" id="audio-list">${items.map((x) => html`<${AudioRow} key=${x.id} x=${x} onFav=${() => fav(x)} onTrash=${() => trash(x)} onRename=${(name) => api.renameAsset("audio", x.id, name).then(() => setItem(x.id, (y) => ({ ...y, name }))).catch((e) => toast(e.message))} />`)}</div>`
-        : html`<div class="as-grid" id="assets-grid">${items.map((x) => html`<${AssetCard} key=${x.type + x.id} x=${x} onOpen=${() => openItem(x)} onFav=${() => fav(x)} onTrash=${() => trash(x)} />`)}</div>`}
+        : html`<div class=${"axa-g as-grid" + (view === "list" ? " list" : "")} id="assets-grid">${items.map((x) => html`<${AssetCard} key=${x.type + x.id} x=${x} onOpen=${() => openItem(x)} onFav=${() => fav(x)} onTrash=${() => trash(x)} />`)}</div>`}
     <//>
     ${open && html`<${AssetViewer} x=${(q.data || []).find((y) => y.id === open.id) || open} onClose=${() => setOpen(null)} onFav=${fav} onTrash=${trash} onRename=${async (name) => { try { await api.renameAsset(open.type, open.id, name); setItem(open.id, (y) => ({ ...y, name })); } catch (e) { toast(e.message); } }} />`}
     ${forever && (forever.type === "video" || forever.type === "image") && html`<${DeleteVideoModal} video=${forever.raw} onClose=${() => setForever(null)} onDeleted=${() => { setForever(null); refresh(); }} />`}
@@ -161,31 +181,26 @@ function AssetGrid({ section, onChange }) {
   </div>`;
 }
 
-/** The picture of an asset: a video's or picture's frame, an element on a see-through checkerboard, a sound's wave. */
+/** The picture of an asset, as the mock: a video's or picture's frame (black until real media), an element on a
+ *  see-through checkerboard, a sound as a play button and its wave. */
+const WAVE = Array.from({ length: 28 }, (_, i) => 18 + Math.round(Math.abs(Math.sin(i * 1.7) * 70)));
 function AssetThumb({ x }) {
-  if (x.type === "audio") return html`<div class="as-thumb audio"><${Icon} name="wave" size="30" /><span class="as-len">${fmtLen(x.seconds || 0)}</span></div>`;
-  if (x.type === "element") return html`<div class="as-thumb checker">${x.thumb ? html`<img src=${x.thumb} alt="" loading="lazy" />` : html`<${Icon} name="spark" size="26" />`}</div>`;
-  return html`<div class=${"as-thumb" + (x.type === "image" ? " image" : "")}><${Thumb} src=${x.thumb} art=${x.art} />${x.type === "video" && x.seconds ? html`<span class="as-len">${fmtLen(x.seconds)}</span>` : null}</div>`;
+  if (x.type === "audio") return html`<div class="ax-au"><span class="pl"><${DI} n="play" /></span><div class="wv">${WAVE.map((h, i) => html`<i key=${i} style=${{ height: h + "%" }} />`)}</div></div>`;
+  if (x.type === "element") return html`<div class="ax-el">${isReal(x.thumb) ? html`<img src=${x.thumb} alt="" loading="lazy" />` : html`<div class="ph" />`}</div>`;
+  return isReal(x.thumb) ? html`<img src=${x.thumb} alt="" loading="lazy" />` : html`<div class="ph" />`;
 }
 
 function AssetCard({ x, onOpen, onFav, onTrash }) {
   const busy = BUSY.includes(x.status), failed = x.status === "failed";
-  return html`<div class=${"as-card" + (busy ? " busy" : "")} data-asset=${x.id} data-type=${x.type} role="button" tabindex="0" aria-label=${x.name} onClick=${onOpen} onKeyDown=${(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}>
-    <${AssetThumb} x=${x} />
-    ${busy && html`<div class="as-veil"><span class="spin" /><span class="t-small">Preparing…</span></div>`}
-    ${failed && html`<div class="as-veil"><${Icon} name="alert" size="18" /><span class="t-small">${x.error || "Could not be read"}</span></div>`}
-    <span class="as-type"><${Icon} name=${TYPE_ICON[x.type]} size="11" />${TYPE_LABEL[x.type]}</span>
-    <div class="as-acts" onClick=${(e) => e.stopPropagation()}>
-      <button class=${"as-act" + (x.favorite ? " on" : "")} data-fav=${x.id} aria-pressed=${x.favorite} aria-label=${x.favorite ? "Remove from favorites" : "Add to favorites"} title=${x.favorite ? "Favorite" : "Add to favorites"} onClick=${onFav}><${Icon} name="heart" size="14" /></button>
-      <button class="as-act" data-trash=${x.id} aria-label=${"Delete " + x.name} title="Move to the Trash" onClick=${onTrash}><${Icon} name="trash" size="14" /></button>
-    </div>
-    <div class="as-meta"><b class="ell">${x.name}</b><span class="t-small muted">${fmtAgo(x.at)}${x.size ? " · " + x.size : ""}</span></div>
+  const len = (x.type === "video" || x.type === "audio") && x.seconds ? fmtLen(x.seconds) : null;
+  return html`<div class=${"axa as-card t-" + x.type + (busy ? " busy" : "") + (failed ? " failed" : "")} data-asset=${x.id} data-type=${x.type} role="button" tabindex="0" aria-label=${x.name} onClick=${onOpen} onKeyDown=${(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}>
+    <div class="axa-th"><${AssetThumb} x=${x} />
+      <button class=${"axa-fav" + (x.favorite ? " on" : "")} type="button" data-fav=${x.id} aria-pressed=${x.favorite} aria-label=${x.favorite ? "Remove from favourites" : "Add to favourites"} onClick=${(e) => { e.stopPropagation(); onFav(); }}><${DI} n=${x.favorite ? "heartf" : "heart"} /></button>
+      ${len && html`<span class="dur">${len}</span>`}</div>
+    <div class="axa-m"><b>${x.name}</b><small>${TYPE_LABEL[x.type]}${x.size ? " · " + x.size : ""}</small></div>
   </div>`;
 }
 
-/** One shared player for the audio list: one plays at a time. */
-let player = null; const listeners = new Set();
-const playing = () => (player && !player.paused ? player.dataset.id : null);
 function playSound(x) {
   if (!x.url) return;
   if (player && player.dataset.id === x.id && !player.paused) { player.pause(); listeners.forEach((f) => f()); return; }
