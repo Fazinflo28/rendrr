@@ -12,7 +12,8 @@ import { BrandLogo } from "./brandLogos";
 import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
 import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
-import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, NewOnRendrr, LaunchDeals, ClaudeMcp, FadeWall, SiteFooter, OnScreen, useConnect } from "./launch";
+import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, NewOnRendrr, LaunchDeals, ClaudeMcp, FadeWall, SiteFooter, OnScreen, useConnect, Marquee } from "./launch";
+import { SfIcon } from "./sfIcons";
 const IS_PROD = process.env.NODE_ENV === "production";
 // Placeholder media: sample videos and community cards show a black frame until the real videos and pictures are added.
 const BLACK_MEDIA = true;
@@ -129,6 +130,30 @@ function CommunityMenu() {
 const MENU = [["/assets", "Assets", "library"], ["/my-templates", "My templates", "layers"], ["/earnings", "Earnings", "gauge"], ["/refer", "Refer & earn", "gem"], ["/creator-program", "Creator program", "megaphone"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "MCP", "connect"]];
 // Rendrr's team also sees the admin panel.
 const menuFor = (user) => (user?.admin ? [...MENU, ["/admin", "Admin", "key"]] : MENU);
+// The account menu, as in the mock: who you are and your plan, the cloud minutes left with the upgrade, then the links.
+const AM_ROWS = [["/profile", "View profile", "user"], ["/settings", "Manage account", "settings"], ["/usage", "Plans and billing", "zap"], ["/usage", "Usage", "usage"], ["/academy", "Help center", "help"], ["/refer", "Invite and earn", "gem"]];
+const AM_MORE = [["/assets", "Assets", "library"], ["/my-templates", "My templates", "layers"], ["/earnings", "Earnings", "gauge"], ["/creator-program", "Creator program", "megaphone"]];
+function AccountMenu({ user, route, go, onLogout, demo }) {
+  const [bill, setBill] = useState(null);
+  useEffect(() => { let on = true; api.getBillingOverview().then((b) => on && setBill(b)).catch(() => {}); return () => { on = false; }; }, []);
+  const m = bill?.meters?.find((x) => x.metric === "cloud" || x.metric === "export");
+  const left = m && m.included != null ? Math.max(0, Math.round(m.left ?? m.included - m.used)) : null;
+  const frac = m && m.included ? Math.max(0, Math.min(1, (left ?? 0) / m.included)) : 0;
+  const top = bill?.plan === "comp";
+  const rows = [...AM_ROWS, ...AM_MORE, ...(user?.admin ? [["/admin", "Admin", "key"]] : [])];
+  return html`<div class="menu amenu" role="menu" id="account-menu">
+    <button type="button" class="am-head" onClick=${() => go("/profile")}><span class="av-btn"><span class="avatar-in">${user?.photo ? html`<img src=${user.photo} alt="" />` : initials(user?.name)}</span></span><span class="t"><b>${user?.name || user?.email}</b><small>${bill?.planName || user?.email}</small></span><${Icon} name="chev" size="16" /></button>
+    <div class="am-credits">
+      <button type="button" class="am-top" onClick=${() => go("/usage")}><span>Cloud minutes</span><small>${left == null ? "" : left + " left"}<${Icon} name="chev" size="14" /></small></button>
+      <div class="dotline" aria-hidden="true">${Array.from({ length: 34 }, (_, i) => html`<i key=${i} class=${i < Math.round(frac * 34) ? "on" : ""} />`)}</div>
+      ${!top && html`<div class="am-up"><${Icon} name="spark" size="16" />Go Agency Pro<button type="button" class="btn xs primary" onClick=${() => go("/pricing")}>Upgrade</button></div>`}
+    </div>
+    ${rows.map(([p, l, i], k) => html`${k === AM_ROWS.length ? html`<hr key="h" />` : null}<button key=${l} type="button" role="menuitem" class=${"am-row" + (route.startsWith(p) && p !== "/usage" ? " on" : "")} data-menu=${l} onClick=${() => go(p)}><${Icon} name=${i} />${l}</button>`)}
+    ${demo}
+    <hr />
+    <button type="button" role="menuitem" class="am-row" id="logout" onClick=${onLogout}><${Icon} name="logout" />Sign out</button>
+  </div>`;
+}
 function Shell({ children }) {
   const { route, go } = useNav();
   const mainRef = useRef();
@@ -156,22 +181,16 @@ function Shell({ children }) {
         </div>
       </nav>
       <div class="grow" />
-      <button class=${"price-link" + (route.startsWith("/pricing") ? " on" : "")} id="pricing-btn" onClick=${() => go("/pricing")}><${Icon} name="zap" size="16" />Pricing<span class="tag">74% off</span></button>
-      <button class=${"dl-link hide-phone" + (route.startsWith("/download") ? " on" : "")} id="download-btn" aria-label="Download the Rendrr app" onClick=${() => go("/download")}><${Icon} name="download" size="16" /><span class="t">Download</span><span class="os"><${BrandLogo} brand="apple" size=${13} bare /><${BrandLogo} brand="windows" size=${13} bare /></span></button>
+      <button class=${"price-link" + (route.startsWith("/pricing") ? " on" : "")} id="pricing-btn" onClick=${() => go("/pricing")}><svg class="pl-bolt" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M13.2 2.3 4.6 13.1a.6.6 0 0 0 .5 1h5.6l-1.2 7.3c-.1.6.6.9 1 .5l8.6-10.8a.6.6 0 0 0-.5-1h-5.6l1.2-7.3c.1-.6-.6-.9-1-.5z" fill="currentColor" /></svg>Pricing<span class="tag">74% off</span></button>
+      <button class=${"dl-link hide-phone" + (route.startsWith("/download") ? " on" : "")} id="download-btn" aria-label="Download the Rendrr app" onClick=${() => go("/download")}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15m0 0-6-6m6 6 6-6" /></svg><span class="t">Download</span><span class="os"><${BrandLogo} brand="apple" size=${13} bare /><${BrandLogo} brand="windows" size=${13} bare /></span></button>
       ${user ? html`
         <${Btn} size="sm" icon="plus" id="upload" className="start-edit" onClick=${openAdd}>Start an edit<//>
         <div style="position:relative" onClick=${(e) => e.stopPropagation()}>
-          <button class="avatar" id="profile" aria-label="Profile menu" onClick=${() => setMenu((m) => !m)}>${user?.photo ? html`<img src=${user.photo} alt="" />` : initials(user?.name)}</button>
-          ${menu && html`<div class="menu">
-            <div class="head">${user?.email}</div>
-            ${menuFor(user).map(([p, l, i]) => html`<button key=${p} class=${"item" + (route.startsWith(p) || (p === "/assets" && route.startsWith("/library")) || (p === "/usage" && route.startsWith("/billing")) ? " on" : "")} data-menu=${l} onClick=${() => { go(p); setMenu(false); }}><${Icon} name=${i} />${l}</button>`)}
-            ${!IS_PROD && html`<div class="sep" /><div class="head">Demo states</div>
-            ${[["ready", "Normal data"], ["empty", "Empty states"], ["error", "Error states"]].map(([m, l]) => html`<button key=${m} class=${"item" + (api.demo.mode === m ? " on" : "")} onClick=${() => { setDemo(m); setMenu(false); }}><${Icon} name=${api.demo.mode === m ? "check" : "more"} />${l}</button>`)}
-            <button class="item" id="fail-render" onClick=${() => { api.demo.failNextRender = true; toast("The next render will fail"); setMenu(false); }}><${Icon} name="alert" />Fail the next render</button>
-            <button class="item" id="fail-drive" onClick=${() => { api.demo.failNextDrive = true; toast("The next Drive fetch will fail"); setMenu(false); }}><${Icon} name="drive" />Fail next Drive fetch</button>`}
-            <div class="sep" />
-            <button class="item" id="logout" onClick=${async () => { await api.logout(); setUser(null); setMenu(false); go("/explore"); toast("Logged out"); }}><${Icon} name="logout" />Log out</button>
-          </div>`}
+          <button class="avatar" id="profile" aria-label="Profile menu" onClick=${() => setMenu((m) => !m)}><span class="avatar-in">${user?.photo ? html`<img src=${user.photo} alt="" />` : initials(user?.name)}</span></button>
+          ${menu && html`<${AccountMenu} user=${user} route=${route} go=${(p) => { go(p); setMenu(false); }} onLogout=${async () => { await api.logout(); setUser(null); setMenu(false); go("/explore"); toast("Logged out"); }} demo=${!IS_PROD && html`<div class="sep" /><div class="head">Demo states</div>
+            ${[["ready", "Normal data"], ["empty", "Empty states"], ["error", "Error states"]].map(([m, l]) => html`<button key=${m} class=${"am-row" + (api.demo.mode === m ? " on" : "")} onClick=${() => { setDemo(m); setMenu(false); }}><${Icon} name=${api.demo.mode === m ? "check" : "more"} />${l}</button>`)}
+            <button class="am-row" id="fail-render" onClick=${() => { api.demo.failNextRender = true; toast("The next render will fail"); setMenu(false); }}><${Icon} name="alert" />Fail the next render</button>
+            <button class="am-row" id="fail-drive" onClick=${() => { api.demo.failNextDrive = true; toast("The next Drive fetch will fail"); setMenu(false); }}><${Icon} name="drive" />Fail next Drive fetch</button>`} />`}
         </div>`
       : pending ? (wasIn ? html`<span class="avatar skeleton" aria-hidden="true" />` : null)
       : html`<${Btn} kind="secondary" size="sm" id="login-btn" onClick=${() => openLogin()}>Log in<//><${Btn} size="sm" icon="plus" id="signup-btn" className="start-edit" onClick=${() => openLogin(null, "signup")}>Start an edit<//>`}
@@ -1127,6 +1146,22 @@ const EX_SUB = "Hover a video to see who made it. Tap Recreate to use its style 
 // Explore (no category): featured row, Make edits in one click, then the EXPLORE wall (a grid of wide cards) and Claude
 // with Rendrr. A category from the header (Talking head, Ads...) is the same page in place: its name and line on top
 // and a dense wall of tall cards, nothing else. The switch on the right picks Rendrr presets or Community on both.
+// Explore's Short form chips, as in the mock. Each one filters the published videos by what they are (style type) or
+// where they are for (platform); Viral edits shows the most watched first.
+const SF_CHIPS = [
+  ["clipping", "Clipping", (g) => ["clipping", "listicle", "tier-ranking"].includes(g.style?.type)],
+  ["instagram", "Instagram Reel", (g) => (g.platforms || []).includes("instagram")],
+  ["tiktok", "TikTok", (g) => (g.platforms || []).includes("tiktok")],
+  ["youtube", "YouTube Shorts", (g) => (g.platforms || []).includes("youtube") && g.ori === "9:16"],
+  ["ads", "Short-form ads", (g) => ["cinematic", "before-after", "ugc-ad"].includes(g.style?.type)],
+  ["brainrot", "Brainrot", (g) => g.style?.type === "brainrot"],
+  ["talking-head", "Talking heads", (g) => ["talking-head", "greenscreen"].includes(g.style?.type)],
+  ["podcast", "Podcasts", (g) => g.style?.type === "podcast-clip"],
+  ["ugc", "UGC", (g) => ["ugc-ad", "text-story"].includes(g.style?.type)],
+  ["split-screen", "Split screen", (g) => g.style?.type === "split-screen"],
+  ["animation", "2D animation", (g) => ["motion-graphics", "slideshow"].includes(g.style?.type)],
+  ["viral", "Viral edits", () => true],
+];
 function ExploreFeed({ types, embedded, title = "Explore", sub }) {
   const { go } = useNav(); const toast = useToast(); const { requireUser, user } = useApp();
   // Rendrr presets is the default; a link to a published video (?v=) or ?side=community opens the community side.
@@ -1213,8 +1248,9 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
       <div class="gbot vc-bot"><b class="vc-ti">${st.name}</b><div class="vc-st"><span class="vc-views">${counts[st.id] ? fmtK(counts[st.id]) + " videos" : st.vibe || "Rendrr preset"}</span></div>
         <div class="vc-row"><button type="button" class="grec vc-rec" onClick=${(e) => { e.stopPropagation(); requireUser(() => setNpStyle(st.id)); }}><${Icon} name="spark" size="16" />Recreate</button></div></div>
     </div>`;
-    const wallOf = (items, render, n = 24) => html`<${Masonry} items=${items.slice(0, n)} oriOf=${(x) => x.ori?.[0] || x.ori || "9:16"} colWidth=${260} gap=${10} render=${render} />`;
-    const sfList = list.filter((g) => (exPlat === "all" || (g.platforms || []).includes(exPlat)));
+    const wallOf = (items, render, n = 24, cols = 6) => html`<${Masonry} items=${items.slice(0, n)} oriOf=${(x) => (Array.isArray(x.ori) ? x.ori[0] : x.ori) || "9:16"} colWidth=${150} gap=${12} cols=${cols} render=${render} />`;
+    const chip = SF_CHIPS.find(([id]) => id === exPlat);
+    const sfList = exPlat === "viral" ? [...list].sort((a, b) => (b.views || 0) - (a.views || 0)) : list.filter((g) => !chip || chip[2](g));
     const authors = [...new Map(list.filter((g) => g.author && !g.mine).map((g) => [g.author, g])).keys()].slice(0, 14);
     const crList = list.filter((g) => !exAuthor || g.author === exAuthor);
     const loading = q.status === "loading";
@@ -1222,12 +1258,12 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
       <${LaunchBanner} />
       <${NewOnRendrr} items=${mv} />
       <${LaunchDeals} />
-      <${ClaudeMcp}><${FadeWall} id="cl-more" className="cl-pv" label="Connect Rendrr MCP" onMore=${() => connect("claude")}>${presets.length ? wallOf(presets, pCard, 20) : html`<${MasonrySkeleton} n=${10} />`}<//><//>
+      <${ClaudeMcp}><${FadeWall} id="cl-more" className="cl-pv" label="Connect Rendrr MCP" onMore=${() => connect("claude")}>${presets.length ? wallOf(presets, pCard, 20, 5) : html`<${MasonrySkeleton} n=${10} />`}<//><//>
       <section class="exs" id="ex-short" aria-labelledby="exs-sf"><div class="r31-h"><h2 id="exs-sf">Short form</h2></div>
-        <div class="exp" role="tablist" aria-label="Platform"><div class="exp-tr">${[{ id: "all", label: "All" }, ...plats].map((p) => html`<button key=${p.id} type="button" role="tab" aria-selected=${exPlat === p.id} class=${exPlat === p.id ? "on" : ""} onClick=${() => setExPlat(p.id)}>${p.id === "all" ? html`<${Icon} name="layers" size="16" />` : null}${p.label}</button>`)}</div></div>
+        <${Marquee} className="exp-mq" label="Short form">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exPlat === "all"} class=${exPlat === "all" ? "on" : ""} onClick=${() => setExPlat("all")}><${Icon} name="grid" size="22" />All</button>${SF_CHIPS.map(([id, l]) => html`<button key=${id + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exPlat === id} class=${exPlat === id ? "on" : ""} onClick=${() => setExPlat(id)}><${SfIcon} name=${l} />${l}</button>`)}`}<//>
         <${FadeWall} id="sf-more" label="View all short form" onMore=${() => go("/short-form")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : sfList.length ? wallOf(sfList, (g) => gCard(g, g.ori)) : presets.length ? wallOf(presets, pCard) : html`<${EmptyState} icon="globe" title="Nothing here yet" text="Publish a finished edit and it shows up here." />`}<//></section>
       <section class="exs" id="ex-creators" aria-labelledby="exs-cr"><div class="r31-h"><h2 id="exs-cr">By creator</h2></div>
-        <div class="crx-mq" role="tablist" aria-label="Creator"><div class="crx-tr"><button type="button" role="tab" aria-selected=${!exAuthor} class=${"crt-p" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="16" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a} type="button" role="tab" aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} onClick=${() => setExAuthor(a)}><i class="crt-av" style=${{ background: XC_AV[avBg(a)] }}>${initials(a)}</i><span>${a}</span></button>`)}</div></div>
+        <${Marquee} className="crx-mq" label="Creator">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${!exAuthor} class=${"crt-p crx-all" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="15" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} onClick=${() => setExAuthor(a)}><i class="crt-av" style=${{ background: XC_AV[avBg(a)] }}>${initials(a)}</i><span>${a}</span></button>`)}`}<//>
         <${FadeWall} id="cr-more" label="View all creators" onMore=${() => go("/creators")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : crList.length ? wallOf(crList, (g) => gCard(g, g.ori)) : presets.length ? wallOf([...presets].reverse(), pCard) : html`<${EmptyState} icon="usersThree" title="No creators yet" text="Videos people publish show up here, by who made them." />`}<//></section>
       <${SiteFooter} />
       ${modals}

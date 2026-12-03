@@ -231,3 +231,30 @@ export function OfferHost() {
     </div>
   </div>`;
 }
+
+/* ---------- a chip row that drifts on its own, as in the mock: pauses under the pointer, drags with the mouse,
+   scrolls by touch, and wraps round (the chips are drawn twice). Still for reduced motion. ---------- */
+export function Marquee({ className = "", label, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const mq = ref.current; if (!mq) return; const tr = mq.firstElementChild;
+    let hover = 0, drag = null, moved = 0, acc = 0, raf = 0, seen = false;
+    const half = () => tr.scrollWidth / 2 + (parseFloat(getComputedStyle(tr).columnGap) || 0) / 2;
+    const wrap = () => { const h = half(); if (h <= 0) return; if (mq.scrollLeft >= h) mq.scrollLeft -= h; else if (mq.scrollLeft <= 0) mq.scrollLeft += h; };
+    const tick = () => { if (!hover && !drag && seen && !document.hidden) { acc += 0.45; const d = Math.floor(acc); if (d) { acc -= d; mq.scrollLeft += d; wrap(); } } raf = requestAnimationFrame(tick); };
+    const stopIo = reduced() ? () => {} : watch(mq, (v) => { seen = v; });
+    if (!reduced()) raf = requestAnimationFrame(tick);
+    const enter = () => { hover = 1; }, leave = () => { hover = 0; };
+    const down = (e) => { if (e.pointerType !== "mouse") return; drag = { x: e.clientX, l: mq.scrollLeft }; moved = 0; };
+    const move = (e) => { if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 4) { moved = 1; mq.classList.add("drag"); } mq.scrollLeft = drag.l - dx; wrap(); };
+    const up = () => { if (!drag) return; drag = null; mq.classList.remove("drag"); setTimeout(() => { moved = 0; }, 0); };
+    const scroll = () => { if (!drag) wrap(); };
+    const click = (e) => { if (moved) { e.preventDefault(); e.stopPropagation(); } };
+    mq.addEventListener("mouseenter", enter); mq.addEventListener("mouseleave", leave); mq.addEventListener("pointerdown", down);
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); mq.addEventListener("scroll", scroll, { passive: true });
+    mq.addEventListener("click", click, true); const ds = (e) => e.preventDefault(); mq.addEventListener("dragstart", ds);
+    requestAnimationFrame(() => { mq.scrollLeft = 1; });
+    return () => { cancelAnimationFrame(raf); stopIo(); mq.removeEventListener("mouseenter", enter); mq.removeEventListener("mouseleave", leave); mq.removeEventListener("pointerdown", down); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); mq.removeEventListener("scroll", scroll); mq.removeEventListener("click", click, true); mq.removeEventListener("dragstart", ds); };
+  }, []);
+  return html`<div class=${"mq " + className} ref=${ref} role="tablist" aria-label=${label}><div class="mq-tr">${children(false)}${children(true)}</div></div>`;
+}

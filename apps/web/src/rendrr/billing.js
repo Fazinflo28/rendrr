@@ -206,7 +206,7 @@ function BillingTab({ b, busy, onStart, onManage }) {
   const { go } = useNav();
   const current = ON_PLAN[b.plan];
   return html`
-    <div class="three" style="align-items:stretch" id="plans">${PLANS.map((p) => html`<div key=${p.id} class=${"card col plan" + (current === p.id ? " plan-on" : "")} style="gap:10px" data-plan=${p.id}>
+    <div class="three" style="align-items:stretch" id="plans">${PLANS.filter((p) => p.id !== "studio").map((p) => html`<div key=${p.id} class=${"card col plan" + (current === p.id ? " plan-on" : "")} style="gap:10px" data-plan=${p.id}>
       <div class="row between"><b class="t-heading">${p.name}</b>${current === p.id && html`<span class="tag accent">Current</span>`}</div>
       <span class="t-title" style="font-size:28px">${"$" + p.price}<span class="t-small muted per-month">${p.price ? " / month" : ""}</span></span>
       <ul class="incl">

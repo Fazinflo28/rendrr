@@ -35,7 +35,7 @@ const res = await build({
   logLevel: "warning",
 });
 const js = res.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
-const css = ["styles.css", "pins.css", "pages.css", "community.css", "templates.css", "breakdown.css", "launch.css"].map((f) => readFileSync(resolve(web, "src/rendrr", f), "utf8")).join("\n");
+const css = ["styles.css", "pins.css", "pages.css", "community.css", "templates.css", "breakdown.css", "launch.css", "pricing.css"].map((f) => readFileSync(resolve(web, "src/rendrr", f), "utf8")).join("\n");
 
 const html = `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

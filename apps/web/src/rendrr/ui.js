@@ -25,6 +25,7 @@ const initials = (n) => (n || "?").split(" ").map((x) => x[0]).slice(0, 2).join(
 // `s` = stroked paths, `f` = filled shapes. Both use currentColor so they tint with the theme and active state.
 const SQ = "M7 3.5h10a3.5 3.5 0 0 1 3.5 3.5v10a3.5 3.5 0 0 1-3.5 3.5H7A3.5 3.5 0 0 1 3.5 17V7A3.5 3.5 0 0 1 7 3.5z";
 const ICONS = {
+  grid: { s: "M5.5 4.5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z M14.5 4.5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z M5.5 13.5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z M14.5 13.5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z" },
   logo: { s: SQ, f: "M9 8.2l7 3.8-7 3.8z" },
   home: { s: "M4 10.5 12 4l8 6.5V18a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18z", f: "M10 20.5v-5.5a2 2 0 0 1 4 0v5.5z" },
   library: { s: SQ, f: "M3.5 7A3.5 3.5 0 0 1 7 3.5h10A3.5 3.5 0 0 1 20.5 7v2.5h-17z M9.5 12.5h5v2.4h-5z" },
@@ -126,11 +127,13 @@ const Toggle = ({ on, onChange, id, label }) => html`<button id=${id} role="swit
 const ORI_H = { "9:16": 16 / 9, "16:9": 9 / 16, "1:1": 1, "4:5": 5 / 4, "16:10": 10 / 16 };
 // The column count is measured before the first paint (a layout effect), so the tiles never show in a wrong count first.
 const useIsoLayout = typeof window !== "undefined" ? useLayoutEffect : useEffect;
-function Masonry({ items, render, oriOf, colWidth = 230, gap = 6 }) {
+// cols: at most this many columns (as many as fit at colWidth or wider); without it, as many as fit at colWidth.
+function Masonry({ items, render, oriOf, colWidth = 230, gap = 6, cols: maxCols }) {
   const ref = useRef();
-  const guess = () => (typeof window === "undefined" ? 4 : Math.max(2, Math.floor((Math.min(window.innerWidth, 1600) * 0.8 + gap) / (colWidth + gap))));
+  const fit = (w) => { const n = Math.max(2, Math.floor((w + gap) / (colWidth + gap))); return maxCols ? Math.min(maxCols, n) : n; };
+  const guess = () => (typeof window === "undefined" ? 4 : fit(Math.min(window.innerWidth, 1600) * 0.8));
   const [cols, setCols] = useState(guess);
-  useIsoLayout(() => { const el = ref.current; if (!el) return; const calc = () => { const n = Math.max(2, Math.floor((el.clientWidth + gap) / (colWidth + gap))); setCols((c) => (c === n ? c : n)); }; calc(); const ro = new ResizeObserver(calc); ro.observe(el); return () => ro.disconnect(); }, [colWidth, gap]);
+  useIsoLayout(() => { const el = ref.current; if (!el) return; const calc = () => { const n = fit(el.clientWidth); setCols((c) => (c === n ? c : n)); }; calc(); const ro = new ResizeObserver(calc); ro.observe(el); return () => ro.disconnect(); }, [colWidth, gap, maxCols]);
   const buckets = Array.from({ length: cols }, () => ({ h: 0, items: [] }));
   for (const it of items) { const b = buckets.reduce((a, c) => (c.h < a.h ? c : a)); b.items.push(it); b.h += (ORI_H[oriOf(it)] || 1) + gap / colWidth; }
   return html`<div class="jm" ref=${ref} style=${{ gap: gap + "px" }}>${buckets.map((b, i) => html`<div key=${i} class="jm-col" style=${{ gap: gap + "px" }}>${b.items.map(render)}</div>`)}</div>`;

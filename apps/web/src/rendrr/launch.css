@@ -82,7 +82,9 @@ header.top > .grow { flex: 1 1 auto; }
 /* Narrower computer windows: the same header, a little tighter, so nothing overlaps. */
 @media (max-width: 1520px) { .top .topnav { margin-left: 6px; } .top .topnav .nav, .top .topnav .cm-btn { padding: 0 7px; font-size: 14px; } .dl-link .os { display: none; } .nd-b { margin-left: 6px; } .price-link, .dl-link { padding: 0 10px; font-size: 14px; } }
 @media (max-width: 1400px) { .top .topnav .nav, .top .topnav .cm-btn { padding: 0 6px; font-size: 13.5px; } .nd-b .nd-n { display: none; } .top .start-edit { padding: 0 10px; } }
-.top .avatar { background: #1b1c1f; color: var(--accent); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); font-weight: 700; }
+.top .avatar { width: 40px; height: 40px; padding: 2px; border-radius: 50%; background: var(--accent); box-shadow: none; overflow: visible; }
+.top .avatar-in { width: 100%; height: 100%; border-radius: 50%; display: grid; place-items: center; overflow: hidden; background: linear-gradient(160deg, #2a2c30, #141518); box-shadow: 0 0 0 2px var(--bg); font: 700 15px var(--font-display); color: var(--accent); }
+.top .avatar-in img { width: 100%; height: 100%; object-fit: cover; }
 .lo-ban picture.gone, .ld-p .ld-bg.gone { display: none; }
 .lo-ban picture:not(.gone) ~ .lo-art { display: none; }
 .brand-mark { display: inline-grid; place-items: center; }
@@ -99,6 +101,38 @@ header.top > .grow { flex: 1 1 auto; }
    Community menu and the search box, which open below their buttons). */
 @media (max-width: 760px) { .top .topnav { flex-wrap: wrap; justify-content: center; row-gap: 0; max-width: 100%; margin-left: 0; } .top .topnav .nav, .top .topnav .cm-btn { height: 32px; padding: 0 7px; font-size: 13.5px; }
   .top { position: relative; } .nd-wrap { position: static; } .nd { left: 12px; right: 12px; width: auto; max-width: none; top: 58px; } }
+
+/* ---------- header, exactly as the mock (desktop): its header is drawn at 90% (zoom .9), so these are the mock's
+   own sizes and the result matches it pixel for pixel ---------- */
+@media (min-width: 1024px) {
+  .shell { grid-template-rows: auto 56px 1fr; }
+  .top { zoom: .9; height: 62px; padding: 0 18px; gap: 10px; background: rgba(20,21,24,.9); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border-bottom: 1px solid var(--hair); }
+  .top .nd { zoom: 1.1111; }
+  .top { position: relative; z-index: 45; }
+  .top .logo { margin: 0; }
+  .top .logo .appicon { width: 40px !important; height: 40px !important; }
+  .nd-b { height: 38px; margin-left: 12px; font-size: 14px; }
+  .nd-b .nd-n { display: grid; }
+  .top .topnav { flex: 1 1 auto; min-width: 0; margin-left: 0; padding: 4px; gap: 2px; }
+  .top .topnav .nav, .top .topnav .cm-btn { height: 34px; padding: 0 13px; border-radius: 10px; font-size: 15px; font-weight: 500; color: var(--ink-3, #6d6e72); box-shadow: none; }
+  .top .topnav .nav:hover, .top .topnav .cm-btn:hover, .top .topnav .cm-wrap.open .cm-btn { color: var(--ink); background: transparent; }
+  .top .topnav .nav.on, .top .topnav .nav.on:hover { color: var(--accent); box-shadow: none; background: transparent; }
+  .top .topnav .search-wrap { margin-left: 0; }
+  .top .topnav .search-wrap .nav.icon { width: 34px; height: 34px; padding: 0; border-radius: 10px; background: transparent; color: #a3a4a7; }
+  .top .topnav .search-wrap .nav.icon svg { width: 18px; height: 18px; }
+  .top .topnav .search-wrap .nav.icon:hover, .top .topnav .search-wrap .nav.icon.on { background: rgba(255,255,255,.07); color: var(--ink); }
+  header.top > .grow { flex: 0 0 0; }
+  .price-link, .dl-link { height: 34px; padding: 0 12px; margin: 0; font-size: 14px; }
+  .price-link { gap: 6px; margin-left: auto; }
+  .price-link svg { width: 16px; height: 16px; color: #9b5cff; }
+  .price-link .tag { left: auto; right: -6px; bottom: -9px; transform: skew(-6deg); }
+  .dl-link .os { display: flex; gap: 4px; margin-left: 2px; color: #a3a4a7; }
+  .dl-link .os .brand-mark { width: 13px !important; height: 13px !important; }
+  .dl-link .os .brand-mark svg path { fill: currentColor; }
+  .top .start-edit { height: 36px; padding: 0 12px; font-size: 14px; font-weight: 600; }
+}
+@media (min-width: 1024px) and (max-width: 1280px) { .dl-link .os { display: none; } .top .topnav .nav, .top .topnav .cm-btn { padding: 0 9px; } }
+@media (min-width: 1024px) and (max-width: 1180px) { .price-link { display: none; } .dl-link { margin-left: auto; } }
 
 /* ---------- Explore home ---------- */
 .ex-home { padding-top: 22px; }
@@ -541,3 +575,65 @@ header.top > .grow { flex: 1 1 auto; }
 .er-send { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px; border-radius: 14px; background: rgba(189,232,21,.07); font-size: 14px; }
 .er-set { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line, rgba(255,255,255,.07)); } .er-set:first-of-type { border-top: 0; }
 @media (max-width: 760px) { .er-steps { grid-template-columns: 1fr; } .er-hero { padding: 24px 20px; } .er-code b { font-size: 26px; } .er-row { flex-wrap: wrap; } }
+
+/* ---------- account menu (the mock's) ---------- */
+.top .menu.amenu { position: absolute; top: 54px; right: -4px; left: auto; width: min(360px, calc(100vw - 24px)); min-width: 0; padding: 10px; border-radius: 20px; background: #1e1f23; box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 0 0 1px rgba(255,255,255,.1), 0 24px 60px rgba(0,0,0,.6); z-index: 60; text-align: left; }
+.am-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border-radius: 12px; text-align: left; color: var(--ink); transition: background-color .15s; }
+.am-head:hover { background: rgba(255,255,255,.07); }
+.am-head .av-btn { width: 46px; height: 46px; flex: none; padding: 2px; border-radius: 50%; background: var(--accent); }
+.am-head .avatar-in { width: 100%; height: 100%; border-radius: 50%; display: grid; place-items: center; overflow: hidden; background: linear-gradient(160deg, #2a2c30, #141518); box-shadow: 0 0 0 2px var(--bg); font: 700 15px var(--font-display); color: var(--accent); }
+.am-head .t { min-width: 0; }
+.am-head b { display: block; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-head small { display: block; color: #a3a4a7; font-size: 14px; }
+.am-head > svg { margin-left: auto; color: #6d6e72; flex: none; transition: translate .2s var(--ease); }
+.am-head:hover > svg { translate: 3px 0; }
+.am-credits { margin: 6px 0 4px; padding: 14px; border-radius: 14px; background: rgba(255,255,255,.07); }
+.am-credits .am-top { display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 15px; font-weight: 500; color: var(--ink); text-align: left; }
+.am-credits .am-top small { color: #a3a4a7; font-size: 14px; display: flex; align-items: center; gap: 2px; }
+.dotline { display: flex; justify-content: space-between; gap: 2px; margin: 12px 0 14px; }
+.dotline i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.14); }
+.dotline i.on { background: var(--accent); }
+.am-up { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1); font-size: 15px; font-weight: 500; white-space: nowrap; }
+.am-up > svg { color: var(--accent); width: 20px; height: 20px; }
+.am-up .btn { margin-left: auto; border-radius: 999px; }
+.am-row { display: flex; align-items: center; gap: 14px; width: 100%; height: 42px; padding: 0 10px; border-radius: 8px; font-size: 15px; color: var(--ink); text-align: left; transition: background-color .12s; }
+.am-row:hover, .am-row.on { background: rgba(255,255,255,.07); }
+.am-row svg { width: 19px; height: 19px; color: #6d6e72; flex: none; }
+.amenu hr { border: 0; height: 1px; background: rgba(255,255,255,.1); margin: 6px 4px; }
+.amenu .head { padding: 6px 10px; font-size: 12px; color: #6d6e72; }
+.amenu .sep { height: 1px; background: rgba(255,255,255,.1); margin: 6px 4px; }
+@media (max-width: 1023px) { .top .menu.amenu { position: fixed; top: calc(56px + env(safe-area-inset-top, 0px)); right: 12px; } }
+
+/* ---------- Explore, exactly as the mock (round 3): 1356px of content at 1440, the banner at 2.75:1, the chip rows that
+   drift, six columns of short form, five in the Claude box, and the footer across the whole window ---------- */
+.ex-home { padding-top: 12px; gap: 0; font-size: 15px; line-height: 1.55; }
+.ex-home > *:not(.r31f) { width: 100%; max-width: 1356px; margin-left: auto; margin-right: auto; }
+.ex-home .lo-ban { aspect-ratio: 2.75 / 1; margin-top: 6px; margin-bottom: 34px; }
+.ex-home .lo-ban img { object-position: center 42%; }
+.mq { position: relative; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: pan-x; }
+.mq::-webkit-scrollbar { display: none; }
+.mq.drag { cursor: grabbing; } .mq.drag button { pointer-events: none; }
+.mq-tr { display: flex; width: max-content; }
+.exp-mq { margin: 2px 0 24px; } .exp-mq .mq-tr { gap: 10px; padding: 2px 0; }
+.exp-mq button { flex: none; display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 22px 0 18px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); color: var(--ink); font: 500 16px var(--font); white-space: nowrap; cursor: pointer; transition: background-color .2s, transform .2s var(--ease); }
+.exp-mq button:hover { background: var(--surface-2); }
+.exp-mq button:active { transform: scale(.96); }
+.exp-mq button.on { background: var(--accent); color: #141414; box-shadow: none; }
+.exp-mq button svg { width: 22px; height: 22px; flex: none; }
+.crx-mq.mq { margin: 0 0 22px; padding: 4px 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); }
+.crx-mq .mq-tr { gap: 8px; }
+.crx-mq .crt-p { flex: none; height: 44px; padding: 0 16px 0 7px; border: 0; border-radius: 999px; background: rgba(255,255,255,.07); box-shadow: none; color: var(--ink); font: 600 14px var(--font); cursor: pointer; transition: background-color .12s, transform .3s var(--ease); }
+.crx-mq .crt-p:hover { background: rgba(255,255,255,.1); transform: translateY(-1px); }
+.crx-mq .crt-p.on { background: #fff; color: #111; box-shadow: none; }
+.crx-mq .crt-p.on .crt-av { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+.crx-mq .crt-av { width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-style: normal; font-size: 12px; font-weight: 700; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); flex: none; }
+.crx-mq .crt-av.all { background: linear-gradient(135deg, #bde815, #5f7a00); color: #141414; }
+.ex-home .jm .gcard, .ex-home .jm .skeleton { border-radius: 8px !important; }
+.ex-home .jm .gcard .vc-m, .ex-home .jm .gvid { border-radius: 8px; }
+.ex-home .jm .gvid-black, .ex-home .jm .sv-black { background: #111; }
+.ex-home > .r31f { margin-left: -8px; margin-right: -8px; }
+.ex-home .r31f-in { padding: 56px max(32px, calc((100vw - 1400px) / 2)) 34px; }
+.ex-home .r31f-bar { padding: 18px max(24px, calc((100vw - 1400px) / 2)); }
+@media (max-width: 1023px) { .ex-home > .r31f { margin-left: 0; margin-right: 0; } .exp-mq button { height: 46px; font-size: 15px; } }
+/* Phones: the launch strip shows only its tag and See plans, as in the mock. */
+@media (max-width: 560px) { .pstrip .ptxt { display: none; } .pstrip .pgo { display: inline-flex; } }
