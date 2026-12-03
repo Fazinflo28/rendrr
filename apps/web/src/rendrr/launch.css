@@ -1380,3 +1380,11 @@ header.top > .grow { flex: 1 1 auto; }
 .cm-vall{align-self:flex-start;font-size:13px;color:var(--ink-3,#8a8f98);padding:0;background:none;border:0;cursor:pointer}
 .cm-vall:hover{color:var(--ink,#fff)}
 .cm-cmts .cm-reply-in .input{background:rgba(255,255,255,.05)}
+
+/* ===== Login, from the mock: blurred page fades in (lwIn), white Google button ===== */
+@keyframes lwIn{from{opacity:0}}
+.scrim.login-scrim{backdrop-filter:blur(18px) saturate(1.1);-webkit-backdrop-filter:blur(18px) saturate(1.1);animation:lwIn .3s cubic-bezier(.22,1,.36,1) both}
+.scrim.login-scrim .hmodal.login{animation:dialogIn .42s cubic-bezier(.16,1,.3,1) both}
+.hmodal.login #google{background:#fff;color:#141414;height:48px;font-size:15px;font-weight:600;box-shadow:none;position:relative}
+.hmodal.login #google:hover:not(:disabled){background:#f1f2f3}
+.hmodal.login #google .g-logo{position:absolute;left:16px}
