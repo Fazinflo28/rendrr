@@ -12,12 +12,12 @@ import { RI } from "./rendrrIcons";
 /* ---------- posts ---------- */
 export function PostCard({ post, onChange, onDelete, onTag, compact = false }) {
   const { requireUser, user } = useApp(); const { go } = useNav(); const toast = useToast();
-  const [open, setOpen] = useState(false); const [thread, setThread] = useState(null); const [reply, setReply] = useState(""); const [sending, setSending] = useState(false); const [confirm, setConfirm] = useState(false);
+  const [open, setOpen] = useState(false); const [burst, setBurst] = useState(0); const [thread, setThread] = useState(null); const [reply, setReply] = useState(""); const [sending, setSending] = useState(false); const [confirm, setConfirm] = useState(false);
   const p = post; const a = p.author || {};
   const like = (e) => {
     e.stopPropagation();
     requireUser(async () => {
-      const want = !p.liked; onChange({ ...p, liked: want, likes: p.likes + (want ? 1 : -1) });
+      const want = !p.liked; onChange({ ...p, liked: want, likes: p.likes + (want ? 1 : -1) }); if (want) setBurst((n) => n + 1);
       try { const r = await api.likePost(p.id, want); onChange({ ...p, ...r }); } catch (er) { onChange(p); toast(er.message); }
     });
   };
@@ -27,7 +27,7 @@ export function PostCard({ post, onChange, onDelete, onTag, compact = false }) {
   };
   const sendReply = () => requireUser(async () => {
     const t = reply.trim(); if (!t || sending) return; setSending(true);
-    try { const r = await api.createPost({ text: t, parentId: p.id }); setThread((l) => [...(l || []), r]); setReply(""); onChange({ ...p, replies: (p.replies || 0) + 1 }); }
+    try { const r = await api.createPost({ text: t, parentId: p.id }); if (!thread) { try { const full = await api.getPost(p.id); setThread(full.replies || [r]); } catch { setThread([r]); } } else setThread((l) => [...(l || []), r]); setOpen(true); setReply(""); onChange({ ...p, replies: (p.replies || 0) + 1 }); }
     catch (er) { toast(er.message); } finally { setSending(false); }
   });
   const del = async () => { setConfirm(false); try { await api.deletePost(p.id); onDelete?.(p); toast("Post deleted"); } catch (er) { toast(er.message); } };
@@ -46,9 +46,11 @@ export function PostCard({ post, onChange, onDelete, onTag, compact = false }) {
       <div class="cm-tpl-cap"><b>${p.template.title}</b><${Btn} size="sm" icon="spark" data-use-template=${p.template.id} onClick=${() => go("/explore?side=community&v=" + encodeURIComponent(p.template.id))}>Use<//></div>
     </div>`}
     <div class="cm-post-ac">
-      <button type="button" class=${"lk" + (p.liked ? " on" : "")} aria-pressed=${!!p.liked} aria-label=${p.liked ? "Unlike" : "Like"} data-like=${p.id} onClick=${like}><${Icon} name=${p.liked ? "heartFill" : "heart"} size="20" />${fmtK(p.likes)}</button>
+      <button type="button" key=${"lk" + burst} class=${"lk" + (p.liked ? " on" : "") + (burst && p.liked ? " burst" : "")} aria-pressed=${!!p.liked} aria-label=${p.liked ? "Unlike" : "Like"} data-like=${p.id} onClick=${like}><${Icon} name=${p.liked ? "heartFill" : "heart"} size="20" />${fmtK(p.likes)}<i class="ringb" aria-hidden="true" />${[0, 60, 120, 180, 240, 300].map((a) => html`<i key=${a} class="dotb" style=${{ "--a": a + "deg" }} aria-hidden="true" />`)}</button>
       ${!p.parentId && html`<button type="button" aria-expanded=${open} aria-label="Replies" data-replies=${p.id} onClick=${toggleThread}><${Icon} name="bubble" size="20" />${fmtK(p.replies || 0)}</button>`}
     </div>
+    ${!p.parentId && !compact && !open && html`<div class="cm-cmts">${(p.replies || 0) > 0 && html`<button type="button" class="cm-vall" data-view-comments=${p.id} onClick=${toggleThread}>View all ${fmtK(p.replies)} ${p.replies === 1 ? "comment" : "comments"}</button>`}
+      <div class="cm-reply-in"><input class="input sm" placeholder=${user ? "Add a comment" : "Log in to comment"} aria-label="Add a comment" maxLength="1000" value=${reply} onFocus=${() => !user && requireUser(() => {})} onInput=${(e) => setReply(e.target.value)} onKeyDown=${(e) => e.key === "Enter" && sendReply()} /><${Btn} size="sm" kind="secondary" data-send-comment=${p.id} disabled=${sending || !reply.trim()} onClick=${sendReply}>Post<//></div></div>`}
     ${open && html`<div class="cm-thread">
       ${thread === null ? html`<div class="skeleton sk-line" style="width:50%" />` : thread.map((r) => html`<div key=${r.id} class="cm-reply" data-reply-id=${r.id}><${ProfileLink} handle=${r.author?.handle}><${Avatar} user=${r.author} size=${28} /><//><div><div class="cm-reply-h"><${ProfileLink} handle=${r.author?.handle} className="nm">${r.author?.name || r.author?.handle}<//><small>${ago(r.at)}</small></div><p><${RichText} text=${r.text} onTag=${onTag} /></p></div></div>`)}
       <div class="cm-reply-in"><input class="input sm" placeholder=${user ? "Write a reply" : "Log in to reply"} aria-label="Write a reply" maxLength="1000" value=${reply} onFocus=${() => !user && requireUser(() => {})} onInput=${(e) => setReply(e.target.value)} onKeyDown=${(e) => e.key === "Enter" && sendReply()} /><${Btn} size="sm" kind="secondary" data-send-reply=${p.id} disabled=${sending || !reply.trim()} onClick=${sendReply}>Reply<//></div>
@@ -163,7 +165,7 @@ function RightRail({ chat, people, onTag, channels, dmOther, me }) {
       ${tq.status === "loading" ? html`<div class="skeleton sk-line" style="width:70%" />` : (tq.data?.tags || []).length === 0 ? html`<p class="muted t-small">Hashtags people use this week show here.</p>`
         : tq.data.tags.slice(0, 5).map((t) => html`<button key=${t.tag} type="button" class="cm-tr" data-trend=${t.tag} onClick=${() => onTag(t.tag)}><b>#${t.tag}</b><small>${fmtK(t.posts)} ${t.posts === 1 ? "post" : "posts"}</small></button>`)}
     </section>
-    <section><h4>Who to follow</h4>
+    <section><h4>Follow suggestions</h4>
       ${who.length === 0 ? html`<p class="muted t-small">You follow everyone we would suggest. Nice.</p>` : who.map((u) => {
         const f = fol[u.handle] ?? { following: u.following, followers: u.followers };
         return html`<div key=${u.handle} class="cm-sug"><${ProfileLink} handle=${u.handle}><${Avatar} user=${u} size=${40} /><//><div class="t"><${ProfileLink} handle=${u.handle} className="nm">${u.handle}<${Verified} on=${u.verified} size=${13} /><//><small>${u.bio || u.name}</small></div><${FollowBtn} user=${{ ...u, ...f }} on=${f.following} onChange=${(r) => setFol((m) => ({ ...m, [u.handle]: r }))} /></div>`;

@@ -1365,3 +1365,18 @@ header.top > .grow { flex: 1 1 auto; }
 @media(max-width:860px){.cr-page .crw{grid-template-columns:minmax(0,1fr)}.cr-page .crw .cstrip .vc{height:140px}.cr-page .fsearch2{width:100%}.cr-page .cpl{margin-right:0;width:100%;justify-content:space-between}}
 @media(max-width:560px){.cr-page .cr-h h1{font-size:40px}}
 .cr-page .crw .bt .btn,.cr-page .crw .bt button{height:34px;padding:0 14px;font-size:14px;font-weight:600;border-radius:var(--r-btn)}
+
+/* ===== Feed, from the mock: like burst (likePop/likeRing/likeDot), inline comments ===== */
+@keyframes likePop{0%{scale:1}26%{scale:.78}58%{scale:1.2}to{scale:1}}
+@keyframes likeRing{0%{opacity:.85;scale:.2}70%{opacity:.3}to{opacity:0;scale:1}}
+@keyframes likeDot{0%{opacity:0;transform:rotate(var(--a)) translateY(0) scale(.3)}22%{opacity:1;transform:rotate(var(--a)) translateY(-9px) scale(1)}to{opacity:0;transform:rotate(var(--a)) translateY(-20px) scale(.4)}}
+.cm-post-ac .lk{position:relative}
+.cm-post-ac .lk .ringb{position:absolute;left:10px;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:2px solid var(--like,#ff3d7f);opacity:0;pointer-events:none}
+.cm-post-ac .lk .dotb{position:absolute;left:10px;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#fff;opacity:0;pointer-events:none}
+.cm-post-ac .lk.burst svg{animation:likePop .42s cubic-bezier(.22,1,.36,1)}
+.cm-post-ac .lk.burst .ringb{animation:likeRing .52s cubic-bezier(.22,1,.36,1)}
+.cm-post-ac .lk.burst .dotb{animation:likeDot .62s cubic-bezier(.16,.84,.44,1) both}
+.cm-cmts{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.cm-vall{align-self:flex-start;font-size:13px;color:var(--ink-3,#8a8f98);padding:0;background:none;border:0;cursor:pointer}
+.cm-vall:hover{color:var(--ink,#fff)}
+.cm-cmts .cm-reply-in .input{background:rgba(255,255,255,.05)}
