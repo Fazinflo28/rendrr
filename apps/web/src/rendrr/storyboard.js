@@ -68,7 +68,7 @@ function StyleSheet({ b }) {
 /** One frame in the strip under the big card: a small picture in the video's shape, its number, a video frame's length
  *  and how many changes are asked on it. A tap opens it in the big card. */
 function Thumb({ x, k, ratio, on, changes, onOpen }) {
-  return html`<button class=${"sb-thumb" + (on ? " on" : "")} data-panel=${k} aria-label=${`Frame ${k + 1}${x.title ? ", " + x.title : ""}`} aria-current=${on ? "true" : undefined} title=${(x.title ? x.title + " · " : "") + timeOf(x)} onClick=${onOpen}>
+  return html`<button class=${"sb-thumb" + (on ? " on" : "")} data-panel=${k} aria-label=${`Frame ${k + 1}${x.title ? ", " + x.title : ""}`} aria-current=${on ? "true" : undefined} style=${{ "--d": Math.min(k, 14) * 0.05 + "s" }} title=${(x.title ? x.title + " · " : "") + timeOf(x)} onClick=${onOpen}>
     <div class="sb-pic" style=${{ aspectRatio: ratio }}>
       ${x.still ? html`<img src=${x.still} alt="" loading="lazy" />` : html`<span class="sb-wait">…</span>`}
       <span class="sb-n">${k + 1}</span>
