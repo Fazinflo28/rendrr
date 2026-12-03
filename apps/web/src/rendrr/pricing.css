@@ -522,3 +522,128 @@
 .athumb-img.is-black, .cover.is-black{background:#000}
 .cover.is-black::before, .cover.is-black::after{display:none}
 @media (max-width:700px){.mkp .pjc-more{margin-left:auto}}
+
+/* ---------- Assets (the mock's .ax page) ---------- */
+.mkp .b-quiet{background: var(--wash-2); color: var(--ink); font-weight: 500;}
+.mkp .ib{width: 40px; height: 40px; border-radius: var(--r-btn); display: grid; place-items: center; transition: filter var(--t-base) var(--ease-core),transform var(--t-base) var(--ease-spring);}
+.mkp .ib:hover{filter: brightness(1.15);}
+.mkp .ib:active{transform: scale(0.95);}
+.mkp .ib svg.i{width: 20px; height: 20px;}
+.mkp .tile-ic{width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: 0 0 auto; color: rgb(255, 255, 255); box-shadow: rgba(255, 255, 255, 0.25) 0px 1px 0px inset, rgba(0, 0, 0, 0.18) 0px -2px 0px inset;}
+.mkp .tile-ic svg.i{width: 17px; height: 17px;}
+.mkp .ti-lime{background: linear-gradient(160deg, rgb(220, 248, 90), rgb(154, 186, 15)); color: rgb(20, 20, 20);}
+.mkp .ti-purple{background: linear-gradient(160deg, rgb(185, 140, 255), rgb(109, 60, 255));}
+.mkp .ti-blue{background: linear-gradient(160deg, rgb(109, 178, 255), rgb(35, 103, 214));}
+.mkp .ti-teal{background: linear-gradient(160deg, rgb(95, 227, 210), rgb(19, 149, 133));}
+.mkp .ti-dark{background: linear-gradient(160deg, rgb(58, 60, 65), rgb(29, 30, 33)); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-2),inset 0 1px 0 rgba(255,255,255,.08);}
+.mkp .chk{width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; flex: 0 0 auto; background: rgba(0, 0, 0, 0.35); box-shadow: rgba(255, 255, 255, 0.55) 0px 0px 0px 1.5px inset; transition: background-color var(--t-base) var(--ease-core),box-shadow var(--t-base) var(--ease-core);}
+.mkp .chk svg.i{width: 13px; height: 13px; stroke-width: 3; color: var(--ink-on-lime); opacity: 0; scale: 0.5; transition: opacity var(--t-fast),scale var(--t-base) var(--ease-spring);}
+.mkp .chk svg.i{width: 13px; height: 13px; stroke: none; color: var(--ink-on-lime); opacity: 0; scale: 0.5; transition: opacity var(--t-ui),scale var(--t-base) var(--ease-spring);}
+.mkp .mk-page.ax-page{max-width: 1720px;}
+.mkp .ax{display: grid; grid-template-columns: 250px minmax(0px, 1fr); border-radius: 24px; background: var(--panel); box-shadow: var(--ring-1); min-height: calc(-150px + 100vh);}
+.mkp .ax-side{padding: 16px 12px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; position: relative;}
+.mkp .ax-si{position: relative; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0px 10px; border-radius: 12px; font-size: 15px; color: var(--ink-2); text-decoration: none; transition: background-color var(--t-fast),color var(--t-fast);}
+.mkp .ax-si:hover{color: var(--ink); background: var(--wash-1);}
+.mkp .ax-si.on{color: var(--ink); background: var(--wash-2); font-weight: 600;}
+.mkp .ax-si .tile-ic{width: 30px; height: 30px; border-radius: 9px;}
+.mkp .ax-si .tile-ic svg.i{width: 16px; height: 16px;}
+.mkp .ax-si .n{margin-left: auto; font-size: 12px; color: var(--ink-3); font-weight: 500; font-variant-numeric: tabular-nums;}
+.mkp .ax-si.sub{height: 38px; font-size: 14px; padding-left: 12px;}
+.mkp .ax-si.sub .fo{width: 26px; display: grid; place-items: center; color: rgb(242, 181, 68);}
+.mkp .ax-si.sub .fo svg.i{width: 17px; height: 17px;}
+.mkp .ax-hr{height: 1px; background: var(--line); margin: 8px 6px;}
+.mkp .ax-lab{display: flex; align-items: center; justify-content: space-between; margin: 18px 10px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3);}
+.mkp .ax-lab .ib{width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--ink-3);}
+.mkp .ax-lab .ib:hover{background: var(--wash-2); color: var(--ink);}
+.mkp .ax-lab .ib svg.i{width: 14px; height: 14px;}
+.mkp .ax-main{padding: 20px 24px 90px; min-width: 0px;}
+.mkp .ax-h{display: flex; align-items: center; gap: 12px; flex-wrap: wrap;}
+.mkp .ax-h h2{margin: 0px auto 0px 0px; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; display: flex; align-items: baseline; gap: 10px;}
+.mkp .ax-h h2 span{font-size: 14px; font-weight: 500; color: var(--ink-3); letter-spacing: 0px;}
+.mkp .ax-tools{display: flex; align-items: center; gap: 8px; flex-wrap: wrap;}
+.mkp .ax-tools .fsearch2{height: 38px; width: 220px;}
+.mkp .ax-tools .btn{height: 38px;}
+.mkp .ax-vt{display: flex; padding: 3px; border-radius: 11px; background: var(--wash-2);}
+.mkp .ax-vt button{width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--ink-3); transition: background-color var(--t-fast),color var(--t-fast);}
+.mkp .ax-vt button.on{background: rgba(255, 255, 255, 0.16); color: var(--ink);}
+.mkp .ax-vt svg.i{width: 16px; height: 16px;}
+.mkp .ax-sub{margin: 6px 0px 0px; color: var(--ink-3); font-size: 14px;}
+.mkp .ax-lbl{margin: 24px 0px 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3);}
+.mkp .axf-g{display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px;}
+.mkp .axf{position: relative; display: flex; align-items: center; gap: 12px; height: 64px; padding: 0px 10px 0px 14px; border-radius: 14px; background: var(--wash-1); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; transition: background-color var(--t-fast),box-shadow var(--t-base);}
+.mkp .axf:hover{background: var(--wash-2);}
+.mkp .axf .fi{width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: rgba(242, 181, 68, 0.14); color: rgb(242, 181, 68); flex: 0 0 auto;}
+.mkp .axf .fi svg.i{width: 20px; height: 20px;}
+.mkp .axf .t{flex: 1 1 0%; min-width: 0px;}
+.mkp .axf b{display: block; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.mkp .axf small{font-size: 12px; color: var(--ink-3);}
+.mkp .axf-more{width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--ink-3); opacity: 0; transition: opacity var(--t-fast),background-color var(--t-fast);}
+.mkp .axf:hover .axf-more{opacity: 1;}
+.mkp .axf-more:hover{background: var(--wash-3); color: var(--ink);}
+.mkp .axf-more svg.i{width: 16px; height: 16px;}
+.mkp .axa-g{display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px;}
+.mkp .axa{border-radius: 14px; cursor: pointer; outline: none;}
+.mkp .axa-th{position: relative; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow var(--t-base);}
+.mkp .axa-th > .ph{position: absolute; inset: 0px; transition: transform .6s var(--ease-expo);}
+.mkp .axa:hover .axa-th > .ph{transform: scale(1.04);}
+.mkp .axa.t-image .axa-th{aspect-ratio: 1 / 1;}
+.mkp .axa:focus-visible .axa-th{box-shadow: 0 0 0 2px var(--ink-3);}
+.mkp .axa .chk{position: absolute; top: 8px; left: 8px; z-index: 2; width: 22px; height: 22px; border-radius: 7px; background: rgba(0, 0, 0, 0.45); box-shadow: rgba(255, 255, 255, 0.7) 0px 0px 0px 1.5px inset; display: grid; place-items: center; opacity: 0; transition: opacity var(--t-fast),background-color var(--t-fast);}
+.mkp .axa:hover .chk{opacity: 1;}
+.mkp .axa-fav{position: absolute; top: 6px; right: 6px; z-index: 2; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); color: rgb(255, 255, 255); opacity: 0; transition: opacity var(--t-fast),color var(--t-fast);}
+.mkp .axa:hover .axa-fav{opacity: 1;}
+.mkp .axa-fav svg.i{width: 15px; height: 15px;}
+.mkp .axa .dur{position: absolute; right: 8px; bottom: 8px; z-index: 2; height: 22px; padding: 0px 7px; border-radius: 7px; background: rgba(0, 0, 0, 0.65); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; font-variant-numeric: tabular-nums;}
+.mkp .axa-m{padding: 9px 2px 0px;}
+.mkp .axa-m b{display: block; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.mkp .axa-m small{font-size: 12px; color: var(--ink-3);}
+.mkp .ax-au{position: absolute; inset: 0px; display: flex; align-items: center; gap: 12px; padding: 0px 14px; background: linear-gradient(160deg, rgb(37, 34, 46), rgb(23, 22, 27));}
+.mkp .ax-au .pl{width: 34px; height: 34px; border-radius: 50%; background: rgb(255, 255, 255); color: rgb(17, 17, 17); display: grid; place-items: center; flex: 0 0 auto;}
+.mkp .ax-au .pl svg.i{width: 13px; height: 13px;}
+.mkp .ax-au .wv{flex: 1 1 0%; height: 44%; display: flex; align-items: center; gap: 2px;}
+.mkp .ax-au .wv i{flex: 1 1 0%; border-radius: 2px; background: var(--purple); opacity: 0.75;}
+.mkp .ax-el{position: absolute; inset: 0px; display: grid; place-items: center; background-color: rgb(26, 27, 30); background-image: linear-gradient(45deg, rgb(35, 36, 40) 25%, transparent 25%, transparent 75%, rgb(35, 36, 40) 75%), linear-gradient(45deg, rgb(35, 36, 40) 25%, transparent 25%, transparent 75%, rgb(35, 36, 40) 75%); background-size: 16px 16px; background-position: 0px 0px, 8px 8px;}
+.mkp .ax-el .ph{width: 46%; aspect-ratio: 1 / 1; border-radius: 22%; box-shadow: rgba(0, 0, 0, 0.5) 0px 10px 24px; transition: transform .5s var(--ease-expo);}
+.mkp .axa:hover .ax-el .ph{transform: rotate(-6deg) scale(1.06);}
+@media (max-width: 900px){.mkp .ax{grid-template-columns: minmax(0px, 1fr); border-radius: 18px;}}
+@media (max-width: 900px){.mkp .ax-side{flex-direction: row; overflow-x: auto; scrollbar-width: none; border-right: 0px; border-bottom: 1px solid var(--line); padding: 10px; gap: 6px;}}
+@media (max-width: 900px){.mkp .ax-side::-webkit-scrollbar{display: none;}}
+@media (max-width: 900px){.mkp .ax-si{flex: 0 0 auto; height: 38px; background: var(--wash-1); font-size: 14px; gap: 8px; padding: 0px 12px 0px 6px;}}
+@media (max-width: 900px){.mkp .ax-si .tile-ic{width: 26px; height: 26px;}}
+@media (max-width: 900px){.mkp .ax-si.sub{padding-left: 8px;}}
+@media (max-width: 900px){.mkp .ax-hr{width: 1px; height: auto; margin: 4px 2px;}}
+@media (max-width: 900px){.mkp .ax-lab{margin: 0px 4px; flex: 0 0 auto;}}
+@media (max-width: 900px){.mkp .ax-main{padding: 16px 14px 90px;}}
+@media (max-width: 900px){.mkp .axa-g{grid-template-columns: repeat(2, minmax(0px, 1fr)); gap: 10px;}}
+@media (max-width: 900px){.mkp .axf-g{grid-template-columns: repeat(2, minmax(0px, 1fr)); gap: 8px;}}
+@media (max-width: 900px){.mkp .axf{height: 58px; padding: 0px 6px 0px 10px; gap: 10px;}}
+@media (max-width: 900px){.mkp .axf .fi{width: 32px; height: 32px;}}
+@media (max-width: 900px){.mkp .axf-more{opacity: 1;}}
+@media (max-width: 900px){.mkp .ax-tools{width: 100%;}}
+@media (max-width: 900px){.mkp .ax-tools .fsearch2{flex: 1 1 100%; width: auto;}}
+@media (max-width: 900px){.mkp .ax-bar{left: 12px; right: 12px; translate: 0px 30px; overflow-x: auto;}}
+.mkp .axa,.mkp .axa-th{border-radius: 8px !important;}
+.mkp .axf-ic{width: 30px; height: 30px; border: 0px; border-radius: 8px; background: transparent; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity 0.2s, background 0.2s;}
+.mkp .axf:hover .axf-ic,.mkp .axf-ic:focus-visible{opacity: 1;}
+.mkp .axf-ic:hover{background: var(--wash-2); color: rgb(255, 255, 255);}
+.mkp .axf-ic svg{width: 16px; height: 16px;}
+.mkp svg.i, .mkp .ax svg{flex:0 0 auto}
+.mkp .ax-si{width:100%;text-align:left;cursor:pointer}
+.mkp .ax-si .tile-ic svg, .mkp .axa-fav svg, .mkp .ax-vt svg, .mkp .axf .fi svg, .mkp .ax-si.sub .fo svg, .mkp .ax-lab .ib svg{width:16px;height:16px}
+.mkp .axf{cursor:pointer;text-align:left;width:100%}
+.mkp .axa-th > .ph{background:#000}
+.mkp .axa-th > img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mkp .ax-el img{max-width:70%;max-height:70%;object-fit:contain}
+.mkp .ax-el .ph{background:#000}
+.mkp .axa-fav.on{opacity:1;color:#ff5a7a}
+.mkp .axa .chk.on{opacity:1;background:var(--lime)}
+.mkp .axa.busy .axa-th::after{content:"Preparing\2026";position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.55);font-size:13px;color:var(--ink-2)}
+.mkp .axa.failed .axa-th::after{content:"Could not be read";position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.6);font-size:13px;color:#ff8a8a}
+.mkp .ax-foot{margin-top:auto;padding-top:18px;display:flex;flex-direction:column;gap:10px}
+.mkp .ax-main .as-pane{display:block}
+.mkp .ax-main .page{padding:0;max-width:none}
+.mkp .axa-g.list{grid-template-columns:minmax(0,1fr);gap:6px}
+.mkp .axa-g.list .axa{display:flex;align-items:center;gap:14px;padding:6px;border-radius:10px;background:var(--wash-1)}
+.mkp .axa-g.list .axa-th{width:96px;flex:0 0 auto;aspect-ratio:16/10}
+.mkp .axa-g.list .axa-m{padding:0}
+@media (min-width:901px){.mkp .ax{grid-template-columns:216px minmax(0,1fr)}.mkp .axa-g{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}}

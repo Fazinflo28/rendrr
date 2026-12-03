@@ -16,8 +16,11 @@ import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, N
 import { SfIcon } from "./sfIcons";
 import { useHeaderMenu } from "./headerMenus";
 const IS_PROD = process.env.NODE_ENV === "production";
-// Placeholder media: sample videos and community cards show a black frame until the real videos and pictures are added.
-const BLACK_MEDIA = true;
+// Only mock media is black: a sample with no file of its own, or a placeholder picture marked data-mock. Real footage,
+// renders and published videos (from Instagram, uploads, the editor) always show their real frames.
+const isReal = (u) => typeof u === "string" && u !== "" && !u.includes("data-mock");
+// A style pack preview is always a sample (it has no file), so it stays a black frame.
+const SAMPLE_BLACK = true;
 
 /* ---------- login: a centred box over Explore (a tall 9:16 sample video on the left with just its title and one line,
    the form on the right). Phones: the form alone, in the middle of the screen. ---------- */
@@ -745,7 +748,7 @@ function ProjectsPage() {
       ${pq.trim() && !sorted([...list]).length ? html`<${EmptyState} icon="search" title="No project matches" text=${"Nothing called \u201c" + pq.trim() + "\u201d."} />` : null}
       <div class="pjx-g" id="pjxG">
         ${sorted([...list]).map((f, k) => html`<div key=${f.id} class="pjc fcard" data-k=${k} role="button" tabindex="0" data-folder=${f.id} onClick=${() => go("/projects/" + f.id)} onKeyDown=${(e) => e.key === "Enter" && go("/projects/" + f.id)}>
-          <div class="pjc-th"><div class="m4" aria-hidden="true">${[0, 1, 2, 3].map((i) => (f.thumbs?.[i] ? (BLACK_MEDIA ? html`<i key=${i} class="ph" />` : html`<i key=${i} class="ph"><img src=${f.thumbs[i]} alt="" loading="lazy" /></i>`) : html`<i key=${i} class="e" />`))}</div><b class="pjc-n">${f.name}</b></div>
+          <div class="pjc-th"><div class="m4" aria-hidden="true">${[0, 1, 2, 3].map((i) => (f.thumbs?.[i] ? (isReal(f.thumbs[i]) ? html`<i key=${i} class="ph"><img src=${f.thumbs[i]} alt="" loading="lazy" /></i>` : html`<i key=${i} class="ph" />`) : html`<i key=${i} class="e" />`))}</div><b class="pjc-n">${f.name}</b></div>
           <div class="pjc-f"><span>${f.count} ${f.count === 1 ? "edit" : "edits"}</span><small>${f.updated ? fmtWhen(f.updated) : ""}</small>
             <div style="position:relative" onClick=${(e) => e.stopPropagation()}><button class="pjc-more" type="button" aria-label=${"More for " + f.name} aria-haspopup="menu" onClick=${() => setMenu(menu === f.id ? null : f.id)}><${Icon} name="more" /></button>
               ${menu === f.id && html`<div class="menu" style="top:40px"><button class="item" onClick=${() => { setShare(f); setMenu(null); }}><${Icon} name="link" />Share folder</button><button class="item" onClick=${() => { setRename({ id: f.id, name: f.name }); setMenu(null); }}><${Icon} name="edit" />Rename</button><button class="item" data-delete-project=${f.id} onClick=${() => { setConfirmDel(f); setMenu(null); }}><${Icon} name="trash" />Delete</button></div>`}</div></div>
@@ -804,7 +807,7 @@ function FolderPage({ id }) {
   return html`<${Async} q=${q} skeleton=${html`<${FolderSkeleton} />`} errorBack=${{ label: "All projects", onClick: () => go("/projects") }}>${(f) => { const list = f.assets.filter((a) => a.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => b.updated - a.updated); return html`
     <div class="folder">
       <div class="fmain">
-        <div class="row" style="gap:12px;padding:0 0 12px"><div class=${"mini cover " + (BLACK_MEDIA ? "is-black" : "c" + f.cover)} style="width:36px;height:36px;border-radius:10px" /><button class="crumb" onClick=${() => go("/projects")}>All projects</button><span class="muted">/</span><b class="t-label fname">${f.name}</b><div class="grow" />
+        <div class="row" style="gap:12px;padding:0 0 12px"><div class=${"mini cover " + (isReal(f.thumbs?.[0]) ? "c" + f.cover : "is-black")} style="width:36px;height:36px;border-radius:10px" /><button class="crumb" onClick=${() => go("/projects")}>All projects</button><span class="muted">/</span><b class="t-label fname">${f.name}</b><div class="grow" />
           ${f.assets.length > 3 && html`<div class="search" style="width:220px"><${Icon} name="search" /><input class="input sm" placeholder="Search this project" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Search this project" /></div>`}
           <${Btn} kind="secondary" size="sm" icon="plus" id="new-edit" onClick=${() => setNp(true)}>New edit<//>
           <${Btn} size="sm" icon="link" id="share-folder" onClick=${() => setShare({ folder: f })}>Share<//></div>
@@ -812,7 +815,7 @@ function FolderPage({ id }) {
           ${sel.length > 0 && html`<div class="bulk"><span class="t-label">${sel.length} selected</span><${Btn} size="xs" icon="link" id="share-selected" onClick=${() => setShare({ folder: f, projectId: sel[0], many: sel.length })}>Share ${sel.length === 1 ? "video" : sel.length + " videos"}<//><${Btn} kind="ghost" size="xs" icon="folder" id="move-selected" onClick=${() => setMoveOf(f.assets.filter((a) => sel.includes(a.id)))}>Move<//><${Btn} kind="ghost" size="xs" onClick=${() => setSel([])}>Clear<//></div>`}
           ${list.length === 0 ? html`<${EmptyState} icon="scissors" title=${search ? "Nothing matches" : "No edits yet"} action=${!search && html`<${Btn} onClick=${() => setNp(true)}>New edit<//>`} />` : html`<div class=${"grid" + (sel.length ? " selecting" : "")} style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr))">
             ${list.map((p) => html`<div key=${p.id} class=${"acard" + (sel.includes(p.id) ? " sel" : "")} data-asset=${p.id} role="button" tabindex="0" onClick=${() => go("/editor/" + p.id)} onKeyDown=${(e) => e.key === "Enter" && go("/editor/" + p.id)}>
-              <div class="athumb"><div class=${"athumb-img" + (BLACK_MEDIA ? " is-black" : "")}>${BLACK_MEDIA ? null : p.thumb ? html`<img src=${p.thumb} alt="" loading="lazy" />` : html`<${Art} art=${p.art} />`}</div><button class=${"acheck" + (sel.includes(p.id) ? " on" : "")} aria-label="Select" aria-pressed=${sel.includes(p.id)} onClick=${(e) => toggleSel(e, p.id)}>${sel.includes(p.id) && html`<${Icon} name="check" size="12" />`}</button>
+              <div class="athumb"><div class=${"athumb-img" + (isReal(p.thumb) ? "" : " is-black")}>${isReal(p.thumb) ? html`<img src=${p.thumb} alt="" loading="lazy" />` : null}</div><button class=${"acheck" + (sel.includes(p.id) ? " on" : "")} aria-label="Select" aria-pressed=${sel.includes(p.id)} onClick=${(e) => toggleSel(e, p.id)}>${sel.includes(p.id) && html`<${Icon} name="check" size="12" />`}</button>
                 <div class="ainfo"><span>${p.comments > 0 && html`<${Icon} name="comment" size="12" />${p.comments}`}</span><span class="mono">${p.seconds ? fmtTime(p.seconds) : ""}</span></div></div>
               <div style="padding:12px 14px 14px" class="col"><div class="row between"><b class="t-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.name}</b><div style="position:relative" onClick=${(e) => e.stopPropagation()}><${Btn} kind="quiet" size="xs" icon="more" aria-label="More" onClick=${() => setMenu(menu === p.id ? null : p.id)} />
                 ${menu === p.id && html`<div class="menu" style="top:30px"><button class="item" onClick=${() => { setShare({ folder: f, projectId: p.id }); setMenu(null); }}><${Icon} name="link" />Share this video</button><button class="item" data-move-edit=${p.id} onClick=${() => { setMoveOf([p]); setMenu(null); }}><${Icon} name="folder" />Move to project</button><button class="item" data-delete-edit=${p.id} onClick=${() => { del(p); setMenu(null); }}><${Icon} name="trash" />Delete</button></div>`}</div></div>
@@ -835,7 +838,7 @@ function StyleVideo({ s: given, ori, className = "", style }) {
   const o = ori && s.ori.includes(ori) ? ori : (ori === "All" || !ori ? s.ori[0] : ori);
   const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5", "16:10": "16 / 10" }[o];
   // For now every sample video is a plain black frame (the real videos and pictures go in later): nothing to load or animate.
-  if (BLACK_MEDIA) return html`<div class=${"sv sv-black " + className} style=${{ ...(className.includes("fill") ? { aspectRatio: ar } : {}), ...style }} aria-hidden="true"><div class="sv-fr" style=${{ aspectRatio: ar }} /></div>`;
+  if (SAMPLE_BLACK) return html`<div class=${"sv sv-black " + className} style=${{ ...(className.includes("fill") ? { aspectRatio: ar } : {}), ...style }} aria-hidden="true"><div class="sv-fr" style=${{ aspectRatio: ar }} /></div>`;
   const person = (extra = "") => html`<div class=${"sv-person " + extra}><i class="sv-head" /><i class="sv-body" /></div>`;
   const cap = (words, look = s.captionLook) => html`<div class=${"sv-cap " + look}>${words.map((w, i) => html`<span key=${i} style=${{ animationDelay: (i * 1) + "s" }}>${w}</span>`)}</div>`;
   const scene = {
@@ -961,7 +964,7 @@ function GalleryVideo({ g, big }) {
   if (big) return html`<video class="gvid big" ref=${start} src=${src} poster=${g.poster || undefined} playsinline loop onClick=${(e) => { const v = e.currentTarget; if (v.paused) v.play().catch(() => {}); else v.pause(); }} style=${{ aspectRatio: ar }} />`;
   const play = () => { const v = ref.current; if (v) { v.muted = true; v.play().catch(() => {}); } };
   const stop = () => { const v = ref.current; if (v) { v.pause(); v.currentTime = 0; } };
-  if (BLACK_MEDIA) return html`<div class="gvid gvid-black" style=${{ aspectRatio: ar }} aria-hidden="true" />`;
+  if (!isReal(g.video)) return html`<div class="gvid gvid-black" style=${{ aspectRatio: ar }} aria-hidden="true" />`;
   // A wall can hold hundreds of these: nothing is fetched until the card is near the screen (useNear).
   return html`<video ref=${ref} class="gvid" src=${near ? src : undefined} poster=${g.poster || undefined} muted loop playsinline preload=${g.poster || !near ? "none" : "metadata"} style=${{ aspectRatio: ar }} onMouseEnter=${play} onMouseLeave=${stop} />`;
 }
@@ -1097,7 +1100,7 @@ function ExPub({ rendrr, name }) {
 // Explore's featured row: three big cards at the top. The first is the newest community video (tagged New, with a
 // Recreate button), then the most liked one, then the Rendrr preset most videos were made with.
 function ExFeatMedia({ f, live }) {
-  if (BLACK_MEDIA) return html`<div class="xf-vid gvid-black" aria-hidden="true" />`;
+  if (!isReal(f.g?.video)) return html`<div class="xf-vid gvid-black" aria-hidden="true" />`;
   if (f.g?.video) return live ? html`<video class="xf-vid" src=${f.g.video} poster=${f.g.poster || undefined} muted loop autoplay playsinline />`
     : f.g.poster ? html`<img class="xf-vid" src=${f.g.poster} alt="" />` : html`<video class="xf-vid" src=${f.g.video + "#t=0.1"} muted playsinline preload="metadata" />`;
   return html`<${StyleVideo} s=${f.g ? f.g.style : f.s} ori="16:9" className="fill" />`;
