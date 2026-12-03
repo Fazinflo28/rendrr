@@ -7,6 +7,7 @@ import { Avatar, Verified, RichText, FollowBtn, InViewVideo, WorkTile, ProfileLi
 import { ChatPane, NewDmModal } from "./chat";
 import { StyleVideo } from "./screens";
 import { api } from "./api";
+import { RI } from "./rendrrIcons";
 
 /* ---------- posts ---------- */
 export function PostCard({ post, onChange, onDelete, onTag, compact = false }) {
@@ -294,23 +295,37 @@ export function CreatorsPage() {
 
 /* ---------- /academy ---------- */
 const YT_ID = /^[A-Za-z0-9_-]{6,20}$/;
-function LessonThumb({ v }) {
+function LessonThumb({ v, big }) {
   const [ok, setOk] = useState(false);
   const words = v.title.split(/\s+/).slice(0, 3).join(" ");
   return html`<span class="th" style=${{ background: washOf(v.youtubeId) }}>
     ${YT_ID.test(v.youtubeId) && html`<img src=${"https://i.ytimg.com/vi/" + v.youtubeId + "/hqdefault.jpg"} alt="" loading="lazy" style=${{ opacity: ok ? 1 : 0 }} onLoad=${(e) => setOk(e.currentTarget.naturalWidth >= 200)} onError=${() => setOk(false)} />`}
-    ${!ok && html`<span class="big">${words}</span>`}
+    ${!ok && html`<span class="big">${big || words}</span>`}
     <span class="ytl" aria-hidden="true"><${Icon} name="youtube" size="16" /></span>
-    ${v.minutes ? html`<span class="du">${v.minutes} min</span>` : null}
+    ${v.minutes ? html`<span class="du">${v.minutes} min</span>` : null}<span class="prog" />
   </span>`;
 }
+/** The mock's custom dropdown: a button, and a panel that opens with cddIn and closes with cddOut. */
+function Cdd({ value, options, onChange, label, id }) {
+  const [open, setOpen] = useState(false); const [closing, setClosing] = useState(false); const [pos, setPos] = useState(null);
+  const ref = useRef(null);
+  const close = () => { if (!open) return; setClosing(true); setTimeout(() => { setOpen(false); setClosing(false); }, 140); };
+  const toggle = () => { if (open) { close(); return; } const r = ref.current.getBoundingClientRect(); setPos({ left: r.left, top: r.bottom + 6, minWidth: Math.max(180, r.width) }); setOpen(true); };
+  useEffect(() => { if (!open) return; const off = (e) => { if (!ref.current?.parentNode.contains(e.target)) close(); }; const k = (e) => e.key === "Escape" && close(); addEventListener("pointerdown", off); addEventListener("keydown", k); addEventListener("scroll", close, true); return () => { removeEventListener("pointerdown", off); removeEventListener("keydown", k); removeEventListener("scroll", close, true); }; }, [open]);
+  const cur = options.find(([k]) => k === value) || options[0];
+  return html`<div class="sel2 cx"><button ref=${ref} type="button" class="cdd-b" id=${id} aria-haspopup="listbox" aria-expanded=${open && !closing} aria-label=${label} onClick=${toggle}><span>${cur[1]}</span></button>${RI({ n: "chevd" })}
+    ${open && html`<div class=${"cdd-m" + (closing ? " out" : "")} role="listbox" aria-label=${label} style=${pos}>${options.map(([k, l]) => html`<button key=${k} type="button" role="option" aria-selected=${k === value} class=${k === value ? "on" : ""} onClick=${() => { onChange(k); close(); }}><em>${RI({ n: "check" })}</em><span>${l}</span></button>`)}</div>`}</div>`;
+}
+const AC_SORTS = [["new", "Newest"], ["old", "Oldest"], ["short", "Shortest"], ["long", "Longest"]];
 export function AcademyPage() {
   const { user } = useApp(); const toast = useToast();
   const aq = useAsync(() => api.getAcademy(), []);
-  const [cat, setCat] = useState("all"); const [open, setOpen] = useState(null); const [adding, setAdding] = useState(false); const [url, setUrl] = useState(""); const [newCat, setNewCat] = useState(""); const [busy, setBusy] = useState(false); const [rm, setRm] = useState(null);
+  const [cat, setCat] = useState("all"); const [sort, setSort] = useState("new"); const [q, setQ] = useState(""); const [open, setOpen] = useState(null); const [adding, setAdding] = useState(false); const [url, setUrl] = useState(""); const [newCat, setNewCat] = useState(""); const [busy, setBusy] = useState(false); const [rm, setRm] = useState(null);
   const admin = !!user?.admin;
   const videos = aq.data?.videos || []; const cats = aq.data?.categories || [...new Set(videos.map((v) => v.category))];
-  const shown = videos.filter((v) => cat === "all" || v.category === cat);
+  const qq = q.trim().toLowerCase();
+  const shown = videos.filter((v) => (cat === "all" || v.category === cat) && (!qq || (v.title + " " + v.category).toLowerCase().includes(qq)))
+    .sort(sort === "old" ? (a, b) => a.position - b.position : sort === "short" ? (a, b) => (a.minutes || 1e9) - (b.minutes || 1e9) : sort === "long" ? (a, b) => (b.minutes || 0) - (a.minutes || 0) : (a, b) => b.position - a.position);
   const add = async (e) => {
     e.preventDefault(); if (busy) return;
     if (!url.trim()) { toast("Paste a YouTube link."); return; }
@@ -319,26 +334,31 @@ export function AcademyPage() {
     catch (er) { toast(er.message); } finally { setBusy(false); }
   };
   const remove = async (v) => { setRm(null); try { await api.removeAcademyVideo(v.id); aq.setData((d) => ({ ...d, videos: (d?.videos || []).filter((x) => x.id !== v.id) })); toast("Lesson removed"); } catch (er) { toast(er.message); } };
-  return html`<div class="page wide cm-page" id="academy-page">
-    <div class="cm-ac-h"><div><h1>Academy</h1><p>Free lessons from editors who use Rendrr every day.</p></div>${admin && html`<${Btn} size="sm" kind=${adding ? "secondary" : "primary"} icon="plus" id="academy-add" onClick=${() => setAdding((a) => !a)}>Add video<//>`}</div>
+  const big = (t) => { const stop = /^(how|to|the|a|an|of|in|on|at|with|and|or|your|my|i|that|for|into|from|is|it|by|any|every|only|make|get)$/i; const all = t.replace(/[^\p{L}\p{N}\s-]/gu, "").split(/\s+/).filter(Boolean); const k = all.filter((x) => !stop.test(x)); const w = (k.length >= 2 ? k : all).slice(0, 2); return html`${w[0] || ""} <em>${w[1] || ""}</em>`; };
+  return html`<div class="page mkp ac-page" id="academy-page"><div class="mk-page" style="max-width:1560px">
+    <div class="ex-h"><div><h1>Academy</h1><p>Free lessons from editors who use Rendrr every day.</p></div></div>
+    <div class="ac-bar">
+      ${admin ? html`<button class="btn sm pub2" type="button" id="academy-add" aria-expanded=${adding} onClick=${() => setAdding((a) => !a)}>${RI({ n: "plus" })}Submit a video</button>` : html`<span style="margin-right:auto" />`}
+      <${Cdd} id="acTopic" label="Topic" value=${cat} onChange=${setCat} options=${[["all", "All topics"], ...cats.map((c) => [c, c])]} />
+      <${Cdd} id="acSort" label="Sort" value=${sort} onChange=${setSort} options=${AC_SORTS} />
+      <label class="fsearch2">${RI({ n: "search" })}<input id="acQ" placeholder="Search" aria-label="Search lessons" value=${q} onInput=${(e) => setQ(e.target.value)} /></label>
+    </div>
     ${admin && adding && html`<form class="cm-ac-add" onSubmit=${add} id="academy-form">
       <input class="input sm" id="academy-url" placeholder="YouTube link" aria-label="YouTube link" value=${url} onInput=${(e) => setUrl(e.target.value)} />
-      <input class="input sm" id="academy-cat" placeholder="Category" aria-label="Category" list="academy-cats" value=${newCat} onInput=${(e) => setNewCat(e.target.value)} />
+      <input class="input sm" id="academy-cat" placeholder="Topic" aria-label="Topic" list="academy-cats" value=${newCat} onInput=${(e) => setNewCat(e.target.value)} />
       <datalist id="academy-cats">${cats.map((c) => html`<option key=${c} value=${c} />`)}</datalist>
       <${Btn} size="sm" type="submit" id="academy-save" disabled=${busy}>${busy ? "Adding…" : "Add"}<//>
     </form>`}
-    ${aq.status === "loading" ? html`<div class="cm-ac-grid" aria-busy="true">${[0, 1, 2, 3].map((i) => html`<div key=${i}><div class="skeleton" style="aspect-ratio:16/9;border-radius:14px" /><div class="skeleton sk-line" style="width:80%;margin-top:12px" /></div>`)}</div>`
+    ${aq.status === "loading" ? html`<div class="ac-grid" aria-busy="true">${[0, 1, 2, 3].map((i) => html`<div key=${i}><div class="skeleton" style="aspect-ratio:16/9;border-radius:14px" /><div class="skeleton sk-line" style="width:80%;margin-top:12px" /></div>`)}</div>`
     : aq.status === "error" ? html`<${ErrorState} error=${aq.error} onRetry=${aq.reload} />`
-    : videos.length === 0 ? html`<${EmptyState} icon="academy" title="No lessons yet" text=${admin ? "Add the first YouTube lesson with Add video." : "Lessons from editors who use Rendrr land here soon."} />`
-    : html`
-      <div class="cm-chips" role="tablist" id="academy-cats-bar">${[["all", "All"], ...cats.map((c) => [c, c])].map(([k, l]) => html`<button key=${k} type="button" role="tab" aria-selected=${cat === k} class=${cat === k ? "on" : ""} data-cat=${k} onClick=${() => setCat(k)}>${l}</button>`)}</div>
-      ${shown.length === 0 ? html`<${EmptyState} icon="academy" title="Nothing in this topic yet" text="Pick another topic." />` : html`<div class="cm-ac-grid" id="academy-grid">${shown.map((v) => html`<div key=${v.id} class="cm-yt" data-lesson=${v.id}>
-        <button type="button" class="open" aria-label=${"Watch " + v.title} onClick=${() => setOpen(v)}><${LessonThumb} v=${v} /><h3>${v.title}</h3></button>
-        <div class="m"><span class="cat">${v.category}</span>${admin && html`<button type="button" class="cm-ib" aria-label=${"Remove " + v.title} data-remove-lesson=${v.id} onClick=${() => setRm(v)}><${Icon} name="trash" size="16" /></button>`}</div>
-      </div>`)}</div>`}`}
+    : videos.length === 0 ? html`<${EmptyState} icon="academy" title="No lessons yet" text=${admin ? "Add the first YouTube lesson with Submit a video." : "Lessons from editors who use Rendrr land here soon."} />`
+    : html`<div class="ac-grid" id="academy-grid">${shown.length === 0 ? html`<p class="ac-none">No lessons match. Try another topic or word.</p>` : shown.map((v) => html`<div key=${v.id} class="yt" data-lesson=${v.id}>
+        <button type="button" class="open" aria-label=${"Watch " + v.title} onClick=${() => setOpen(v)}><${LessonThumb} v=${v} big=${big(v.title)} /><h3>${v.title}</h3></button>
+        <div class="m"><span class="av">${RI({ n: "vid" })}</span><span class="cn">${v.category}</span>${v.minutes ? html`<span>${v.minutes} min</span>` : null}${admin && html`<button type="button" class="cm-ib" aria-label=${"Remove " + v.title} data-remove-lesson=${v.id} onClick=${() => setRm(v)}><${Icon} name="trash" size="16" /></button>`}</div>
+      </div>`)}</div>`}
     ${open && html`<${Modal} title=${open.title} sub=${open.category} wide onClose=${() => setOpen(null)}>
       <div class="cm-yt-frame">${YT_ID.test(open.youtubeId) ? html`<iframe src=${"https://www.youtube-nocookie.com/embed/" + open.youtubeId + "?autoplay=1&rel=0&modestbranding=1"} title=${open.title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen=${true} referrerPolicy="strict-origin-when-cross-origin" />` : html`<p class="muted">This lesson cannot be played.</p>`}</div>
     <//>`}
     ${rm && html`<${Modal} title="Remove this lesson?" sub=${rm.title} onClose=${() => setRm(null)} footer=${html`<${Btn} kind="secondary" onClick=${() => setRm(null)}>Keep it<//><${Btn} id="lesson-remove-yes" onClick=${() => remove(rm)}>Remove<//>`}><p class="muted">It goes from the Academy for everyone. The video stays on YouTube.</p><//>`}
-  </div>`;
+  </div></div>`;
 }
