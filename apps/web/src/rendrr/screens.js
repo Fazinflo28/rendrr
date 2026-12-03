@@ -702,30 +702,60 @@ function NewProjectModal({ onClose, onCreated, styleId, folderId, videoIds: init
 }
 // The Projects grid while it loads: the same square covers and footer line as the real cards.
 const ProjectsSkeleton = ({ n = 6 }) => html`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${Array.from({ length: n }).map((_, i) => html`<div key=${i} class="fcard sk"><div class="skeleton" style="aspect-ratio:1/1;border-radius:var(--r-lg) var(--r-lg) 0 0" /><div style="padding:12px"><div class="skeleton sk-line" style="width:40%" /></div></div>`)}</div>`;
+// When a project was last edited, in the words the mock uses: "2 hours ago", "Today", "Yesterday", "Last week".
+function fmtWhen(t) {
+  const now = new Date(), d = new Date(t), min = Math.max(0, now - d) / 60000;
+  if (min < 1) return "Just now";
+  if (min < 60) return Math.round(min) + " min ago";
+  if (min < 6 * 60) { const h = Math.round(min / 60); return h + (h === 1 ? " hour ago" : " hours ago"); }
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 86400000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return days + " days ago";
+  if (days < 14) return "Last week";
+  if (days < 60) return Math.floor(days / 7) + " weeks ago";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 function ProjectsPage() {
   const { go } = useNav(); const toast = useToast(); const q = useAsync(() => api.listFolders(), []);
   const [modal, setModal] = useState(false); const [name, setName] = useState(""); const [busy, setBusy] = useState(false); const [menu, setMenu] = useState(null); const [share, setShare] = useState(null); const [rename, setRename] = useState(null); const [confirmDel, setConfirmDel] = useState(null);
-  useEffect(() => { const k = () => setMenu(null); window.addEventListener("click", k); return () => window.removeEventListener("click", k); }, []);
+  const [pq, setPq] = useState(""); const [sort, setSort] = useState("edited"); const [sortOpen, setSortOpen] = useState(false);
+  useEffect(() => { const k = () => { setMenu(null); setSortOpen(false); }; window.addEventListener("click", k); return () => window.removeEventListener("click", k); }, []);
   const create = async () => { setBusy(true); try { const f = await api.createFolder(name); setModal(false); setName(""); toast("Project created", { icon: "check", tone: "brand" }); go("/projects/" + f.id); } catch (e) { toast(e.message); } finally { setBusy(false); } };
   // Deleting a project deletes its edits and their exports for good: asked first, with how many edits go.
   const del = async (f) => { setBusy(true); try { await api.deleteFolder(f.id); q.setData((d) => d.filter((x) => x.id !== f.id)); setConfirmDel(null); toast("Project deleted"); } catch (e) { toast(e.message); } finally { setBusy(false); } };
   const doRename = async () => { try { const f = await api.renameFolder(rename.id, rename.name); q.setData((d) => d.map((x) => (x.id === f.id ? { ...x, ...f } : x))); setRename(null); toast("Renamed", { icon: "check", tone: "brand" }); } catch (e) { toast(e.message); } };
-  return html`<div class="page wide">
-    <div class="page-head"><div><h1 class="t-title">Projects</h1></div><${Btn} id="new-project" icon="plus" onClick=${() => setModal(true)}>New project<//></div>
+  const SORTS = [["edited", "Last edited"], ["name", "Name"], ["edits", "Most edits"]];
+  const sorted = (list) => {
+    const t = pq.trim().toLowerCase(); const l = list.filter((f) => !t || f.name.toLowerCase().includes(t));
+    return l.sort(sort === "name" ? (a, b) => a.name.localeCompare(b.name) : sort === "edits" ? (a, b) => (b.count || 0) - (a.count || 0) : (a, b) => b.updated - a.updated);
+  };
+  return html`<div class="page mkp"><div class="mk-page pjx">
+    <div class="pjx-h"><h1 class="caps">Projects ${q.data && html`<span id="pjxN">${q.data.length}</span>`}</h1>
+      <div class="pjx-t">
+        <label class="fsearch2"><${Icon} name="search" /><input id="pjxQ" placeholder="Search projects" aria-label="Search projects" value=${pq} onInput=${(e) => setPq(e.target.value)} /></label>
+        <div style="position:relative" onClick=${(e) => e.stopPropagation()}>
+          <button class="cdd-b pjx-sort" type="button" id="pjxSort" aria-haspopup="listbox" aria-expanded=${sortOpen} onClick=${() => setSortOpen(!sortOpen)}><span>${SORTS.find((x) => x[0] === sort)[1]}</span></button>
+          ${sortOpen && html`<div class="menu" role="listbox" style="top:46px;min-width:180px">${SORTS.map(([k, l]) => html`<button key=${k} class=${"item" + (k === sort ? " on" : "")} role="option" aria-selected=${k === sort} onClick=${() => { setSort(k); setSortOpen(false); }}>${l}</button>`)}</div>`}
+        </div>
+        <${Btn} id="new-project" icon="plus" size="sm" onClick=${() => setModal(true)}>New project<//>
+      </div></div>
     <${Async} q=${q} skeleton=${html`<${ProjectsSkeleton} />`} whenEmpty=${html`<${EmptyState} icon="projects" title="No projects yet" text="One project per client." action=${html`<${Btn} onClick=${() => setModal(true)}>New project<//>`} />`}>${(list) => html`
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">
-        ${[...list].sort((a, b) => b.updated - a.updated).map((f) => html`<div key=${f.id} class="fcard" role="button" tabindex="0" data-folder=${f.id} onClick=${() => go("/projects/" + f.id)} onKeyDown=${(e) => e.key === "Enter" && go("/projects/" + f.id)}>
-          <div class=${"cover c" + f.cover + (f.thumbs?.length ? " pics n" + Math.min(4, f.thumbs.length) : "")}>${f.thumbs?.length ? html`<div class="fpics" aria-hidden="true">${f.thumbs.slice(0, 4).map((u) => html`<img key=${u} src=${u} alt="" loading="lazy" />`)}</div>` : null}<div class="ftxt"><b>${f.name}</b></div></div>
-          <div class="row between" style="padding:8px 12px 10px"><span class="t-small muted">${f.count} ${f.count === 1 ? "edit" : "edits"}</span>
-            <div style="position:relative" onClick=${(e) => e.stopPropagation()}><${Btn} kind="quiet" size="xs" icon="more" aria-label="More" onClick=${() => setMenu(menu === f.id ? null : f.id)} />
-              ${menu === f.id && html`<div class="menu" style="top:32px"><button class="item" onClick=${() => { setShare(f); setMenu(null); }}><${Icon} name="link" />Share folder</button><button class="item" onClick=${() => { setRename({ id: f.id, name: f.name }); setMenu(null); }}><${Icon} name="edit" />Rename</button><button class="item" data-delete-project=${f.id} onClick=${() => { setConfirmDel(f); setMenu(null); }}><${Icon} name="trash" />Delete</button></div>`}</div></div>
+      ${pq.trim() && !sorted([...list]).length ? html`<${EmptyState} icon="search" title="No project matches" text=${"Nothing called \u201c" + pq.trim() + "\u201d."} />` : null}
+      <div class="pjx-g" id="pjxG">
+        ${sorted([...list]).map((f, k) => html`<div key=${f.id} class="pjc fcard" data-k=${k} role="button" tabindex="0" data-folder=${f.id} onClick=${() => go("/projects/" + f.id)} onKeyDown=${(e) => e.key === "Enter" && go("/projects/" + f.id)}>
+          <div class="pjc-th"><div class="m4" aria-hidden="true">${[0, 1, 2, 3].map((i) => (f.thumbs?.[i] ? (BLACK_MEDIA ? html`<i key=${i} class="ph" />` : html`<i key=${i} class="ph"><img src=${f.thumbs[i]} alt="" loading="lazy" /></i>`) : html`<i key=${i} class="e" />`))}</div><b class="pjc-n">${f.name}</b></div>
+          <div class="pjc-f"><span>${f.count} ${f.count === 1 ? "edit" : "edits"}</span><small>${f.updated ? fmtWhen(f.updated) : ""}</small>
+            <div style="position:relative" onClick=${(e) => e.stopPropagation()}><button class="pjc-more" type="button" aria-label=${"More for " + f.name} aria-haspopup="menu" onClick=${() => setMenu(menu === f.id ? null : f.id)}><${Icon} name="more" /></button>
+              ${menu === f.id && html`<div class="menu" style="top:40px"><button class="item" onClick=${() => { setShare(f); setMenu(null); }}><${Icon} name="link" />Share folder</button><button class="item" onClick=${() => { setRename({ id: f.id, name: f.name }); setMenu(null); }}><${Icon} name="edit" />Rename</button><button class="item" data-delete-project=${f.id} onClick=${() => { setConfirmDel(f); setMenu(null); }}><${Icon} name="trash" />Delete</button></div>`}</div></div>
         </div>`)}
       </div>`}<//>
     ${modal && html`<${Modal} title="New project" onClose=${() => setModal(false)} footer=${html`<${Btn} kind="ghost" onClick=${() => setModal(false)}>Cancel<//><${Btn} id="create-folder" disabled=${busy || !name.trim()} onClick=${create}>${busy ? "Creating…" : "Create project"}<//>`}><${Field} label="Project name" id="fname"><input id="fname" class="input" autoFocus value=${name} onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => e.key === "Enter" && name.trim() && create()} placeholder="BFS Health & Performance" /><//><//>`}
     ${rename && html`<${Modal} title="Rename project" onClose=${() => setRename(null)} footer=${html`<${Btn} kind="ghost" onClick=${() => setRename(null)}>Cancel<//><${Btn} onClick=${doRename}>Save<//>`}><input class="input" autoFocus value=${rename.name} onInput=${(e) => setRename({ ...rename, name: e.target.value })} aria-label="Project name" /><//>`}
     ${confirmDel && html`<${Modal} title=${"Delete " + confirmDel.name + "?"} sub=${confirmDel.count ? `Its ${confirmDel.count === 1 ? "edit" : confirmDel.count + " edits"} and ${confirmDel.count === 1 ? "its exports go" : "their exports go"} too. This cannot be undone.` : "This cannot be undone."} onClose=${() => setConfirmDel(null)} footer=${html`<${Btn} kind="ghost" onClick=${() => setConfirmDel(null)}>Cancel<//><${Btn} id="delete-project-ok" disabled=${busy} onClick=${() => del(confirmDel)}>${busy ? "Deleting…" : "Delete project"}<//>`} />`}
     ${share && html`<${CreateLinkModal} folder=${share} onClose=${() => { setShare(null); q.reload(); }} />`}
-  </div>`;
+  </div></div>`;
 }
 
 /* ---------- /projects/:id (a project: its edits) ---------- */
@@ -774,7 +804,7 @@ function FolderPage({ id }) {
   return html`<${Async} q=${q} skeleton=${html`<${FolderSkeleton} />`} errorBack=${{ label: "All projects", onClick: () => go("/projects") }}>${(f) => { const list = f.assets.filter((a) => a.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => b.updated - a.updated); return html`
     <div class="folder">
       <div class="fmain">
-        <div class="row" style="gap:12px;padding:0 0 12px"><div class=${"mini cover c" + f.cover} style="width:36px;height:36px;border-radius:10px" /><button class="crumb" onClick=${() => go("/projects")}>All projects</button><span class="muted">/</span><b class="t-label fname">${f.name}</b><div class="grow" />
+        <div class="row" style="gap:12px;padding:0 0 12px"><div class=${"mini cover " + (BLACK_MEDIA ? "is-black" : "c" + f.cover)} style="width:36px;height:36px;border-radius:10px" /><button class="crumb" onClick=${() => go("/projects")}>All projects</button><span class="muted">/</span><b class="t-label fname">${f.name}</b><div class="grow" />
           ${f.assets.length > 3 && html`<div class="search" style="width:220px"><${Icon} name="search" /><input class="input sm" placeholder="Search this project" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Search this project" /></div>`}
           <${Btn} kind="secondary" size="sm" icon="plus" id="new-edit" onClick=${() => setNp(true)}>New edit<//>
           <${Btn} size="sm" icon="link" id="share-folder" onClick=${() => setShare({ folder: f })}>Share<//></div>
@@ -782,7 +812,7 @@ function FolderPage({ id }) {
           ${sel.length > 0 && html`<div class="bulk"><span class="t-label">${sel.length} selected</span><${Btn} size="xs" icon="link" id="share-selected" onClick=${() => setShare({ folder: f, projectId: sel[0], many: sel.length })}>Share ${sel.length === 1 ? "video" : sel.length + " videos"}<//><${Btn} kind="ghost" size="xs" icon="folder" id="move-selected" onClick=${() => setMoveOf(f.assets.filter((a) => sel.includes(a.id)))}>Move<//><${Btn} kind="ghost" size="xs" onClick=${() => setSel([])}>Clear<//></div>`}
           ${list.length === 0 ? html`<${EmptyState} icon="scissors" title=${search ? "Nothing matches" : "No edits yet"} action=${!search && html`<${Btn} onClick=${() => setNp(true)}>New edit<//>`} />` : html`<div class=${"grid" + (sel.length ? " selecting" : "")} style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr))">
             ${list.map((p) => html`<div key=${p.id} class=${"acard" + (sel.includes(p.id) ? " sel" : "")} data-asset=${p.id} role="button" tabindex="0" onClick=${() => go("/editor/" + p.id)} onKeyDown=${(e) => e.key === "Enter" && go("/editor/" + p.id)}>
-              <div class="athumb"><div class="athumb-img">${p.thumb ? html`<img src=${p.thumb} alt="" loading="lazy" />` : html`<${Art} art=${p.art} />`}</div><button class=${"acheck" + (sel.includes(p.id) ? " on" : "")} aria-label="Select" aria-pressed=${sel.includes(p.id)} onClick=${(e) => toggleSel(e, p.id)}>${sel.includes(p.id) && html`<${Icon} name="check" size="12" />`}</button>
+              <div class="athumb"><div class=${"athumb-img" + (BLACK_MEDIA ? " is-black" : "")}>${BLACK_MEDIA ? null : p.thumb ? html`<img src=${p.thumb} alt="" loading="lazy" />` : html`<${Art} art=${p.art} />`}</div><button class=${"acheck" + (sel.includes(p.id) ? " on" : "")} aria-label="Select" aria-pressed=${sel.includes(p.id)} onClick=${(e) => toggleSel(e, p.id)}>${sel.includes(p.id) && html`<${Icon} name="check" size="12" />`}</button>
                 <div class="ainfo"><span>${p.comments > 0 && html`<${Icon} name="comment" size="12" />${p.comments}`}</span><span class="mono">${p.seconds ? fmtTime(p.seconds) : ""}</span></div></div>
               <div style="padding:12px 14px 14px" class="col"><div class="row between"><b class="t-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.name}</b><div style="position:relative" onClick=${(e) => e.stopPropagation()}><${Btn} kind="quiet" size="xs" icon="more" aria-label="More" onClick=${() => setMenu(menu === p.id ? null : p.id)} />
                 ${menu === p.id && html`<div class="menu" style="top:30px"><button class="item" onClick=${() => { setShare({ folder: f, projectId: p.id }); setMenu(null); }}><${Icon} name="link" />Share this video</button><button class="item" data-move-edit=${p.id} onClick=${() => { setMoveOf([p]); setMenu(null); }}><${Icon} name="folder" />Move to project</button><button class="item" data-delete-edit=${p.id} onClick=${() => { del(p); setMenu(null); }}><${Icon} name="trash" />Delete</button></div>`}</div></div>

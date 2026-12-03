@@ -479,3 +479,46 @@
 /* The four plans sit in one row on a computer, not two by two. */
 @media (min-width: 1024px){.mkp .plans.plans4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (min-width: 1024px) and (max-width: 1250px){.mkp .plans4 .plan h3{font-size:24px}.mkp .plans4 .top-card{padding:20px 16px 18px}}
+
+/* ---------- Projects (the mock's .pjx page). Every tile is plain black until real covers come. ---------- */
+.mkp .caps{text-transform:uppercase}
+.mkp .mk-page.pjx{max-width:1720px}
+.mkp .fsearch2{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-radius:var(--r-btn);background:var(--wash-2);color:var(--ink-3)}
+.mkp .fsearch2 input{flex:1 1 0%;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;outline:none;height:auto;padding:0;box-shadow:none}
+.mkp .fsearch2 svg{width:16px;height:16px;flex:0 0 auto}
+.mkp .cdd-b{display:inline-flex;align-items:center;height:40px;padding:0 34px 0 14px;border-radius:var(--r-btn);background:var(--wash-2);color:var(--ink);font:inherit;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color var(--t-fast)}
+.mkp .cdd-b:hover{background:var(--wash-3)}
+.mkp .cdd-b>span{overflow:hidden;text-overflow:ellipsis}
+.mkp .pjx-sort{position:relative}
+.mkp .pjx-sort::after{content:"";position:absolute;right:14px;top:50%;width:7px;height:7px;border-right:1.6px solid var(--ink-3);border-bottom:1.6px solid var(--ink-3);translate:0 -70%;rotate:45deg}
+.mkp .pjx-h{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:6px 0 22px}
+.mkp .pjx-h h1{margin:0 auto 0 0;font-family:var(--font-display);text-transform:uppercase;font-size:clamp(30px,3.4vw,44px);line-height:1;display:flex;align-items:baseline;gap:10px}
+.mkp .pjx-h h1 span{font-size:15px;font-weight:500;color:var(--ink-3);font-family:Inter,system-ui,sans-serif;letter-spacing:0}
+.mkp .pjx-t{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mkp .pjx-t .fsearch2{height:40px;width:240px}
+.mkp .pjx-t .btn{height:40px}
+.mkp .pjx-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.mkp .pjc{position:relative;border-radius:10px;background:var(--panel);box-shadow:var(--ring-1);cursor:pointer;transition:transform .45s var(--ease-expo),box-shadow .25s;padding:0;display:block;overflow:visible}
+.mkp .pjc:hover{transform:translateY(-3px);box-shadow:0 0 0 1px var(--line-3),0 22px 44px -24px rgba(0,0,0,.9)}
+.mkp .pjc:has(.menu){z-index:5}
+.mkp .pjc:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.mkp .pjc-th{position:relative;display:block;aspect-ratio:1/1;color:#fff;isolation:isolate;overflow:hidden;border-radius:10px 10px 0 0}
+.mkp .pjc .m4{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;background:var(--panel)}
+.mkp .pjc .m4 i{position:relative;overflow:hidden;display:block}
+.mkp .pjc .m4 i.ph{background:#111;transition:transform .7s var(--ease-expo)}
+.mkp .pjc .m4 i.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mkp .pjc:hover .m4 i.ph{transform:scale(1.06)}
+.mkp .pjc .m4 i.e{background:#1d1e22}
+.mkp .pjc-th::after{content:"";position:absolute;inset:auto 0 0;height:55%;background:linear-gradient(transparent,rgba(0,0,0,.78));z-index:1;pointer-events:none}
+.mkp .pjc-n{position:absolute;left:16px;right:14px;bottom:14px;z-index:2;font-size:18px;font-weight:600;line-height:1.2;text-shadow:rgba(0,0,0,.6) 0 1px 10px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mkp .pjc-f{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 16px;font-size:14px;color:var(--ink-2)}
+.mkp .pjc-f small{color:var(--ink-3);font-size:12px;margin-left:auto;white-space:nowrap}
+.mkp .pjc-more{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--wash-2);color:var(--ink-2);flex:0 0 auto;transition:background-color var(--t-fast),color var(--t-fast)}
+.mkp .pjc-more:hover{background:var(--wash-3);color:var(--ink)}
+.mkp .pjc-more svg{width:16px;height:16px}
+@media (max-width:700px){.mkp .pjx-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.mkp .pjc-n{font-size:15px;left:12px;bottom:10px}.mkp .pjc-f small{display:none}.mkp .pjc-f{padding:8px 8px 8px 12px}.mkp .pjx-t{width:100%}.mkp .pjx-t .fsearch2{flex:1 1 100%;width:auto}.mkp .pjx-t .btn{margin-left:auto}}
+.mkp .pjc .pjc-n{text-transform:none;font-family:Inter,system-ui,sans-serif;letter-spacing:0}
+/* Sample media stays plain black until real videos come (BLACK_MEDIA in screens.js). */
+.athumb-img.is-black, .cover.is-black{background:#000}
+.cover.is-black::before, .cover.is-black::after{display:none}
+@media (max-width:700px){.mkp .pjc-more{margin-left:auto}}
