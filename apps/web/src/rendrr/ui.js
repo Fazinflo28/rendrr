@@ -186,9 +186,15 @@ const StatusChip = ({ status }) => { const map = { "Draft": "neutral", "Renderin
 const ToastCtx = createContext(() => {});
 function ToastHost({ children }) {
   const [items, setItems] = useState([]);
-  const push = useCallback((text, opts = {}) => { const id = Math.random(); setItems((x) => [...x.slice(-2), { id, text, ...opts }]); setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), opts.ms || 2600); }, []);
+  // A toast slides in from the right, shows a bar running down to when it goes, then slides out (as the mock).
+  const push = useCallback((text, opts = {}) => {
+    const id = Math.random(); const ms = opts.ms || 2600;
+    setItems((x) => [...x.slice(-2), { id, text, ...opts, ms }]);
+    setTimeout(() => setItems((x) => x.map((i) => (i.id === id ? { ...i, out: true } : i))), Math.max(0, ms - 300));
+    setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), ms);
+  }, []);
   // action: { label, onClick } shows a button in the toast (Undo after a delete).
-  return html`<${ToastCtx.Provider} value=${push}>${children}<div class="toasts" aria-live="polite">${items.map((t) => html`<div key=${t.id} class=${"toast " + (t.tone || "")}>${t.icon && html`<${Icon} name=${t.icon} />`}<span class="grow">${t.text}</span>${t.action && html`<button class="toast-act" data-toast-action=${t.action.label} onClick=${() => { setItems((x) => x.filter((i) => i.id !== t.id)); t.action.onClick(); }}>${t.action.label}</button>`}</div>`)}</div><//>`;
+  return html`<${ToastCtx.Provider} value=${push}>${children}<div class="toasts" aria-live="polite">${items.map((t) => html`<div key=${t.id} class=${"toast " + (t.tone || "") + (t.out ? " out" : "")} style=${{ "--dur": t.ms + "ms" }}><i class="tbar" aria-hidden="true" />${t.icon && html`<${Icon} name=${t.icon} />`}<span class="grow">${t.text}</span>${t.action && html`<button class="toast-act" data-toast-action=${t.action.label} onClick=${() => { setItems((x) => x.filter((i) => i.id !== t.id)); t.action.onClick(); }}>${t.action.label}</button>`}</div>`)}</div><//>`;
 }
 const useToast = () => useContext(ToastCtx);
 
