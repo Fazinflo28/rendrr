@@ -647,3 +647,14 @@
 .mkp .axa-g.list .axa-th{width:96px;flex:0 0 auto;aspect-ratio:16/10}
 .mkp .axa-g.list .axa-m{padding:0}
 @media (min-width:901px){.mkp .ax{grid-template-columns:216px minmax(0,1fr)}.mkp .axa-g{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}}
+/* ---------- Storyboards list in the mock's one-panel layout (the older .sbx-page card rules step aside) ---------- */
+.mkp .sbx-page .ax{gap:0;align-items:stretch;border-radius:24px;background:var(--panel);box-shadow:var(--ring-1);min-height:calc(100vh - 150px)}
+.mkp .sbx-page .ax-side{position:relative;top:auto;min-height:0;padding:16px 12px;border-radius:0;background:transparent;box-shadow:none;border-right:1px solid var(--line)}
+.mkp .sbx-page .ax-si{height:44px;padding:0 10px;font-size:15px;color:var(--ink-2);font-weight:400}
+.mkp .sbx-page .ax-si:hover{color:var(--ink);background:var(--wash-1)}
+.mkp .sbx-page .ax-si.on{color:var(--ink);background:var(--wash-2);font-weight:600}
+.mkp .sbx-page .tile-ic.ti-dark, .mkp .sbx-page .ax-si.on .tile-ic.ti-dark{background:linear-gradient(160deg,#3a3c41,#1d1e21);color:var(--ink-2)}
+.mkp .sbx-page .tile-ic.ti-lime, .mkp .sbx-page .ax-si.on .tile-ic.ti-lime{background:linear-gradient(160deg,#dcf85a,#9aba0f);color:#141414}
+.mkp .sbx-page .ax-main{padding:20px 24px 90px}
+@media (min-width:801px){.mkp .sbx-page .ax{grid-template-columns:216px minmax(0,1fr)}}
+@media (max-width:800px){.mkp .sbx-page .ax-side{border-right:0;border-bottom:1px solid var(--line);padding:10px;flex-direction:row}}
