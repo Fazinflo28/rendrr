@@ -3,7 +3,7 @@
 // phones), the feed or the chat in the middle, trending and who to follow on the right. /creators and /academy too.
 // Logged out the feed, Creators and Academy are readable; posting, following and chat ask to log in.
 import { useState, useEffect, useRef, useCallback, useMemo, html, Icon, Btn, Seg, Modal, EmptyState, ErrorState, useToast, useNav, useApp, useAsync } from "./ui";
-import { Avatar, Verified, RichText, FollowBtn, InViewVideo, WorkTile, ProfileLink, fmtK, ago, washOf, videoOri } from "./community-ui";
+import { Avatar, Verified, RichText, FollowBtn, InViewVideo, WorkTile, ProfileLink, fmtK, ago, washOf, videoOri, SOCIAL_KEYS } from "./community-ui";
 import { ChatPane, NewDmModal } from "./chat";
 import { StyleVideo } from "./screens";
 import { api } from "./api";
@@ -260,37 +260,39 @@ export function FeedPage({ channel, dm }) {
 
 /* ---------- /creators ---------- */
 export function CreatorsPage() {
-  const { go } = useNav();
+  const { go } = useNav(); const { user } = useApp();
   const [sort, setSort] = useState("top"); const [q, setQ] = useState(""); const [dq, setDq] = useState("");
   useEffect(() => { const t = setTimeout(() => setDq(q), 250); return () => clearTimeout(t); }, [q]);
   const cq = useAsync(() => api.listCreators(sort, dq), [sort, dq]);
-  const [fol, setFol] = useState({});
-  return html`<div class="page wide cm-page" id="creators-page">
-    <div class="cm-cr-h"><h1>Creative editors.<br /><span>Worth following.</span></h1></div>
-    <div class="cm-bar">
-      <div id="creator-sort"><${Seg} size="sm" value=${sort} options=${[{ value: "top", label: "Top" }, { value: "new", label: "New" }, { value: "rising", label: "Rising" }]} onChange=${setSort} /></div>
-      <label class="cm-search"><${Icon} name="search" size="16" /><input id="creator-search" class="input sm" placeholder="Search creators" aria-label="Search creators" value=${q} onInput=${(e) => setQ(e.target.value)} /></label>
+  const [fol, setFol] = useState({}); const [me, setMe] = useState(null);
+  useEffect(() => { if (user) api.getMyCommunityProfile().then(setMe).catch(() => {}); }, [user?.id]);
+  // How complete your public profile is: picture, cover, bio, a link and a published edit.
+  const pct = me ? Math.round(([me.photo || me.avatar, me.cover, me.bio, SOCIAL_KEYS.some((k) => me.links?.[k]), (me.worksCount ?? me.works ?? 0) > 0 || (cq.data || []).some((u) => u.handle === me.handle)].filter(Boolean).length / 5) * 100) : null;
+  return html`<div class="page mkp cr-page" id="creators-page"><div class="mk-page">
+    <div class="cr-h"><h1>Creative editors.<br /><span>Worth following.</span></h1></div>
+    <div class="cr-bar">
+      ${me && pct < 100 ? html`<a class="cpl" id="complete-profile" href=${"/u/" + me.handle} onClick=${(e) => { e.preventDefault(); go("/u/" + me.handle); }}>Complete profile ${pct}%<span class="rg" style=${{ "--p": pct + "%" }} /></a>` : html`<span style="margin-right:auto" />`}
+      <${Cdd} id="creator-sort" label="Sort" value=${sort} onChange=${setSort} options=${[["top", "Top"], ["new", "Newest"], ["rising", "Rising"]]} />
+      <label class="fsearch2">${RI({ n: "search" })}<input id="creator-search" placeholder="Search creators" aria-label="Search creators" value=${q} onInput=${(e) => setQ(e.target.value)} /></label>
     </div>
-    ${cq.status === "loading" ? html`<div class="cm-crs" aria-busy="true">${[0, 1, 2].map((i) => html`<div key=${i} class="cm-crw"><div class="who"><div class="skeleton" style="width:70px;height:70px;border-radius:50%" /><div class="col" style="flex:1;gap:8px"><div class="skeleton sk-line" style="width:50%" /><div class="skeleton sk-line" style="width:70%" /></div></div><div class="skeleton" style="height:150px;border-radius:12px" /></div>`)}</div>`
+    ${cq.status === "loading" ? html`<div aria-busy="true">${[0, 1, 2].map((i) => html`<div key=${i} class="crw"><div class="who"><div class="skeleton" style="width:70px;height:70px;border-radius:50%" /><div class="col" style="flex:1;gap:8px"><div class="skeleton sk-line" style="width:50%" /><div class="skeleton sk-line" style="width:70%" /></div></div><div class="skeleton" style="height:170px;border-radius:12px" /></div>`)}</div>`
     : cq.status === "error" ? html`<${ErrorState} error=${cq.error} onRetry=${cq.reload} />`
     : !cq.data?.length ? html`<${EmptyState} icon="search" title=${dq ? "No creators match" : "No creators yet"} text=${dq ? "Try another name or handle." : "Publish an edit on Explore to be the first."} />`
-    : html`<div class="cm-crs" id="creator-list">${cq.data.map((u, i) => {
+    : html`<div id="creator-list">${cq.data.map((u) => {
       const f = fol[u.handle] ?? { following: u.following, followers: u.followers };
-      return html`<div key=${u.handle} class="cm-crw" data-creator=${u.handle}>
+      return html`<div key=${u.handle} class="crw" data-creator=${u.handle}>
         <div class="who">
-          <span class="rank">${i + 1}</span>
-          <${ProfileLink} handle=${u.handle} className="ring"><${Avatar} user=${u} size=${64} /><//>
-          <div class="t">
-            <div class="nm"><${ProfileLink} handle=${u.handle}>${u.handle}<//><${Verified} on=${u.verified} /></div>
-            <div class="role">${u.name}${u.bio ? " · " + u.bio : ""}</div>
-            <div class="st"><span><b>${fmtK(f.followers)}</b> followers</span><span><b>${fmtK(u.likes)}</b> likes</span>${u.views ? html`<span><b>${fmtK(u.views)}</b> views</span>` : null}</div>
+          <${ProfileLink} handle=${u.handle} className="cring"><${Avatar} user=${u} size=${64} /><//>
+          <div style="min-width:0">
+            <div class="nm3"><${ProfileLink} handle=${u.handle}>${u.handle}<//><${Verified} on=${u.verified} /></div>
+            <div class="role2">${u.bio || u.name}${" · " + fmtK(f.followers) + " followers"}</div>
             <div class="bt"><${FollowBtn} user=${{ ...u, ...f }} on=${f.following} size="md" onChange=${(r) => setFol((m) => ({ ...m, [u.handle]: r }))} /><${Btn} size="sm" kind="secondary" onClick=${() => go("/u/" + u.handle)}>Profile<//></div>
           </div>
         </div>
-        <div class="strip">${(u.topWorks || []).length === 0 ? html`<span class="none">No public works yet</span>` : u.topWorks.map((w) => html`<button key=${w.id} type="button" class=${"cm-w " + (w.ori === "9:16" || w.ori === "vertical" ? "v" : "h")} style=${{ background: washOf(w.id) }} aria-label="Open on Explore" onClick=${() => go("/explore?side=community&v=" + encodeURIComponent(w.id))}>${w.poster && html`<img src=${w.poster} alt="" loading="lazy" />`}</button>`)}</div>
+        <div class="cstrip">${(u.topWorks || []).length === 0 ? html`<span class="none">No public works yet</span>` : u.topWorks.map((w) => html`<button key=${w.id} type="button" class=${"vc " + (w.ori === "9:16" || w.ori === "vertical" ? "v" : "h")} style=${{ background: washOf(w.id) }} aria-label="Open on Explore" onClick=${() => go("/explore?side=community&v=" + encodeURIComponent(w.id))}>${w.poster && html`<img class="ph" src=${w.poster} alt="" loading="lazy" />`}<span class="prog" /></button>`)}</div>
       </div>`;
     })}</div>`}
-  </div>`;
+  </div></div>`;
 }
 
 /* ---------- /academy ---------- */
