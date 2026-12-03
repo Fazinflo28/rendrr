@@ -38,12 +38,14 @@ export function Countdown({ cs = false, className = "" }) {
 
 /* ---------- the lime strip over the header ---------- */
 export function LaunchStrip() {
-  const { go } = useNav(); const [shut, setShut] = useState(() => sess("rendrrStripShut") === "1");
+  const { go } = useNav(); const [shut, setShut] = useState(() => sess("rendrrStripShut") === "1"); const [gone, setGone] = useState(false);
   if (shut) return null;
-  return html`<div class="pstrip" id="pstrip" role="region" aria-label="Launch offer">
+  // Closing folds the strip away (the mock's stripOut) before it is removed.
+  const close = () => { sess("rendrrStripShut", "1"); setGone(true); setTimeout(() => setShut(true), reduced() ? 0 : 320); };
+  return html`<div class=${"pstrip" + (gone ? " gone" : "")} id="pstrip" role="region" aria-label="Launch offer">
     <span class="pstrip-in"><span class="ptag">74% off</span><span class="ptxt">Launch offer: 74% off Editor Pro. Renders on your own computer are always free.</span>
     <button type="button" class="pgo" id="strip-plans" onClick=${() => go("/pricing")}>See plans</button></span>
-    <button type="button" class="px" aria-label="Close the offer" onClick=${() => { sess("rendrrStripShut", "1"); setShut(true); }}><${Icon} name="x" size="18" /></button>
+    <button type="button" class="px" aria-label="Close the offer" onClick=${close}><${Icon} name="x" size="18" /></button>
   </div>`;
 }
 
