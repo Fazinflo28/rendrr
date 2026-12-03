@@ -716,3 +716,60 @@ header.top > .grow { flex: 1 1 auto; }
   .top:has(.hn.open) > :not(.hn) { opacity: .3; }
   .top .hn.open .topnav { border-radius: 16px 16px 0 0; }
 }
+
+/* ---------- Motion, as the Rendrr mock (every animation but page switches) ---------- */
+:root { --ease-io-sine: cubic-bezier(.45,0,.55,1); --ease-in: cubic-bezier(.4,0,1,1); --ease-toast: cubic-bezier(.11,1,.4,1); }
+@keyframes btnShine { from { background-position: 120% 0; } to { background-position: -20% 0; } }
+@keyframes toastIn { from { opacity: 0; transform: translateX(110%); } }
+@keyframes toastOut { to { opacity: 0; transform: translateX(110%); } }
+@keyframes tbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes stripShine { 0% { background-position: 120% 0; } 60%, 100% { background-position: -20% 0; } }
+@keyframes ddIn { from { opacity: 0; translate: 0 -4px; } }
+@keyframes dialogIn { from { opacity: 0; filter: blur(10px); transform: perspective(600px) rotateX(5deg) rotateY(18deg) translateZ(-90px); } to { opacity: 1; filter: blur(0); transform: none; } }
+@keyframes shimmer { from { translate: -100% 0; } to { translate: 250% 0; } }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes cardIn { from { opacity: 0; translate: 0 14px; scale: .98; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes floatY { 50% { translate: 0 -4px; } }
+@keyframes likePop { 0% { scale: 1; } 26% { scale: .78; } 58% { scale: 1.2; } to { scale: 1; } }
+@keyframes tyDot { 0%, 60%, 100% { translate: 0 0; opacity: .4; } 30% { translate: 0 -4px; opacity: 1; } }
+@keyframes spin1 { to { rotate: 360deg; } }
+
+/* buttons: a light sweeps across the lime and white buttons on hover */
+.btn.primary, .btn.b-white, .btn.b-hero { position: relative; overflow: hidden; isolation: isolate; }
+.btn.primary::after, .btn.b-white::after, .btn.b-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 40%, rgba(255,255,255,.35) 50%, transparent 60%); background-size: 250% 100%; background-position: 120% 0; opacity: 0; pointer-events: none; }
+.btn.primary:hover:not(:disabled)::after, .btn.b-white:hover:not(:disabled)::after, .btn.b-hero:hover:not(:disabled)::after { opacity: 1; animation: btnShine .9s var(--ease-io-sine); }
+
+/* toasts */
+.toast { position: relative; overflow: hidden; animation: toastIn .42s var(--ease-toast); }
+.toast.out { animation: toastOut .3s cubic-bezier(.25,.9,.4,1) forwards; }
+.toast .tbar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--lime, #bde815); transform-origin: left; animation: tbar var(--dur, 4s) linear forwards; opacity: .9; }
+
+/* the launch strip: a slow light passes over it */
+.pstrip { position: relative; overflow: hidden; }
+.pstrip::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 35%, rgba(255,255,255,.45) 50%, transparent 65%); background-size: 300% 100%; animation: stripShine 5s var(--ease-io-sine) infinite; pointer-events: none; }
+
+/* menus drop in; their rows follow one after another */
+.menu { animation: ddIn .22s var(--ease-expo); }
+.menu.amenu .am-row { animation: fadeUp .34s var(--ease-expo) both; }
+.menu.amenu .am-row:nth-child(2) { animation-delay: 25ms; } .menu.amenu .am-row:nth-child(3) { animation-delay: 50ms; }
+.menu.amenu .am-row:nth-child(4) { animation-delay: 75ms; } .menu.amenu .am-row:nth-child(5) { animation-delay: 100ms; }
+.menu.amenu .am-row:nth-child(n+6) { animation-delay: 125ms; }
+
+/* dialogs swing in */
+.scrim .modal { animation: dialogIn .42s var(--ease-expo) both; }
+
+/* loading skeletons: a soft light runs across */
+.skeleton::after { content: ""; position: absolute; inset: 0; width: 45%; translate: -100% 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.08), transparent); animation: shimmer 2s var(--ease-io-sine) infinite; }
+
+
+/* small helpers the pages use */
+.like-pop { animation: likePop .42s cubic-bezier(.22,1,.36,1); }
+.spin-once { animation: spin1 .7s var(--ease-expo); }
+.typing i b { animation: tyDot 1.2s infinite; }
+.reveal.seen, .fade-up { animation: fadeUp .5s var(--ease-expo) both; }
+.card-in { animation: cardIn .5s var(--ease-expo) both; animation-delay: calc(var(--i, 0) * 60ms); }
+
+@media (prefers-reduced-motion: reduce) {
+  .toast, .toast.out, .menu, .menu .am-row, .scrim .modal, .pstrip::after, .skeleton::after, .card-in, .fade-up, .reveal.seen { animation: none !important; }
+  .btn::after { display: none; }
+}
