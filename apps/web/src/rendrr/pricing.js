@@ -6,7 +6,8 @@
 // plan finder: video type, videos a month and their length give the cloud minutes and the cheapest plan.
 // Public: anyone can read it. It takes no payments: paid plans say "Coming soon" until Rendrr turns payments on
 // (billing overview's payments.enabled), then their buttons open Usage & billing, where checkout lives.
-import { useState, useEffect, html, useNav, useApp, useToast } from "./ui";
+import { useLayoutEffect } from "react";
+import { useState, useEffect, useRef, html, useNav, useApp, useToast } from "./ui";
 import { api } from "./api";
 import { MI } from "./pricingIcons";
 
@@ -39,6 +40,31 @@ function Line({ ok = true, children }) {
   return html`<p class=${ok ? "" : "no"}><${Ck} ok=${ok} />${children}</p>`;
 }
 
+// A number whose digits roll to the new value, as the mock does it: each digit is a 0-9 column that slides, one after the
+// other (45ms apart). The first draw does not roll.
+function rollSet(el, str, anim) {
+  const old = el._v || ""; el._v = str;
+  const col10 = '<span class="rl-w"><span class="rl-c">' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => "<i>" + n + "</i>").join("") + "</span></span>";
+  el.innerHTML = str.split("").map((ch) => (/\d/.test(ch) ? col10 : '<span class="rl-s">' + ch + "</span>")).join("");
+  const cols = el.querySelectorAll(".rl-c"); let k = 0;
+  str.split("").forEach((ch, i) => {
+    if (!/\d/.test(ch)) return;
+    const col = cols[k++]; const r = str.length - 1 - i; const oc = old[old.length - 1 - r];
+    const from = anim && /\d/.test(oc || "") ? +oc : anim ? 0 : +ch;
+    col.style.transition = "none"; col.style.transform = "translateY(-" + from * 10 + "%)"; void col.offsetHeight;
+    col.style.transition = ""; col.style.transitionDelay = k * 45 + "ms"; col.style.transform = "translateY(-" + +ch * 10 + "%)";
+  });
+}
+export function Roll({ v, tag = "strong", cls = "rpx" }) {
+  const ref = useRef(null); const drawn = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rollSet(el, String(v), drawn.current && !reduce); drawn.current = true;
+  }, [v]);
+  return tag === "b" ? html`<b class=${cls} ref=${ref} aria-label=${String(v)}></b>` : html`<strong class=${cls} ref=${ref} aria-label=${String(v)}></strong>`;
+}
+
 function PlanCard({ p, yearly, action }) {
   const save = p.was ? Math.round((p.price - p.yearly) * 12) : 0;
   const pct = p.was ? Math.round((1 - p.price / p.was) * 100) : 0;
@@ -47,7 +73,7 @@ function PlanCard({ p, yearly, action }) {
       <h3>${p.name}${p.badge && html` <span class="pop"><${MI} n="spark" />${p.badge}</span>`}</h3>
       <p class="for">${p.tag}</p>
       ${p.trialDays ? html`<div class="price"><strong>$0</strong><span>for ${p.trialDays} days</span></div>`
-        : html`<div class="price"><s>${usd(yearly ? p.price : p.was)}</s><strong class="rpx">${usd(yearly ? p.yearly : p.price)}</strong><span>${yearly ? "/mo, yearly" : "/ month"}</span></div>
+        : html`<div class="price"><s>${usd(yearly ? p.price : p.was)}</s><${Roll} v=${usd(yearly ? p.yearly : p.price)} /><span>${yearly ? "/mo, yearly" : "/ month"}</span></div>
           <p class="yr">${yearly ? `${usd(p.yearly * 12)} a year · you save ${usd(save)} vs monthly` : `Launch price. Usually ${usd(p.was)} a month`}</p>`}
       <button class="btn md b-white" type="button" id=${"cta-" + p.id} onClick=${action.onClick}>${action.label}${p.was && html`<span class="promo-in">${yearly ? `−25% · Save ${usd(save)}` : `−${pct}%`}</span>`}</button>
     </div>
@@ -117,7 +143,7 @@ function TopUp({ payments }) {
       <div class="opt"><span>Your plan</span><div class="seg" role="radiogroup" aria-label="Your plan">${PAID.map((p) => html`<button key=${p.id} type="button" role="radio" aria-checked=${rate === p.extra} class=${rate === p.extra ? "on" : ""} onClick=${() => setRate(p.extra)}>${p.name} · ${usd(p.extra)}</button>`)}</div></div>
       <div class="opt"><span>Extra minutes</span><div class="tu-chips">${TU_CHIPS.map((c) => html`<button key=${c} type="button" class=${c === n ? "on" : ""} onClick=${() => setN(c)}>${num(c)}</button>`)}</div>
         <input class="range" type="range" min="50" max="3000" step="50" value=${n} aria-label="Extra minutes" style=${{ "--v": ((n - 50) / 2950) * 100 + "%" }} onInput=${(e) => setN(+e.target.value)} /></div>
-    </div><div class="tu-r"><span class="k">You pay</span><b class="rpx">$${(n * rate).toFixed(2)}</b><small>${num(n)} minutes at $${rate.toFixed(2)} each · about ${num(Math.floor(n / PER_VIDEO))} short videos</small>
+    </div><div class="tu-r"><span class="k">You pay</span><${Roll} tag="b" v=${"$" + (n * rate).toFixed(2)} /><small>${num(n)} minutes at $${rate.toFixed(2)} each · about ${num(Math.floor(n / PER_VIDEO))} short videos</small>
       <button class="btn md b-primary" type="button" id="tuGo" onClick=${() => (payments ? go("/billing") : toast("Extra minutes open with paid plans", { icon: "info" }))}>Add ${num(n)} minutes</button>
       <small class="fine2">A one time charge on top of your plan. Free has no extra minutes.</small></div></div></section>`;
 }
@@ -207,7 +233,7 @@ function Finder({ onClose, onChoose }) {
     <div class="q">Where will most renders run?</div>
     <div class="seg" role="radiogroup" aria-label="Where will most renders run">${[["pc", "My computer"], ["mix", "Half and half"], ["cloud", "Mostly cloud"]].map(([k, l]) => html`<button key=${k} type="button" role="radio" aria-checked=${w === k} class=${w === k ? "on" : ""} onClick=${() => setW(k)}>${l}</button>`)}</div>
     <div class="frec2" id="finder-rec" data-plan=${best.p.id}>
-      <div class="f2-top"><div><span class="k">We suggest</span><h4>${best.p.name}</h4></div><div class="f2-cost"><b class="rpx">${usd(best.c)}</b><small>a month, or ${usd(best.y)} billed yearly</small></div></div>
+      <div class="f2-top"><div><span class="k">We suggest</span><h4>${best.p.name}</h4></div><div class="f2-cost"><${Roll} tag="b" v=${usd(best.c)} /><small>a month, or ${usd(best.y)} billed yearly</small></div></div>
       <div class="f2-stats"><div><b>${fin < 60 ? fmtL(fin) : (fin / 60).toFixed(fin % 60 ? 1 : 0) + " hr"}</b><small>finished video a month</small></div><div><b>${Math.round(per * 10) / 10} min</b><small>cloud minutes per video</small></div><div><b>${num(cloud)}</b><small>cloud minutes a month</small></div></div>
       <div class="ub"><i style=${{ width: Math.min(100, (cloud / best.p.minutes) * 100) + "%" }} /></div>
       <div class="um"><span>${num(cloud)} of ${num(best.p.minutes)} included</span><span>${best.ex ? `${num(best.ex)} extra × $${best.p.extra.toFixed(2)} = ${usd(best.ex * best.p.extra)}` : `${num(best.p.minutes - cloud)} minutes to spare`}</span></div>
@@ -216,6 +242,31 @@ function Finder({ onClose, onChoose }) {
     </div>
     <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn b-primary" type="button" id="finder-go" onClick=${() => onChoose(best.p)}>Choose ${best.p.name}</button></div>
   </div></div>`;
+}
+
+// The FAQ opens and closes smoothly, one answer at a time (as the mock).
+function accOpen(d) {
+  const b = d.querySelector(".acc-b"); const grp = d.closest(".faq2");
+  if (grp) grp.querySelectorAll("details.is-open").forEach((x) => x !== d && accClose(x));
+  if (d._a) { d._a.onfinish = null; d._a.cancel(); }
+  d.open = true; d.classList.add("is-open");
+  const h = b.scrollHeight;
+  d._a = b.animate([{ height: "0px", opacity: 0, transform: "translateY(-6px)" }, { height: h + "px", opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.16,1,.3,1)" });
+  d._a.onfinish = () => { d._a = null; };
+}
+function accClose(d) {
+  const b = d.querySelector(".acc-b");
+  if (d._a) { d._a.onfinish = null; d._a.cancel(); }
+  d.classList.remove("is-open");
+  const h = b.scrollHeight;
+  d._a = b.animate([{ height: h + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 300, easing: "cubic-bezier(.4,0,.2,1)" });
+  d._a.onfinish = () => { d.open = false; d._a = null; };
+}
+function faqClick(e) {
+  const s = e.target.closest("summary"); if (!s) return;
+  const d = s.parentElement; e.preventDefault();
+  if (!d.animate) { d.open = !d.open; return; }
+  d.classList.contains("is-open") ? accClose(d) : accOpen(d);
 }
 
 export function PricingPage() {
@@ -259,7 +310,7 @@ export function PricingPage() {
       </table></div>
     </section>
     <section class="pl-sec pl-new" id="pricing-faq"><h2>Questions</h2><p>The short answers.</p>
-      <div class="faq2">${FAQ.map(([q, a]) => html`<details key=${q}><summary>${q}<${MI} n="plus" /></summary><div class="acc-b"><p>${a}</p></div></details>`)}</div>
+      <div class="faq2" onClick=${faqClick}>${FAQ.map(([q, a]) => html`<details key=${q}><summary>${q}<${MI} n="plus" /></summary><div class="acc-b"><p>${a}</p></div></details>`)}</div>
     </section>
     <p class="pl-notes">Prices are in US dollars, billed monthly. Free needs no card and lasts 7 days. Renders and uploads from your own computer are free on every plan. The cloud is only used after you tap Allow in your AI chat.</p>
     <button class="pf-card" type="button" id="plan-finder-fab" aria-haspopup="dialog" onClick=${() => setFinder(true)}><span class="pc-ic"><${MI} n="chart" /></span><span class="pc-t"><b>Calculate which plan you require</b><small>Pick your video type and volume. See your cost in seconds.</small></span><span class="pc-go"><${MI} n="arr" /></span></button>

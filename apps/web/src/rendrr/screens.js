@@ -14,6 +14,7 @@ import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
 import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, NewOnRendrr, LaunchDeals, ClaudeMcp, FadeWall, SiteFooter, OnScreen, useConnect, Marquee } from "./launch";
 import { SfIcon } from "./sfIcons";
+import { useHeaderMenu } from "./headerMenus";
 const IS_PROD = process.env.NODE_ENV === "production";
 // Placeholder media: sample videos and community cards show a black frame until the real videos and pictures are added.
 const BLACK_MEDIA = true;
@@ -96,37 +97,13 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
 /* ---------- app shell: one top bar (Higgsfield-style), no side rail ---------- */
 // The header holds Explore and the categories only (Higgsfield's layout). Projects and Assets moved to icon buttons
 // beside Add footage (and stay in the phone tab bar and the profile menu).
+// The header links: path, label, and the menu that opens when it is hovered (headerMenus.js).
+const NAV_ITEMS = [["/explore", "Explore"], ["/projects", "Projects", "projects"], ["/storyboard", "Storyboard"], ["/short-form", "Short form", "shortf"], ["/long-form", "Long form", "longf"],
+  ["/templates", "Templates", "templates"], ["/connect", "MCP", "mcp"], ["/feed", "Community", "community"], ["/academy", "Learn", "learn"]];
 const TOP = [["/explore", "Explore"], ["/projects", "Projects"], ["/storyboard", "Storyboard"], ["/short-form", "Short form"], ["/long-form", "Long form"], ["/templates", "Templates"], ["/connect", "MCP"]];
 const RIGHT_ICONS = [["/projects", "Projects", "projects"], ["/assets", "Assets", "library"]];
 const CAT_ORDER = ["talking-head", "ads", "podcast", "clipping", "motion-graphics", "ugc", "documentary", "screen-tutorials", "brainrot"];
 const catRank = (c) => { const i = CAT_ORDER.indexOf(c.slug); return i < 0 ? CAT_ORDER.length : i; };
-// Explore's side (Rendrr presets or community) changes in place when a menu link asks for it on the same page.
-const exploreSide = (go, side) => { go(side === "community" ? "/explore?side=community" : "/explore"); window.dispatchEvent(new CustomEvent("rendrr:explore-side", { detail: side })); };
-// Community menu next to the logo: picture tiles, a link list and a banner. Hover opens it on a mouse, a click anywhere.
-const CM_TILES = [["community", "Community", "fan"], ["/templates", "Templates", "fan2"], ["presets", "Rendrr presets", "mark"], ["/connect", "MCP", "claude"], ["/feed", "Feed", "feed"], ["/creators", "Creators", "creators"], ["/academy", "Academy", "academy"], ["/profile", "Your profile", "profile"]];
-const CM_LINKS = [["community", "Explore community", "globe"], ["/templates", "Templates", "film"], ["presets", "Rendrr presets", "styles"], ["/download", "Download app", "download"], ["/connect", "MCP", "connect"], ["/pricing", "Plans", "zap"], ["/feed", "Feed", "feed"], ["/creators", "Creators", "usersThree"], ["/academy", "Academy", "academy"], ["/profile", "Your profile", "user"]];
-function CommunityMenu() {
-  const { go } = useNav(); const [open, setOpen] = useState(false); const wrap = useRef(null); const t = useRef(0);
-  useEffect(() => {
-    if (!open) return;
-    const out = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false); };
-    const esc = (e) => { if (e.key === "Escape") { setOpen(false); wrap.current?.querySelector(".cm-btn")?.focus(); } };
-    document.addEventListener("pointerdown", out); window.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("pointerdown", out); window.removeEventListener("keydown", esc); };
-  }, [open]);
-  useEffect(() => () => clearTimeout(t.current), []);
-  const hover = () => window.matchMedia?.("(hover: hover)").matches;
-  const pick = (to) => { setOpen(false); if (to === "community" || to === "presets") exploreSide(go, to); else go(to); };
-  const art = (k) => k === "mark" ? html`<div class="cm-art mark"><${AppIcon} size=${40} /></div>` : k === "claude" ? html`<div class="cm-art mark"><${BrandLogo} brand="claude" size=${40} bare /></div>` : html`<div class=${"cm-art " + k}><i /><i /><i /></div>`;
-  return html`<div ref=${wrap} class=${"cm-wrap" + (open ? " open" : "")} onMouseEnter=${() => { if (hover()) { clearTimeout(t.current); setOpen(true); } }} onMouseLeave=${() => { if (hover()) { clearTimeout(t.current); t.current = setTimeout(() => setOpen(false), 180); } }} onClick=${(e) => e.stopPropagation()}>
-    <button type="button" class="cm-btn" id="community-btn" aria-expanded=${open} aria-haspopup="true" aria-controls="community-menu" onClick=${() => setOpen((o) => !o)}>Community<${Icon} name="down" size="14" /></button>
-    <div class="cm-drop" id="community-menu" role="menu" aria-label="Community" aria-hidden=${!open}>
-      <div class="cm-tiles">${CM_TILES.map(([to, l, k]) => html`<button key=${l} type="button" role="menuitem" class="cm-tile" data-cm=${l} onClick=${() => pick(to)}>${art(k)}<b>${l}</b></button>`)}</div>
-      <div class="cm-links">${CM_LINKS.map(([to, l, i]) => html`<button key=${l} type="button" role="menuitem" data-cm=${l} onClick=${() => pick(to)}><${Icon} name=${i} size="17" />${l}</button>`)}</div>
-      <button type="button" role="menuitem" class="cm-ban" data-cm="Trending" onClick=${() => pick("community")}><${Icon} name="spark" size="16" /><b>Trending</b><span>Edits the community loves most right now</span><em>Watch<${Icon} name="chev" size="14" /></em></button>
-    </div>
-  </div>`;
-}
 const MENU = [["/assets", "Assets", "library"], ["/my-templates", "My templates", "layers"], ["/earnings", "Earnings", "gauge"], ["/refer", "Refer & earn", "gem"], ["/creator-program", "Creator program", "megaphone"], ["/usage", "Usage & billing", "usage"], ["/pricing", "Plans", "zap"], ["/download", "Download app", "download"], ["/settings", "Settings", "settings"], ["/connect", "MCP", "connect"]];
 // Rendrr's team also sees the admin panel.
 const menuFor = (user) => (user?.admin ? [...MENU, ["/admin", "Admin", "key"]] : MENU);
@@ -164,22 +141,27 @@ function Shell({ children }) {
   useEffect(() => { if (!q.trim()) { setHits(null); return; } let on = true; api.search(q).then((r) => on && setHits(r)).catch(() => on && setHits([])); return () => { on = false; }; }, [q]);
   useEffect(() => { const k = () => { setMenu(false); setHits(null); setSOpen(false); }; window.addEventListener("click", k); return () => window.removeEventListener("click", k); }, []);
   const setDemo = (m) => { api.demo.mode = m; toast(m === "ready" ? "Demo: normal data" : m === "empty" ? "Demo: empty states on" : "Demo: error states on"); go(route, true); };
+  const hm = useHeaderMenu({ user, go });
   const isOn = (p) => (p === "/explore" ? route === "/explore" || route === "/home" : p === "/assets" ? route.startsWith("/assets") || route.startsWith("/library") : route.startsWith(p));
   return html`<div class=${"shell" + (looksIn ? " in" : "")}>
     <${LaunchStrip} />
     <header class="top">
       <button class="logo" aria-label="Rendrr home" title="Rendrr" onClick=${() => go("/explore")}><${AppIcon} size=${40} lime /></button>
       <${NewDrops} />
-      <nav class="topnav" aria-label="Main">
-        ${TOP.map(([p, l]) => html`<button key=${p} class=${"nav" + (isOn(p) ? " on" : "")} data-tip=${l} data-nav=${l} onClick=${() => go(p)}>${l}</button>`)}
-        <${CommunityMenu} />
-        <button class=${"nav" + (isOn("/academy") ? " on" : "")} data-nav="Learn" onClick=${() => go("/academy")}>Learn</button>
-        <div class="search-wrap" onClick=${(e) => e.stopPropagation()}>
+      <div class=${"hn" + (hm.key ? " open" : "")} onMouseLeave=${hm.leave}>
+      <nav class="topnav" aria-label="Main" ref=${hm.bar}>
+        ${hm.pillEl}
+        ${NAV_ITEMS.map(([p, l, k], i) => html`<button key=${p} class=${"nav" + (isOn(p) ? " on" : "") + (hm.key && hm.key === k ? " hov" : "")} data-tip=${l} data-nav=${l} data-m=${k || undefined}
+          aria-haspopup=${k ? "true" : undefined} aria-expanded=${k ? hm.key === k : undefined}
+          onMouseEnter=${(e) => hm.enter(k, e.currentTarget, i)} onClick=${() => { hm.close(); go(p); }}>${l}</button>`)}
+        <div class="search-wrap" onClick=${(e) => e.stopPropagation()} onMouseEnter=${(e) => hm.enter(null, e.currentTarget, NAV_ITEMS.length)}>
           <button class=${"nav icon" + (sOpen ? " on" : "")} id="search-btn" aria-label="Search" onClick=${() => setSOpen((o) => !o)}><${Icon} name="search" size="18" /></button>
           ${sOpen && html`<div class="search pop"><${Icon} name="search" /><input id="search" class="input sm" autoFocus placeholder="Search footage, projects, styles" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search" />
             ${hits && html`<div class="search-pop">${hits.length === 0 ? html`<p class="muted t-small" style="padding:8px 16px">Nothing matches "${q}"</p>` : hits.map((h) => html`<button key=${h.kind + h.id} onClick=${() => { requireUser(() => go(h.path)); setQ(""); setSOpen(false); }}><${Icon} name=${h.kind === "Footage" ? "film" : h.kind === "Project" ? "projects" : h.kind === "Edit" ? "scissors" : "styles"} size="16" />${h.name}<span class="kind">${h.kind}</span></button>`)}</div>`}</div>`}
         </div>
       </nav>
+      ${hm.dropEl}
+      </div>
       <div class="grow" />
       <button class=${"price-link" + (route.startsWith("/pricing") ? " on" : "")} id="pricing-btn" onClick=${() => go("/pricing")}><svg class="pl-bolt" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M13.2 2.3 4.6 13.1a.6.6 0 0 0 .5 1h5.6l-1.2 7.3c-.1.6.6.9 1 .5l8.6-10.8a.6.6 0 0 0-.5-1h-5.6l1.2-7.3c.1-.6-.6-.9-1-.5z" fill="currentColor" /></svg>Pricing<span class="tag">74% off</span></button>
       <button class=${"dl-link hide-phone" + (route.startsWith("/download") ? " on" : "")} id="download-btn" aria-label="Download the Rendrr app" onClick=${() => go("/download")}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15m0 0-6-6m6 6 6-6" /></svg><span class="t">Download</span><span class="os"><${BrandLogo} brand="apple" size=${13} bare /><${BrandLogo} brand="windows" size=${13} bare /></span></button>
@@ -195,6 +177,7 @@ function Shell({ children }) {
       : pending ? (wasIn ? html`<span class="avatar skeleton" aria-hidden="true" />` : null)
       : html`<${Btn} kind="secondary" size="sm" id="login-btn" onClick=${() => openLogin()}>Log in<//><${Btn} size="sm" icon="plus" id="signup-btn" className="start-edit" onClick=${() => openLogin(null, "signup")}>Start an edit<//>`}
     </header>
+    ${hm.dim}
     <main class="main" ref=${mainRef}>${children}</main>
     ${looksIn && html`<nav class="mnav" aria-label="Main">
       ${[["/explore", "Explore", "home"], ["/projects", "Projects", "projects"], [null, "Add", "plus"], ["/assets", "Assets", "library"], ["/settings", "Account", "user"]].map(([p, l, i]) => p
@@ -863,7 +846,10 @@ const FORMS = {
 function FormPage({ form }) {
   const f = FORMS[form] || FORMS.short; const cq = useAsync(() => api.getCategories(), []);
   const cats = (cq.data || api.CATEGORIES).filter((c) => f.cats.includes(c.slug)).sort((a, b) => f.cats.indexOf(a.slug) - f.cats.indexOf(b.slug));
-  const [cat, setCat] = useState(null); const pick = cats.find((c) => c.slug === cat);
+  // A header menu link can pick the category (?cat=clipping).
+  const [cat, setCat] = useState(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("cat") : null));
+  useEffect(() => { const c = new URLSearchParams(window.location.search).get("cat"); setCat(c); }, [typeof window !== "undefined" ? window.location.search : ""]);
+  const pick = cats.find((c) => c.slug === cat);
   const types = pick ? pick.types : [...new Set(cats.flatMap((c) => c.types))];
   return html`<div class="form-page">
     <div class="page wide form-chips"><div class="exp" role="tablist" aria-label="Category"><div class="exp-tr">
