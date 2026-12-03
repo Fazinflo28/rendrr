@@ -284,13 +284,13 @@ function AddFootageModal({ onClose, initialKind = "footage", folder = null }) {
   useEffect(() => { api.getDriveStatus().then((s) => { if (!s.connected && s.available === false) setTab("local"); }).catch(() => {}); }, []);
   return html`<${Modal} title=${asRef ? "Add a reference" : "Add footage"} onClose=${onClose} wide>
     ${folder && html`<p class="t-small row" id="add-into-folder" style="gap:6px"><${Icon} name="folder" size="14" />They go in the folder <b>${folder.name}</b>.</p>`}
-    <div class="row between card flat" id="as-ref-row" style="gap:12px;padding:10px 14px"><b class="t-label" title="A video your AI copies the style of, not one you edit">Add as a reference</b><${Toggle} id="as-ref" on=${asRef} onChange=${setAsRef} label="Add as a reference" /></div>
+    <div class="row between card flat" id="as-ref-row" style="gap:12px;padding:10px 14px"><div class="asref-t"><b class="t-label" title="A video your AI copies the style of, not one you edit">Add as a reference</b><small>Rendrr copies its style. It is never cut into your video.</small></div><${Toggle} id="as-ref" on=${asRef} onChange=${setAsRef} label="Add as a reference" /></div>
     <div class="srcpick">
-      <button class=${"srcopt" + (tab === "drive" ? " on" : "")} id="src-drive" onClick=${() => setTab("drive")}><${BrandLogo} brand="drive" size=${22} bare /><span><b>Google Drive</b></span></button>
-      <button class=${"srcopt" + (tab === "local" ? " on" : "")} id="src-local" onClick=${() => setTab("local")}><${Icon} name="laptop" size="20" /><span><b>This computer</b></span></button>
-      <button class=${"srcopt" + (tab === "dropbox" ? " on" : "")} id="src-dropbox" onClick=${() => setTab("dropbox")}><${BrandLogo} brand="dropbox" size=${22} bare /><span><b>Dropbox</b></span></button>
-      <button class=${"srcopt" + (tab === "gphotos" ? " on" : "")} id="src-gphotos" onClick=${() => setTab("gphotos")}><${BrandLogo} brand="photos" size=${22} bare /><span><b>Google Photos</b></span></button>
-      <button class=${"srcopt" + (tab === "link" ? " on" : "")} id="src-link" title="A YouTube, TikTok or Instagram video as a reference" onClick=${() => { setTab("link"); setAsRef(true); }}><${Icon} name="globe" size="20" /><span><b>Video link</b></span></button>
+      <button class=${"srcopt" + (tab === "drive" ? " on" : "")} id="src-drive" onClick=${() => setTab("drive")}><span class="ic w"><${BrandLogo} brand="drive" size=${22} bare /></span><span><b>Google Drive</b></span></button>
+      <button class=${"srcopt" + (tab === "local" ? " on" : "")} id="src-local" onClick=${() => setTab("local")}><span class="ic"><${Icon} name="laptop" size="18" /></span><span><b>This computer</b></span></button>
+      <button class=${"srcopt" + (tab === "dropbox" ? " on" : "")} id="src-dropbox" onClick=${() => setTab("dropbox")}><span class="ic w"><${BrandLogo} brand="dropbox" size=${22} bare /></span><span><b>Dropbox</b></span></button>
+      <button class=${"srcopt" + (tab === "gphotos" ? " on" : "")} id="src-gphotos" onClick=${() => setTab("gphotos")}><span class="ic w"><${BrandLogo} brand="photos" size=${22} bare /></span><span><b>Google Photos</b></span></button>
+      <button class=${"srcopt" + (tab === "link" ? " on" : "")} id="src-link" title="A YouTube, TikTok or Instagram video as a reference" onClick=${() => { setTab("link"); setAsRef(true); }}><span class="ic"><${Icon} name="link" size="18" /></span><span><b>Video link</b></span></button>
     </div>
     ${tab === "link" && html`<${LinkPanel} libraryFolderId=${folder?.id} onArrived=${arrivedInLibrary} />`}
     ${tab === "dropbox" && html`<${DropboxPanel} kind=${kind} onArrived=${arrivedInLibrary} />`}
