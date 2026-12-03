@@ -586,6 +586,17 @@ export const api: any = {
   createPick: (source: string, projectId?: string | null, kind?: string | null) => post("/picks", { source, ...(projectId ? { projectId } : {}), ...(kind ? { kind } : {}) }),
   importLinks: (id: string, urls: string[]) => post(`/picks/${enc(id)}/links`, { urls }),
   startPhotos: (id: string) => post(`/picks/${enc(id)}/photos`),
+  // Stock footage and AI video services (Coverr, Shutterstock, Adobe Stock, Storyblocks, Internet Archive, Higgsfield…):
+  // connect with your own key, search, import into the library (or an edit), generate. Imports are jobs to poll.
+  stockProviders: () => get("/stock/providers"),
+  connectStock: (provider: string, fields: Record<string, string>) => req("PUT", `/stock/providers/${enc(provider)}`, fields),
+  disconnectStock: (provider: string) => del(`/stock/providers/${enc(provider)}`),
+  searchStock: (provider: string, q: string, o: { page?: number; orientation?: string | null } = {}) => get(`/stock/${enc(provider)}/search?${new URLSearchParams({ q, page: String(o.page || 1), ...(o.orientation ? { orientation: o.orientation } : {}) })}`),
+  importStock: (provider: string, item: { id: string; title?: string; thumb?: string | null }, o: { projectId?: string | null; libraryFolder?: string | null } = {}) => post(`/stock/${enc(provider)}/import`, { id: item.id, title: item.title, thumb: item.thumb, ...o }),
+  importStockLink: (provider: string, url: string, o: { title?: string; projectId?: string | null; libraryFolder?: string | null } = {}) => post(`/stock/${enc(provider)}/link`, { url, ...o }),
+  generateClip: (body: Record<string, unknown>) => post("/stock/higgsfield/generate", body),
+  stockJob: (id: string) => get(`/stock/jobs/${enc(id)}`),
+  stockJobs: () => get("/stock/jobs"),
   // The newest Mac and Windows apps ({ mac: { version, link }, windows: { version, link } }): an older app is offered the update.
   latestDesktop: () => get("/downloads/latest", { auth: false }),
   getReview: (t: string) => get(`/public/reviews/${enc(t)}`, { auth: false, headers: reviewHeaders(t) }),

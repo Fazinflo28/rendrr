@@ -27,6 +27,7 @@ import { EditorPage } from "./editor";
 import { FeedPage, CreatorsPage, AcademyPage } from "./community";
 import { ProfilePage, MyProfilePage, PortfolioPage } from "./profile";
 import { api } from "./api";
+import { StockPage } from "./stock";
 import { RunningRenders } from "./runs";
 const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } }; // a bad %-escape in a link stays as typed
 const ROUTES = [
@@ -61,6 +62,7 @@ const ROUTES = [
   [/^\/review\/([^/]+)$/, (m) => html`<${ClientReviewPage} token=${m[1]} />`, { bare: true }],
   [/^\/add\/([^/]+)$/, (m) => html`<${AddPickPage} id=${m[1]} />`],
   [/^\/connect$/, () => html`<${ConnectPage} />`],
+  [/^\/stock$/, () => html`<${StockPage} />`],
   [/^\/usage$/, () => html`<${UsageBillingPage} key="usage" />`],
   [/^\/billing$/, () => html`<${UsageBillingPage} key="billing" initialTab="billing" />`],
   [/^\/admin$/, () => html`<${AdminPage} />`],
