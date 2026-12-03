@@ -646,6 +646,21 @@ export const api: any = {
   getUsage: () => get("/account/usage"),
   getUsageHistory: () => get("/account/usage/history"),
   getProfile: () => get("/account/profile"),
+  /** First sign-up onboarding: save answers (and done: true at the end); returns the profile. */
+  saveOnboarding: (answers: Record<string, unknown>) => patch("/account/onboarding", answers),
+  // Refer and earn, the creator program
+  getReferrals: () => get("/referrals"),
+  claimReferral: (code: string) => post("/referrals/claim", { code }),
+  setPayoutTo: (to: string) => post("/earn/payout-to", { to }),
+  getCreatorProgram: () => get("/creator-program"),
+  addCreatorVideo: (url: string) => post("/creator-program/videos", { url }),
+  removeCreatorVideo: (id: string) => del(`/creator-program/videos/${enc(id)}`),
+  sendCreatorSet: () => post("/creator-program/send", {}),
+  adminCreatorProgram: (status = "review") => get(`/admin/creator-program?status=${enc(status)}`),
+  adminReviewCreatorVideo: (id: string, change: { views?: number | null; promotes?: boolean | null }) => patch(`/admin/creator-program/videos/${enc(id)}`, change),
+  adminDecideCreatorSet: (id: string, decision: "approve" | "reject" | "return", note?: string) => post(`/admin/creator-program/sets/${enc(id)}`, { decision, ...(note ? { note } : {}) }),
+  adminPayouts: () => get("/admin/payouts"),
+  adminMarkPaid: (userId: string, o: { method?: string; note?: string } = {}) => post(`/admin/payouts/${enc(userId)}`, o),
   // A new email is confirmed first: Supabase emails a link to it; the server only accepts a confirmed address.
   updateProfile: async (p: any) => {
     const want = typeof p?.email === "string" ? p.email.trim().toLowerCase() : "";

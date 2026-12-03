@@ -38,6 +38,9 @@ model User {
   lastActiveAt   DateTime?
   billingNotes   Json     @default("{}") // alerts sent this period, the last payment error
   settings       Json     @default("{\"autoDelete\": true, \"theme\": \"system\"}")
+  // Refer and earn: the 8-character code this account shares, and the account whose code it signed up with.
+  referralCode   String?  @unique
+  referredById   String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -78,6 +81,12 @@ model User {
   dmsA           DmThread[]        @relation("dmA")
   dmsB           DmThread[]        @relation("dmB")
   chatReads      ChatRead[]
+  // Refer and earn, the creator program and what was paid out
+  referralsMade  Referral[]        @relation("referrer")
+  referredBy     Referral?         @relation("referred")
+  creatorVideos  CreatorVideo[]
+  creatorBatches CreatorBatch[]
+  payouts        Payout[]
 }
 
 // More logins that open the same Rendrr account: for example the Google account someone used for the AI connector
@@ -975,4 +984,77 @@ model AcademyVideo {
   createdAt DateTime @default(now())
 
   @@index([position])
+}
+
+// ---------------- refer and earn, the creator program ----------------
+
+// A friend who signed up with someone's referral code. The friend gets their first month of Editor Pro free; the
+// referrer earns REFERRAL_REWARD_CENTS once the friend's first paid Editor Pro bill goes through.
+model Referral {
+  id          String    @id @default(cuid())
+  referrerId  String
+  referrer    User      @relation("referrer", fields: [referrerId], references: [id], onDelete: Cascade)
+  referredId  String    @unique
+  referred    User      @relation("referred", fields: [referredId], references: [id], onDelete: Cascade)
+  code        String
+  createdAt   DateTime  @default(now())
+  freeMonthAt DateTime? // the friend started Editor Pro with the free month
+  paidAt      DateTime? // the friend's first paid bill: the referrer earned rewardCents
+  rewardCents Int       @default(0)
+  payoutId    String?
+  payout      Payout?   @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+
+  @@index([referrerId, createdAt])
+}
+
+// The creator program: videos about Rendrr, sent in sets of CREATOR_BATCH_SIZE. A set is paid only when every video
+// in it has CREATOR_MIN_VIEWS views or more and fully mentions and promotes Rendrr (Rendrr's team checks each one).
+// draft (adding videos) -> review (sent) -> approved (earned) | rejected; approved and paid out -> payoutId set.
+model CreatorBatch {
+  id          String         @id @default(cuid())
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      String         @default("draft")
+  amountCents Int            @default(0)
+  note        String         @default("")
+  sentAt      DateTime?
+  reviewedAt  DateTime?
+  createdAt   DateTime       @default(now())
+  payoutId    String?
+  payout      Payout?        @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  videos      CreatorVideo[]
+
+  @@index([userId, createdAt])
+  @@index([status, sentAt])
+}
+
+model CreatorVideo {
+  id         String       @id @default(cuid())
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  batchId    String
+  batch      CreatorBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  url        String       @unique
+  platform   String       @default("other") // youtube | instagram | tiktok | x | facebook | linkedin | other
+  views      Int?         // counted by Rendrr's team at review
+  promotes   Boolean?     // mentions and promotes Rendrr fully (checked at review)
+  createdAt  DateTime     @default(now())
+
+  @@index([batchId])
+}
+
+// Money sent to a user: their referral rewards and approved creator sets up to that day.
+model Payout {
+  id          String         @id @default(cuid())
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amountCents Int
+  method      String         @default("")
+  note        String         @default("")
+  adminId     String
+  createdAt   DateTime       @default(now())
+  referrals   Referral[]
+  batches     CreatorBatch[]
+
+  @@index([userId, createdAt])
 }

@@ -6,6 +6,7 @@ import { AppError, env, periodUsage } from "@rendrr/core";
 import { prisma, type User } from "@rendrr/db";
 import { PLAN_INFO, statement } from "@rendrr/shared";
 import Stripe from "stripe";
+import { freeTrialDaysFor, markFreeMonth, rewardReferrer } from "./referrals";
 
 export const API_VERSION = "2025-02-24.acacia" as const;
 export const STARTER_LOOKUP_KEY = "rendrr_starter_monthly";
@@ -50,10 +51,12 @@ export async function checkoutUrl(userId: string): Promise<string> {
   if (u.plan === "comp") throw new AppError("Your account has no limits already. Nothing to pay.", 400, "comp");
   if (u.plan === "starter" && u.stripeSubscriptionId && ["active", "past_due"].includes(u.billingStatus)) return portalUrl(userId);
   const customer = await ensureCustomer(u);
+  // A friend who signed up with a referral code: the first month free (once).
+  const freeDays = await freeTrialDaysFor(u.id);
   const session = await stripe().checkout.sessions.create({
     mode: "subscription", customer, client_reference_id: u.id,
     line_items: [{ price: await starterPrice(), quantity: 1 }],
-    subscription_data: { metadata: { userId: u.id } },
+    subscription_data: { metadata: { userId: u.id }, ...(freeDays ? { trial_period_days: freeDays } : {}) },
     allow_promotion_codes: true,
     success_url: `${WEB()}/usage?paid=1`, cancel_url: `${WEB()}/usage?canceled=1`,
   });
@@ -111,6 +114,7 @@ export async function applySubscription(sub: Stripe.Subscription) {
     ...(ended ? {} : { periodStart: start, periodEnd: end, storageLimitGB: PLAN_INFO.starter.allowance!.storageGB }),
     ...(newPeriod && !ended ? { billingNotes: {} } : {}),
   } });
+  if (sub.status === "trialing") await markFreeMonth(u.id);
   // A plan that ended: what it used past the allowance in its last period goes on one last invoice.
   if (ended && u.plan === "starter" && u.stripeCustomerId) await finalUsageInvoice(updated).catch((e) => console.error("[stripe] last usage invoice:", (e as Error).message));
   return updated;
@@ -199,8 +203,15 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<{ handled:
       case "invoice.created":
         await addUsageToInvoice(event.data.object as Stripe.Invoice);
         break;
+      case "invoice.paid": {
+        const inv = event.data.object as Stripe.Invoice;
+        await mirrorInvoice(inv);
+        // A referred friend's first paid bill: their referrer earns.
+        const u = await userFor(idOf(inv.customer), null);
+        if (u) await rewardReferrer(u.id, inv.amount_paid ?? 0);
+        break;
+      }
       case "invoice.finalized":
-      case "invoice.paid":
       case "invoice.voided":
       case "invoice.marked_uncollectible":
         await mirrorInvoice(event.data.object as Stripe.Invoice);

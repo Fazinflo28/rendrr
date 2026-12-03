@@ -2,6 +2,7 @@ import { billingEnforced, env, internalSecrets, lockedNow, isSupabaseLogin, isSu
 import { TRIAL_ENDED } from "@rendrr/shared";
 import { prisma, type User } from "@rendrr/db";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { newReferralCode } from "./services/referrals";
 
 export type ReqUser = Pick<User, "id" | "clerkId" | "email" | "name">;
 export type AiClient = "claude" | "chatgpt" | null;
@@ -49,7 +50,7 @@ export async function ensureUser(clerkId: string, hint?: SupabaseLogin | null): 
     }
     if (!mayOpenAccount(email)) throw new AppError("Sign ups are invite only for now.", 403, "invite-only");
     try {
-      u = await prisma.user.create({ data: { clerkId, email, name, ...trialFields() }, select: SELECT });
+      u = await prisma.user.create({ data: { clerkId, email, name, referralCode: newReferralCode(), ...trialFields() }, select: SELECT });
     } catch {
       // Two first requests at once: the other one created it.
       u = await prisma.user.findUniqueOrThrow({ where: { clerkId }, select: SELECT });

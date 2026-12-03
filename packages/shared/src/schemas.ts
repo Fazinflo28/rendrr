@@ -130,6 +130,18 @@ export const ProfilePatch = z.object({
   photo: z.string().max(4_000_000, "That photo is too big. Pick one under 3 MB.").nullable().optional(),
 });
 export const LogoInput = z.object({ dataUrl: z.string().max(4_000_000, "That logo is too big. Pick one under 3 MB.").nullable() });
+/** First sign-up onboarding: who they are, where they heard of Rendrr (a friend's referral code), the AI they connect, the app. */
+export const ONBOARDING_ROLES = ["influencer", "editor", "agency", "business"] as const;
+export const ONBOARDING_HEARD = ["instagram", "youtube", "ads", "friend", "other"] as const;
+export const OnboardingPatch = z.object({
+  role: z.enum(ONBOARDING_ROLES).optional(),
+  heard: z.enum(ONBOARDING_HEARD).optional(),
+  referral: z.string().trim().max(40).regex(/^[A-Za-z0-9_-]*$/, "A referral code is letters and numbers.").nullable().optional(),
+  ai: z.enum(["claude", "chatgpt", "gemini"]).optional(),
+  aiOpened: z.boolean().optional(),
+  app: z.enum(["mac", "windows"]).optional(),
+  done: z.literal(true).optional(),
+});
 export const SettingsPatch = z.object({ autoDelete: z.boolean().optional(), theme: z.enum(["system", "light", "dark"]).optional() });
 
 export const CreateGraphicInput = z.object({

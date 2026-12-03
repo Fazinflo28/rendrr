@@ -572,6 +572,19 @@ Object.assign(api, {
 });
 
 // Usage & billing and the admin panel (billingDemo.js); a test makes the demo user an admin with __demoAdmin.
+// Onboarding in the preview: ?onboard in the address (or globalThis.__demoOnboard) makes the account a new one.
+let demoOnb = null;
+const onbNow = () => { if (!demoOnb) demoOnb = { needed: !!(globalThis.__demoOnboard || /[?&]onboard\b/.test(globalThis.location?.search || "")), role: null, heard: null, referral: null, ai: null, aiOpened: false, app: null, doneAt: null }; return demoOnb; };
+api.saveOnboarding = async (patch) => {
+  const o = onbNow(); const { done, ...rest } = patch; Object.assign(o, rest);
+  if (rest.heard && rest.heard !== "friend") o.referral = null;
+  if (done) {
+    if (!o.role || !o.heard || !o.ai || !o.app) throw new Error("Pick every step first.");
+    if (o.ai === "gemini" ? !o.aiOpened : (await api.getConnectStatus())[o.ai] !== "connected") throw new Error("Connect your AI first.");
+    o.needed = false; o.doneAt = new Date().toISOString();
+  }
+  return api.getProfile();
+};
 const getProfile0 = api.getProfile;
 const login0 = api.login, signup0 = api.signup;
 const asAdmin = (u) => (u ? { ...u, admin: !!globalThis.__demoAdmin } : u);
@@ -580,8 +593,8 @@ Object.assign(api, demoBillingApi, { getProfile: async (...a) => {
   // A test: Rendrr out of reach for the first looks (a restart: the browser sees a network error), or a refused login.
   if (globalThis.__demoProfileFail > 0) { globalThis.__demoProfileFail--; throw Object.assign(new Error("We could not reach Rendrr."), { friendly: true, code: "network" }); }
   if (globalThis.__demoProfileRefuse) throw Object.assign(new Error("Log in again."), { friendly: true, code: "unauthorized", status: 401 });
-  return asAdmin(await getProfile0(...a));
-},  login: async (...a) => asAdmin(await login0(...a)), signup: async (...a) => asAdmin(await signup0(...a)) });
+  return { ...asAdmin(await getProfile0(...a)), onboarding: onbNow() };
+},  login: async (...a) => ({ ...asAdmin(await login0(...a)), onboarding: onbNow() }), signup: async (...a) => ({ ...asAdmin(await signup0(...a)), onboarding: onbNow() }) });
 
 demoAssetsApi(api); // the Assets page: favourites, the Trash, elements and audio
 demoCommunityApi(api); // the community: feed, chat, creators, Academy and profiles
@@ -741,4 +754,36 @@ for (const name of ["renderPreview", "renderFinal"]) {
     const r = await run0(projectId, (p) => onProgress?.(m ? { ...p, on: m.on, device: m.device ?? null, ...(m.next ? { next: { device: m.next, platform: "mac" } } : {}) } : p), opts);
     return m && r ? { ...r, where: { renders: m.on, device: m.device ?? null, region: "US East", delivery: { to: m.on === "mac" && name === "renderFinal" ? "mac" : "download", device: m.device ?? null, state: m.on === "mac" ? "sent" : null, folder: null, at: null } } } : r;
   };
+}
+
+// ---- Refer and earn, the creator program (demo: in memory) ----
+{
+  const now = Date.now(), D = 86400000;
+  const ref = { code: "K7QM4ZPA", rewardCents: 500, freeDays: 30, payoutTo: "", payouts: [],
+    friends: [
+      { id: "f1", name: "Maya R.", joinedAt: now - 12 * D, freeMonthAt: now - 11 * D, paidAt: now - 2 * D, rewardCents: 500, state: "paid", paidOut: false },
+      { id: "f2", name: "Dev P.", joinedAt: now - 5 * D, freeMonthAt: now - 5 * D, paidAt: null, rewardCents: 0, state: "free_month", paidOut: false },
+      { id: "f3", name: "Sam", joinedAt: now - D, freeMonthAt: null, paidAt: null, rewardCents: 0, state: "signed_up", paidOut: false },
+    ], referredBy: null, canClaim: true };
+  const cp = { open: { id: "b0", status: "draft", note: "", videos: [] }, sets: [
+    { id: "b1", status: "approved", amountCents: 2500, note: "", sentAt: now - 9 * D, reviewedAt: now - 7 * D, videos: Array.from({ length: 5 }, (_, i) => ({ id: "v1" + i, url: "https://youtube.com/watch?v=demo" + i, platform: "youtube", views: 12000 + i * 3100, promotes: true, ok: true })) },
+  ] };
+  const money = () => { const referralCents = ref.friends.reduce((n, f) => n + f.rewardCents, 0); const creatorCents = cp.sets.filter((s) => s.status === "approved").reduce((n, s) => n + s.amountCents, 0); const paidCents = ref.payouts.reduce((n, p) => n + p.amountCents, 0); return { referralCents, creatorCents, earnedCents: referralCents + creatorCents, paidCents, balanceCents: referralCents + creatorCents - paidCents }; };
+  const refOut = () => ({ ...structuredClone(ref), counts: { signedUp: ref.friends.length, onPlan: ref.friends.filter((f) => f.freeMonthAt).length, paid: ref.friends.filter((f) => f.paidAt).length }, ...money() });
+  const cpOut = () => ({ rules: { batchSize: 5, minViews: 10000, batchCents: 2500, perVideoCents: 500 }, open: structuredClone(cp.open), sets: structuredClone(cp.sets), ...money(), payoutTo: ref.payoutTo });
+  const no = (m) => { const e = new Error(m); e.status = 400; throw e; };
+  Object.assign(api, {
+    getReferrals: async () => refOut(),
+    claimReferral: async (code) => { if (!/^[A-Z0-9]{8}$/.test(code)) no("A referral code is 8 letters and numbers."); if (code === ref.code) no("That is your own code. Share it with friends instead."); ref.referredBy = { name: "Alex K.", freeMonthAt: null }; ref.canClaim = false; return refOut(); },
+    setPayoutTo: async (to) => { ref.payoutTo = to; return { payoutTo: to }; },
+    getCreatorProgram: async () => cpOut(),
+    addCreatorVideo: async (url) => { if (!/\./.test(url)) no("That is not a video link. Paste the link to the post."); if (cp.open.videos.length >= 5) no("This set has 5 videos already."); const host = url.replace(/^https?:\/\//, "").replace(/^www\./, ""); const platform = /youtu/.test(host) ? "youtube" : /instagram/.test(host) ? "instagram" : /tiktok/.test(host) ? "tiktok" : /^(x|twitter)\./.test(host) ? "x" : "other"; cp.open.videos.push({ id: "v" + Math.random().toString(36).slice(2, 8), url: "https://" + host, platform, views: null, promotes: null, ok: null }); return cpOut(); },
+    removeCreatorVideo: async (id) => { cp.open.videos = cp.open.videos.filter((v) => v.id !== id); return cpOut(); },
+    sendCreatorSet: async () => { if (cp.open.videos.length < 5) no("Add 5 videos to the set first."); cp.sets.unshift({ ...cp.open, id: "b" + Date.now(), status: "review", sentAt: Date.now(), amountCents: 0 }); cp.open = { id: "b0", status: "draft", note: "", videos: [] }; return cpOut(); },
+    adminCreatorProgram: async (status = "review") => ({ counts: { review: cp.sets.filter((s) => s.status === "review").length, approved: cp.sets.filter((s) => s.status === "approved").length }, minViews: 10000, batchSize: 5, sets: structuredClone(cp.sets.filter((s) => status === "all" || s.status === status)).map((s) => ({ ...s, user: { id: "u1", name: "Demo Creator", email: "creator@example.com" } })) }),
+    adminReviewCreatorVideo: async (id, change) => { for (const s of cp.sets) for (const v of s.videos) if (v.id === id) { Object.assign(v, change); v.ok = v.views == null || v.promotes == null ? null : v.views >= 10000 && v.promotes; return structuredClone(v); } no("That video is gone."); },
+    adminDecideCreatorSet: async (id, decision, note = "") => { const s = cp.sets.find((x) => x.id === id); if (decision === "approve" && !s.videos.every((v) => v.ok)) no("Not every video passes yet."); s.status = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "draft"; s.amountCents = decision === "approve" ? 2500 : 0; s.note = note; if (decision === "return") { cp.sets = cp.sets.filter((x) => x !== s); cp.open = s; } return s; },
+    adminPayouts: async () => { const m = money(); return { totals: { referrals: ref.friends.length, onPlan: 2, paid: 1 }, waiting: m.balanceCents > 0 ? [{ user: { id: "u1", name: "Demo Creator", email: "creator@example.com" }, payoutTo: ref.payoutTo || "creator@paypal.com", ...m }] : [], topReferrers: [{ user: { id: "u1", name: "Demo Creator", email: "creator@example.com" }, code: ref.code, friends: 3 }] }; },
+    adminMarkPaid: async () => { const m = money(); ref.payouts.unshift({ id: "p" + Date.now(), amountCents: m.balanceCents, method: ref.payoutTo, createdAt: Date.now() }); return { amountCents: m.balanceCents }; },
+  });
 }

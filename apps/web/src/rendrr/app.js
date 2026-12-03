@@ -18,6 +18,8 @@ import { UsageBillingPage, LimitDialog, LockedPage } from "./billing";
 import { AdminPage } from "./admin";
 import { PricingPage } from "./pricing";
 import { DownloadPage } from "./download";
+import { Onboarding } from "./onboarding";
+import { ReferPage, CreatorProgramPage, keepRefFromAddress } from "./earn";
 import { StoryboardsPage } from "./storyplan";
 import { TemplatesPage, TemplatePage } from "./templates";
 import { MyTemplatesPage, EarningsPage } from "./market";
@@ -39,6 +41,8 @@ const ROUTES = [
   [/^\/download$/, () => html`<${DownloadPage} />`, { pub: true }],
   [/^\/my-templates$/, () => html`<${MyTemplatesPage} />`],
   [/^\/earnings$/, () => html`<${EarningsPage} />`],
+  [/^\/refer$/, () => html`<${ReferPage} />`],
+  [/^\/creator-program$/, () => html`<${CreatorProgramPage} />`],
   [/^\/feed$/, () => html`<${FeedPage} />`, { pub: true }],
   [/^\/feed\/c\/([^/]+)$/, (m) => html`<${FeedPage} channel=${dec(m[1])} />`, { pub: true }],
   [/^\/feed\/dm\/([^/]+)$/, (m) => html`<${FeedPage} dm=${dec(m[1])} />`, { pub: true }],
@@ -215,6 +219,8 @@ function App() {
   const openLogin = useCallback((after, mode) => setLogin({ after: after || null, mode: mode || "login" }), []);
   const closeLogin = useCallback(() => setLogin(null), []);
   const [nonce, setNonce] = useState(0);
+  // A friend's ?ref= link: keep the code for the sign up (onboarding fills it in), and open sign up for a visitor.
+  const [refLink] = useState(() => { if (typeof window === "undefined") return false; keepRefFromAddress(); return /[?&]ref=[A-Za-z0-9]{8}\b/.test(window.location.search); });
   const [user, setUser0] = useState(null);
   // A different account (or none): the pages remembered for the last one are forgotten before anything renders.
   const setUser = useCallback((u) => setUser0((prev) => { const next = typeof u === "function" ? u(prev) : u; if ((prev?.id || null) !== (next?.id || null)) forgetPages(); return next; }), []);
@@ -222,6 +228,7 @@ function App() {
   // Signed in last time on this browser: while the session is checked the page is drawn as signed in (tab bar, no
   // Log in buttons), so a refresh does not flash the logged-out header.
   const [wasIn] = useState(() => { try { return localStorage.getItem("rendrr:in") === "1"; } catch { return false; } });
+  useEffect(() => { if (refLink && auth === "out") openLogin(null, "signup"); }, [auth]);
   useEffect(() => { try { if (auth === "in") localStorage.setItem("rendrr:in", "1"); else if (auth === "out") localStorage.removeItem("rendrr:in"); } catch { /* private window */ } }, [auth]);
   const [usage, setUsage] = useState(null);
   const [uploads, setUploads] = useState([]);
@@ -340,14 +347,16 @@ function App() {
   const requireUser = useCallback((fn) => { if (user) fn(); else setLogin({ after: () => setTimeout(fn, 0), mode: "login" }); }, [user]);
   // A private page while the session is checked: the app's frame with a quiet placeholder, never a blank screen.
   // A locked account (the Free plan's 7 days over, no plan started): only the plans, Usage & billing and Settings open.
+  // A new account's first sign-in: the onboarding slides before anything else (not on sign-in and callback pages).
+  const onboarding = !!user?.onboarding?.needed && !opts.bare;
   const locked = !!user?.access?.locked && !/^\/(usage|billing|pricing|download|settings|admin)$/.test(route);
   const page = locked ? html`<${LockedPage} />` : guarded ? (auth === "checking" ? html`<div class="page" aria-busy="true"><div class="sk-wrap"><div class="skeleton sk-pill" style="width:180px;height:28px" /><div class="grid" style="margin-top:24px">${[0, 1, 2].map((i) => html`<div key=${i} class="skeleton" style="aspect-ratio:16/10;border-radius:16px" />`)}</div></div></div>` : html`<${HomePage} />`) : match[1](m);
   const ctx = { user, setUser, usage, refreshUsage, uploads, startUpload, addFromDrive, importDriveFolder, importDriveFolders, theme, setTheme, addOpen, openAdd: (kind, folder) => requireUser(() => setAddOpen({ kind: typeof kind === "string" ? kind : "footage", folder: folder && folder.id ? folder : null })), closeAdd: () => setAddOpen(false), openLogin, closeLogin, requireUser, auth, wasIn };
   // Closing the login on a private page goes back to Explore.
   const onCloseLogin = () => { const leave = login?.leave; setLogin(null); if (leave || pathname === "/login") go("/explore"); };
   return html`<${NavCtx.Provider} value=${{ route, go }}><${AppCtx.Provider} value=${ctx}>
-    ${!page ? null : !guarded && (opts.bare || opts.full) ? page : html`<${Shell} key=${nonce}>${page}<//>`}
-    ${user && !locked && html`<${RunningRenders} user=${user} />`}
+    ${onboarding ? html`<${Onboarding} />` : !page ? null : !guarded && (opts.bare || opts.full) ? page : html`<${Shell} key=${nonce}>${page}<//>`}
+    ${user && !locked && !onboarding && html`<${RunningRenders} user=${user} />`}
     ${update && html`<${UpdateBar} u=${update} />`}
     ${limit && html`<${LimitDialog} message=${limit} onClose=${() => setLimit(null)} />`}
     ${login && !user && html`<${LoginPage} key=${login.mode} initialMode=${login.mode} onClose=${onCloseLogin} after=${(u) => { const f = login.after; setLogin(null); if (pathname === "/login") go("/explore"); if (f) f(u); }} />`}

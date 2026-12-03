@@ -6,6 +6,7 @@
 // Connections (AI apps, desktop apps), Gallery, Jobs, Audit log (every change made here), Issues and System health.
 import { useState, useEffect, html, Btn, Chip, Seg, Field, Modal, useToast, useAsync, Async, Skeleton, EmptyState, useNav, fmtAgo, Icon } from "./ui";
 import { api } from "./api";
+import { AdminCreators, AdminPayouts } from "./adminEarn";
 
 const usd = (n, d = 2) => (n == null ? "–" : "$" + Number(n).toFixed(d));
 const num = (n, d = 1) => (n == null ? "–" : (Math.round(Number(n) * 10 ** d) / 10 ** d).toLocaleString("en"));
@@ -24,6 +25,8 @@ export const SECTIONS = [
   ["storage", "Storage", "layers", "What is stored, by kind and by user, and how it grew"],
   ["connections", "Connections", "link", "The AI apps people connected and the desktop apps open in the last day"],
   ["gallery", "Gallery", "image", "Every edit published to the gallery that everyone sees"],
+  ["creators", "Creator program", "megaphone", "Sets of 5 creator videos: count views (10,000+ each) and check each promotes Rendrr"],
+  ["payouts", "Referrals & payouts", "gem", "Referral totals, money waiting for referrers and creators, and marking it sent"],
   ["jobs", "Jobs", "clock", "The latest work the worker started, finished or failed"],
   ["audit", "Audit log", "key", "Every change made from this panel: who, to whom, what and why"],
   ["issues", "Issues", "alert", "Failed renders and jobs grouped by error, stuck work, AI tool errors, browser errors"],
@@ -63,6 +66,8 @@ export function AdminPage() {
         ${section === "storage" && html`<${Storage} open=${setUserId} />`}
         ${section === "connections" && html`<${Connections} open=${setUserId} />`}
         ${section === "gallery" && html`<${Gallery} open=${setUserId} />`}
+        ${section === "creators" && html`<${AdminCreators} />`}
+        ${section === "payouts" && html`<${AdminPayouts} />`}
         ${section === "jobs" && html`<${Jobs} open=${setUserId} />`}
         ${section === "audit" && html`<${Audit} open=${setUserId} rev=${rev} />`}
         ${section === "issues" && html`<${Issues} open=${setUserId} />`}

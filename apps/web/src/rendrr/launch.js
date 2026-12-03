@@ -145,7 +145,7 @@ export function ClaudeMcp({ children }) {
 }
 
 /* ---------- connect: the consent screen, then the AI with Rendrr's name and link filled in ---------- */
-const AIS = {
+export const AIS = {
   claude: { n: "Claude", brand: "claude", bg: "#D97757", go: "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Rendrr&connectorUrl=" + encodeURIComponent(MCP_URL) },
   chatgpt: { n: "ChatGPT", brand: "chatgpt", bg: "#000", go: "https://chatgpt.com/#settings/Connectors" },
   gemini: { n: "Gemini", brand: "gemini", bg: "#fff", go: "https://gemini.google.com/app" },

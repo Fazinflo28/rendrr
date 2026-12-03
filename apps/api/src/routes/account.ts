@@ -1,11 +1,12 @@
 import { AppError, deleteObject, env, putObject, isSupabaseLogin, supabaseLoginById, supabaseSignInToken } from "@rendrr/core";
 import { prisma, type Prisma } from "@rendrr/db";
-import { fmtShortDate, LogoInput, PREFIX, ProfilePatch, SettingsPatch } from "@rendrr/shared";
+import { fmtShortDate, LogoInput, PREFIX, ProfilePatch, SettingsPatch, OnboardingPatch } from "@rendrr/shared";
 import type { FastifyInstance } from "fastify";
 import { authenticate, forgetUser, mayOpenAccount } from "../auth";
 import { userOut } from "../serialize";
 import { approveDesktopLogin, redeemDesktopLogin } from "../services/desktopLogin";
 import { createLinkCode, listLogins, unlinkLogin } from "../services/logins";
+import { claimReferral, dropReferral } from "../services/referrals";
 
 const TOOLS: [string, string][] = [
   ["Read footage", "Each video as text and frames: shots, pacing, transcript, silences"],
@@ -127,6 +128,33 @@ export default async function account(app: FastifyInstance) {
       if (dataUrl) { const img = decodeImage(dataUrl); logoKey = `${PREFIX.brand}${u.id}/logo-${Date.now()}.${img.ext}`; await putObject(logoKey, img.buf, img.type); }
       await deleteObject(u.logoKey);
       return userOut(await prisma.user.update({ where: { id: u.id }, data: { logoKey } }));
+    });
+
+    // First sign-up onboarding: each answer saves as it is picked; done only when every step is: who they are, where
+    // they heard of Rendrr, an AI connected (Claude or ChatGPT seen connected; Gemini once its page was opened) and the app.
+    a.patch("/account/onboarding", async (req) => {
+      const patch = OnboardingPatch.parse(req.body);
+      const u = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
+      const cur = ((u.settings as { onboarding?: Record<string, unknown> } | null)?.onboarding ?? {}) as Record<string, unknown>;
+      const { done, ...answers } = patch;
+      const next: Record<string, unknown> = { ...cur, ...answers };
+      if (answers.heard && answers.heard !== "friend") next.referral = null;
+      // A friend's code: checked and added now (their free month of Editor Pro), or taken off again.
+      if (next.heard === "friend" && answers.referral) { await claimReferral(u.id, answers.referral); next.referral = answers.referral.toUpperCase(); }
+      else if (answers.referral === null || (answers.heard && answers.heard !== "friend")) await dropReferral(u.id);
+      if (done) {
+        const missing = !next.role ? "who you are" : !next.heard ? "where you heard of Rendrr" : !next.ai ? "the AI to connect" : !next.app ? "the Rendrr app" : null;
+        if (missing) throw new AppError(`Pick ${missing} first.`, 400, "onboarding");
+        if (next.ai === "gemini") { if (!next.aiOpened) throw new AppError("Connect Gemini first.", 400, "onboarding"); }
+        else {
+          const c = await prisma.aiConnection.findUnique({ where: { userId_client: { userId: u.id, client: next.ai as string } } });
+          if (!c || c.revokedAt) throw new AppError(`Connect Rendrr in ${next.ai === "chatgpt" ? "ChatGPT" : "Claude"} first.`, 400, "onboarding");
+        }
+        next.doneAt = new Date().toISOString();
+      }
+      const updated = await prisma.user.update({ where: { id: u.id }, data: { settings: { ...(u.settings as object), onboarding: next } as Prisma.InputJsonValue } });
+      forgetUser(u.clerkId);
+      return userOut(updated);
     });
 
     a.get("/account/settings", async (req) => (await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } })).settings);

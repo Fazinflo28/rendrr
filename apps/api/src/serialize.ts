@@ -94,10 +94,18 @@ export function galleryOut(g: GalleryItem, me: string, liked: boolean, style: St
   };
 }
 
+/** Accounts made from this day on are onboarded on their first sign-in (older accounts never see it). */
+export const ONBOARDING_FROM = new Date("2026-12-03T00:00:00Z");
+export function onboardingOf(u: User) {
+  const o = ((u.settings as { onboarding?: Record<string, unknown> } | null)?.onboarding ?? {}) as { role?: string; heard?: string; referral?: string | null; ai?: string; aiOpened?: boolean; app?: string; doneAt?: string };
+  return { needed: u.createdAt >= ONBOARDING_FROM && !o.doneAt, role: o.role ?? null, heard: o.heard ?? null, referral: o.referral ?? null, ai: o.ai ?? null, aiOpened: !!o.aiOpened, app: o.app ?? null, doneAt: o.doneAt ?? null };
+}
+
 export async function userOut(u: User) {
   return { id: u.id, name: u.name, email: u.email, photo: u.photoKey ? await signGet(u.photoKey, 3600) : null, logo: u.logoKey ? await signGet(u.logoKey, 3600) : null, plan: u.plan, admin: isAdmin(u),
     // The Free plan's 7 days: when they end, and whether the account is locked now (only while billing is enforced).
-    access: { trialEndsAt: u.plan === "trial" ? trialEndsFor(u).toISOString() : null, locked: billingEnforced() && lockedNow(u) } };
+    access: { trialEndsAt: u.plan === "trial" ? trialEndsFor(u).toISOString() : null, locked: billingEnforced() && lockedNow(u) },
+    onboarding: onboardingOf(u) };
 }
 
 export const shortDate = fmtShortDate;

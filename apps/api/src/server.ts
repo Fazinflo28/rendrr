@@ -8,6 +8,7 @@ import { buildMaintenanceServer } from "./maintenance";
 import Fastify from "fastify";
 import account from "./routes/account";
 import billing from "./routes/billing";
+import referrals from "./routes/referrals";
 import admin from "./routes/admin";
 import { ensureAdmins } from "./services/billing";
 import explore from "./routes/explore";
@@ -137,6 +138,7 @@ export async function buildServer() {
 
   await app.register(account);
   await app.register(billing);
+  await app.register(referrals);
   await app.register(admin);
   await app.register(explore);
   await app.register(templates);
