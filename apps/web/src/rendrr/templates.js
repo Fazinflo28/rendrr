@@ -112,7 +112,7 @@ export function TemplatesPage({ creators }) {
   const c = TPL_CATS.find((k) => k[0] === cat); const shown = cat === "all" ? items : items.filter((x) => c[3].includes(x.type));
   const loading = sq.status === "loading" || mq.status === "loading";
   return html`<div class="page wide tpl-page" id="templates-page">
-    <div class="ex-h tpl-h"><h1 class="sr-only">Templates</h1><${TplToggle} value=${src} onChange=${setSrc} /></div>
+    ${creators ? html`<h1 class="sr-only">By creator</h1>` : html`<div class="ex-h tpl-h"><h1 class="sr-only">Templates</h1><${TplToggle} value=${src} onChange=${setSrc} /></div>`}
     ${src === "r" ? html`
       <div class="exp" id="tpPills"><${Marquee} className="exp-mq" label="Kinds of template">${(dup) => TPL_CATS.map(([k, l, ic]) => html`<button key=${k + dup} type="button" role="tab" data-k=${k} tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${cat === k} class=${cat === k ? "on" : ""} onClick=${() => setCat(k)}>${ic ? html`<${SfIcon} name=${ic} />` : html`<${Icon} name="grid" size="22" />`}${l}</button>`)}<//></div>
       ${loading ? html`<${MasonrySkeleton} n=${15} />` : shown.length ? html`<div class="crx-g tpx-g" id="tpxG"><${Masonry} items=${shown} oriOf=${(x) => x.ori} colWidth=${200} gap=${12} cols=${5} render=${(x) => html`<${TplCard} key=${x.id} x=${x} onUse=${x.use} />`} /></div>`
