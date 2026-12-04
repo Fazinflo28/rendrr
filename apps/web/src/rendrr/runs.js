@@ -42,7 +42,7 @@ export function RunningRenders({ user }) {
       // Gone from the list: done or failed. Say which, naming the video and what it was.
       api.renderStatus(id).then((st) => {
         if (st?.status === "done") toast(`${kindOf(r)} ready: ${r.name}`, { icon: "check", tone: "brand", ms: 5000 });
-        else if (st?.status === "failed") toast(`${kindOf(r)} failed: ${r.name}${st.error ? `. ${st.error}` : ""}`, { icon: "alert", ms: 7000 });
+        else if (st?.status === "failed") toast(`${kindOf(r)} failed: ${r.name}. Something went wrong, try again.`, { icon: "alert", ms: 6000 });
       }).catch(() => {});
     }
     for (const r of now) seen.current.set(r.id, r);

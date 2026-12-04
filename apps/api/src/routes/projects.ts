@@ -129,7 +129,8 @@ export default async function projects(app: FastifyInstance) {
     const b = (req.body ?? {}) as { fidelity?: string; frames?: boolean; from?: number; to?: number };
     const fidelity = b.fidelity === "pixel" || b.fidelity === "style" ? b.fidelity : "timing";
     const r = await compareToReference(req.user!.id, { projectId: (req.params as { id: string }).id, fidelity, frames: b.frames !== false, from: typeof b.from === "number" ? b.from : undefined, to: typeof b.to === "number" ? b.to : undefined });
-    return { text: r.text, sheets: r.images ?? [], ...(r.data ?? {}) };
+    // No text: that is the AI's report (with the tools to use); the web shows the verdicts only.
+    return { sheets: r.images ?? [], ...(r.data ?? {}) };
   });
 
   // The same edit in another shape, reframed: a new edit (the Storyboard page draws a storyboard in the shape picked).

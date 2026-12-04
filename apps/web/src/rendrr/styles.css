@@ -2682,9 +2682,15 @@ div.search:not(.pop):not(:focus-within):has(input:placeholder-shown) .input::pla
 .crv-frames img { display: block; width: 100%; border-radius: 8px; background: #000; }
 .crv-frames figcaption { margin-top: 4px; font-size: 11px; color: var(--muted, #9a9ca1); }
 .crv-kf { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.crv-code { display: flex; flex-direction: column; gap: 6px; }
-.crv-code .row { gap: 12px; align-items: flex-start; }
-.crv-code pre { max-height: none; font-size: 11px; }
 @media (max-width: 900px) { .gv.crv { grid-template-columns: 1fr; } }
 .refc .ref-bd[aria-pressed="false"] { color: #fff; background: rgba(0,0,0,.45); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); backdrop-filter: blur(6px); }
 .refc .bt .grow { min-width: 0; }
+
+/* The Breakdown tab: what the edit copies of the reference, and rows listed but not copied. */
+.bd-copy { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.04); }
+.bd-copy b { font-weight: 600; margin-right: 4px; }
+.bd-row.skip { opacity: .45; }
+
+/* Toasts stay small: never wider than a card, and a long message (a raw error) is cut to two lines. */
+.toast { max-width: min(420px, calc(100vw - 32px)); }
+.toast .grow { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

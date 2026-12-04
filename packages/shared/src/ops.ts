@@ -109,7 +109,9 @@ const EDIT_OPS = [
   z.object({ op: z.literal("remove_media"), videoIds: z.array(z.string().min(1).max(80)).min(1).max(50) }),
   // The reference the user (or the AI) attaches for the AI to copy: shown in the editor's Reference monitor, never
   // applied. Kept on the project, not in the edit: the server takes it out of the batch (applyOp refuses it alone).
-  z.object({ op: z.literal("set_reference"), videoId: z.string().min(1).max(80).nullable().optional(), styleId: z.string().min(1).max(80).optional() }),
+  z.object({ op: z.literal("set_reference"), videoId: z.string().min(1).max(80).nullable().optional(), styleId: z.string().min(1).max(80).optional(),
+    /** What the edit copies of the reference video (the user's answer); sent alone it changes only that. */
+    copy: z.object({ zooms: z.boolean(), camera: z.boolean(), framing: z.boolean(), transitions: z.boolean(), captions: z.boolean(), fonts: z.boolean(), colors: z.boolean(), music: z.boolean(), sfx: z.boolean(), pacing: z.boolean() }).partial().strict().optional() }),
   z.object({ op: z.literal("apply_style"), styleId: z.string().max(80), overrides: StyleRulesPatchSchema.optional() }),
   // ---- the sequence ----
   // A clip of any video (default the main footage) into V1: at position `index`, or at edit time `at` (a clip

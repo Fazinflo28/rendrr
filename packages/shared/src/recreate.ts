@@ -25,7 +25,60 @@ export type SpecRow = {
   type?: string; ms?: number; scale?: number; words?: number;
   inKind?: string; inMs?: number; outKind?: string; outMs?: number; easing?: string | null;
   place?: string; color?: string; heightShare?: number; spans?: [number, number][]; texts?: number;
+  /** Listed but not copied (the edit's copy choices, or their default): never missing, its hint says why. */
+  optional?: boolean; skip?: string;
 };
+
+// ---------------------------------------------------------------------------------------------
+// What to copy: the user's choices for one edit (set_reference copy), else a default from the kind of video
+// ---------------------------------------------------------------------------------------------
+/** What can be copied from a reference. zooms: punch-ins and zooms; camera: pans and other whole-frame moves; framing:
+ *  how close the person is; pacing: the cut rhythm (each cut at the same moment). */
+export const COPY_KEYS = ["zooms", "camera", "framing", "transitions", "captions", "fonts", "colors", "music", "sfx", "pacing"] as const;
+export type CopyKey = (typeof COPY_KEYS)[number];
+export type CopyChoices = Partial<Record<CopyKey, boolean>> & { askedAt?: string };
+/** One choice, decided: on or off, and why (the user's choice, or the default and its reason). perScene: decided scene by
+ *  scene (zooms and camera with no choice made: a talking-head scene does not copy them, a graphic or screen does). */
+export type CopyDecision = { on: boolean; why: string; perScene?: boolean };
+export type CopyPlan = Record<CopyKey, CopyDecision>;
+const CAMERA_KEYS: CopyKey[] = ["zooms", "camera", "framing"];
+/** Is t (seconds of the reference) inside a talking-head scene? A style file with no map: its zooms come from the face. */
+function talkingAtOf(f: StyleFile) {
+  const sc = f.map?.scenes;
+  if (!sc?.length) return () => f.map ? f.map.kind === "talking head" : true;
+  return (t: number) => sc.some((s) => s.kind === "talking head" && t >= s.start - 1e-6 && t < s.end);
+}
+/** The edit's copy choices decided. Motion graphics and SaaS (screens, websites, apps) always follow the reference's
+ *  camera; a talking head does not copy its zooms, camera moves or framing unless the user said yes (their framing is not
+ *  the reference's, and a zoom copied 1:1 crops wrongly); everything else is copied unless the user said no. */
+export function copyPlan(f: StyleFile, copy?: CopyChoices | null): CopyPlan {
+  const kind = f.map?.kind ?? (f.zooms ? "talking head" : "mixed");
+  const out = {} as CopyPlan;
+  for (const k of COPY_KEYS) {
+    const c = copy?.[k];
+    if (typeof c === "boolean") { out[k] = { on: c, why: "the user's choice" }; continue; }
+    if (!CAMERA_KEYS.includes(k)) { out[k] = { on: true, why: "copied unless the user says no" }; continue; }
+    if (kind === "talking head" && k !== "framing" && f.map?.scenes?.some((s) => s.kind !== "talking head")) out[k] = { on: true, why: "graphic and screen scenes follow the reference's camera; talking-head scenes do not copy it unless the user says yes", perScene: true };
+    else if (kind === "talking head") out[k] = { on: false, why: "a talking head: not copied unless the user says yes (their framing differs, zooms copied 1:1 crop wrongly)" };
+    else if (kind === "mixed" && k !== "framing") out[k] = { on: true, why: "graphic and screen scenes follow the reference's camera; talking-head scenes do not copy it unless the user says yes", perScene: true };
+    else if (k === "framing") out[k] = { on: kind !== "mixed", why: kind === "mixed" ? "a mix: not copied unless the user says yes" : `a ${kind} video: copied` };
+    else out[k] = { on: true, why: `a ${kind} video: it follows the reference's camera` };
+  }
+  return out;
+}
+/** The choices in words: "copy captions, fonts; not zooms, camera". */
+export function copyWords(c: CopyChoices): string {
+  const on = COPY_KEYS.filter((k) => c[k] === true), off = COPY_KEYS.filter((k) => c[k] === false);
+  return [on.length ? `copy ${on.join(", ")}` : "", off.length ? `not ${off.join(", ")}` : ""].filter(Boolean).join("; ") || "nothing chosen";
+}
+/** Is this row copied? A zoom or camera row by its choice (scene by scene when no choice was made). */
+function rowCopied(r: SpecRow, plan: CopyPlan, talkingAt: (t: number) => boolean): string | null {
+  const key: CopyKey | null = r.kind === "zoom" ? (r.type === "pan" ? "camera" : "zooms") : r.kind === "hit" ? "sfx" : r.kind === "cut" ? "pacing" : r.kind === "caption" ? "captions" : null;
+  if (!key) return null;
+  const d = plan[key];
+  if (d.perScene) return talkingAt(r.start + 0.01) ? `not copied: a talking-head scene (the user did not ask for ${key})` : null;
+  return d.on ? null : `not copied: ${key} off (${d.why})`;
+}
 export type ReferenceSpec = {
   video: StyleFile["video"];
   /** The map's animations (anything that comes, goes or moves on screen, with its easing): checked in the frames. */
@@ -40,6 +93,10 @@ export type ReferenceSpec = {
   notMeasured: string[];
   /** The style file was measured before cuts and caption chunks were kept (analyze_reference again true adds them). */
   old: boolean;
+  /** What the edit copies of the reference (its choices, or the defaults), and the kind of video they came from. */
+  copy: CopyPlan; kind: string; copyAsked: boolean;
+  /** The talking-head scenes (seconds of the reference): where zooms decided scene by scene are not copied. */
+  talking: [number, number][];
 };
 
 /** Seconds a row may be off and still pass (two frames at 25 fps, reanimate's limit). */
@@ -56,7 +113,7 @@ const motionWords = (kind?: string, ms?: number, easing?: string | null) => (!ki
 // The reference's spec
 // ---------------------------------------------------------------------------------------------
 /** The spec of a measured reference (its style file), over the whole of it or from..to (seconds of the reference). */
-export function referenceSpec(f: StyleFile, range: { from?: number; to?: number } = {}): ReferenceSpec {
+export function referenceSpec(f: StyleFile, range: { from?: number; to?: number } = {}, copy?: CopyChoices | null): ReferenceSpec {
   const S = f.video.seconds, from = Math.max(0, Math.min(S, range.from ?? 0)), to = Math.max(from, Math.min(S, range.to ?? S));
   const inside = (a: number, b: number | null = null) => (b == null ? a >= from - 1e-6 && a <= to + 1e-6 : b > from + 1e-6 && a < to - 1e-6);
   const rows: SpecRow[] = [];
@@ -119,11 +176,16 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
   n = 0;
   for (const [a, b, w] of f.captionChunks ?? []) if (inside(a, b)) rows.push({ id: `K${++n}`, kind: "caption", start: a, end: b, words: w, what: `caption chunk, ${w} ${w === 1 ? "word" : "words"}` });
   rows.sort((a, b) => a.start - b.start || order(a.kind) - order(b.kind));
+  // The copy choices: what is not copied stays listed, marked, so the AI sees it and leaves it out.
+  const cp = copyPlan(f, copy), talkingAt = talkingAtOf(f);
+  for (const r of rows) { const why = rowCopied(r, cp, talkingAt); if (why) { r.optional = true; r.skip = why; } }
   // The map times an animation by its first and last moving frame and its length by the frames it moves in (one frame
   // more): the end shown is its start plus that length, so the two agree.
   const animations = (f.map?.animations?.list ?? []).filter((a) => inside(a.start, a.end)).map((a) => ({ start: r3(a.start), end: r3(a.start + a.ms / 1000), ms: a.ms, kind: a.kind, place: placeOfBox(a.box), easing: a.easing }));
   return {
     video: f.video, from: r3(from), to: r3(to), rows, captions: f.captions, old, animations,
+    copy: cp, kind: f.map?.kind ?? (f.zooms ? "talking head" : "mixed"), copyAsked: !!copy && COPY_KEYS.some((k) => typeof copy[k] === "boolean"),
+    talking: (f.map?.scenes ?? []).filter((x) => x.kind === "talking head").map((x): [number, number] => [x.start, x.end]),
     captionNote: ((n) => (n ? `${n.family}${n.weight ? ` ${n.weight}` : ""}${n.color ? ` ${n.color}` : ""}, ${n.use}` : null))(f.notes?.fonts?.find((x) => /caption/i.test(x.use))),
     notMeasured: [
       "what each shot shows and how it is framed (wide, close, b-roll and what it is)",
@@ -176,6 +238,8 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
   const L: string[] = [];
   const ranged = s.from > 0 || s.to < s.video.seconds - 0.01;
   L.push(`RECREATE SPEC of "${s.video.name}" (${s.video.seconds}s, ${s.video.shape}) from style file ${id} "${name}"${ranged ? `: ${s.from}-${s.to}s of it, which is edit time 0-${r2(s.to - s.from)}s (edit time = reference time − ${s.from})` : ""}. Times are seconds of the reference. Every row is a check: compare_to_reference matches the edit to it (±${TIMING_LIMIT} s).`);
+  const on = COPY_KEYS.filter((k) => s.copy[k].on && !s.copy[k].perScene), off = COPY_KEYS.filter((k) => !s.copy[k].on), per = COPY_KEYS.filter((k) => s.copy[k].perScene);
+  L.push(`COPY CHOICES (${s.copyAsked ? "the user's, saved on the edit" : `not asked yet: the defaults for a ${s.kind} video. Before building, ask the user once what to copy (above all the zooms and camera moves of a talking head) and save it with set_reference copy`}): copy ${on.join(", ") || "nothing"}${per.length ? `; scene by scene: ${per.join(", ")} (graphic and screen scenes follow the reference's camera, talking-head scenes do not)` : ""}${off.length ? `; NOT copied: ${off.map((k) => `${k} (${s.copy[k].why})`).join(", ")}` : ""}. Rows marked "not copied" stay listed for you to know; leave them out and the check does not count them.`);
   if (s.old) L.push("(This style file was measured before every cut and caption chunk were kept: only the cuts with a transition are listed. analyze_reference again true measures it again with all of them.)");
   const byKind = (k: SpecKind) => s.rows.filter((r) => r.kind === k);
   const cuts = byKind("cut"), shots = [s.from, ...cuts.map((c) => c.start), s.to].map((t, k, a) => (k ? r2(t - a[k - 1]) : 0)).slice(1);
@@ -183,7 +247,7 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
   const timed = s.rows.filter((r) => r.kind !== "caption");
   if (timed.length) {
     L.push("TIMELINE (id | at | until | what | how to make it):");
-    for (const r of timed) L.push(`${r.id} | ${r.start.toFixed(2)} | ${r.end != null ? r.end.toFixed(2) : "–"} | ${r.what} | ${hint(r)}`);
+    for (const r of timed) L.push(`${r.id} | ${r.start.toFixed(2)} | ${r.end != null ? r.end.toFixed(2) : "–"} | ${r.what} | ${r.optional ? r.skip : hint(r)}`);
   } else L.push("TIMELINE: nothing measured but the captions (no cuts, texts, zooms or hits found).");
   if (s.animations.length) L.push(`ANIMATIONS (${s.animations.length}, from the map; the preview's frames check them): ${s.animations.slice(0, 80).map((a) => `${a.start.toFixed(2)}-${a.end.toFixed(2)} ${a.kind} at the ${a.place} ${a.ms} ms${a.easing ? ` ${a.easing}` : ""}`).join("; ")}${s.animations.length > 80 ? " ..." : ""}.`);
   const caps = byKind("caption");
@@ -328,6 +392,8 @@ export function checkAgainstReference(plan: RenderPlan, spec: ReferenceSpec, fid
     // A text that comes back (a logo) first: it takes the edit's texts on its times before one-off texts are matched.
     const rs = ref.filter((r) => r.kind === kind).sort((a, b) => (a.spans ? 0 : 1) - (b.spans ? 0 : 1) || a.start - b.start), es = edit.filter((r) => r.kind === kind);
     for (const r of rs) {
+      // Not copied (the copy choices): neither missing nor matched; an edit row near it is not extra either.
+      if (r.optional) { for (const e of es) if (!used.has(e) && Math.abs(e.start - r.start) <= MATCH_WINDOW) used.add(e); continue; }
       if (isOwn(r)) {
         // The footage's own cut is in the edit's rows too (read from its scene cuts): that one is this.
         if (kind === "cut") { const e = es.find((x) => !used.has(x) && Math.abs(x.start - r.start) <= TIMING_LIMIT); if (e) used.add(e); }
@@ -342,16 +408,19 @@ export function checkAgainstReference(plan: RenderPlan, spec: ReferenceSpec, fid
       for (const e of es) if (!used.has(e) && Math.abs(e.start - r.start) <= MATCH_WINDOW && (!best || cost(e) < cost(best))) best = e;
       if (!best) { rows.push({ ref: r, edit: null, dStart: null, dEnd: null, verdict: "missing", why: [`nothing in the edit within ${MATCH_WINDOW} s`], fix: hint(r) }); continue; }
       used.add(best);
-      rows.push(judge(r, best, fidelity));
+      rows.push(judge(spec.copy && !spec.copy.transitions.on && r.kind === "cut" ? { ...r, type: best.type, ms: best.ms } : r, best, fidelity));
     }
-    for (const e of es) if (!used.has(e)) rows.push({ ref: null, edit: e, dStart: null, dEnd: null, verdict: "extra", why: [`the reference has no ${kind === "hit" ? "sound hit" : kind} near ${e.start.toFixed(2)} s`],
+    // An edit's own zooms when zooms are not copied are the user's to add: never "too many".
+    const zoomFree = (e: SpecRow) => { const d = spec.copy?.[e.type === "pan" ? "camera" : "zooms"]; return !!d && (!d.on || (!!d.perScene && (spec.talking ?? []).some(([a, b]) => e.start + off >= a && e.start + off < b))); };
+    const free = (e: SpecRow) => (kind === "zoom" && zoomFree(e)) || (kind === "hit" && !!spec.copy && !spec.copy.sfx.on) || (kind === "cut" && !!spec.copy && !spec.copy.pacing.on);
+    for (const e of es) if (!used.has(e) && !free(e)) rows.push({ ref: null, edit: e, dStart: null, dEnd: null, verdict: "extra", why: [`the reference has no ${kind === "hit" ? "sound hit" : kind} near ${e.start.toFixed(2)} s`],
       fix: kind === "cut" ? (e.type === "footage" ? "the clip's own footage cuts here: play a stretch of it without that cut, or another clip" : "join the clips either side (no cut here)") : kind === "text" ? "delete this text or move it" : kind === "zoom" ? "take this zoom off" : kind === "hit" ? "take this sound effect off" : "" });
   }
   rows.sort((a, b) => (a.ref ?? a.edit)!.start - (b.ref ?? b.edit)!.start);
 
   // Captions: they follow the words said, so with other footage their rhythm is what can match.
   const rc = ref.filter((r) => r.kind === "caption"), ec = edit.filter((r) => r.kind === "caption");
-  if (fidelity !== "pixel" && (rc.length || ec.length)) {
+  if (fidelity !== "pixel" && (rc.length || ec.length) && spec.copy?.captions?.on !== false) {
     const len = (xs: SpecRow[]) => median(xs.map((x) => (x.end ?? x.start) - x.start));
     const words = (xs: SpecRow[]) => median(xs.map((x) => x.words ?? 0));
     if (!rc.length || !ec.length) habits.push({ what: "captions", ref: rc.length ? `${rc.length} chunks` : "none", edit: ec.length ? `${ec.length} chunks` : "none", pass: false });
@@ -364,6 +433,7 @@ export function checkAgainstReference(plan: RenderPlan, spec: ReferenceSpec, fid
   if (fidelity === "style") {
     const perMin = (xs: SpecRow[], len: number) => (xs.length / Math.max(1, len)) * 60;
     for (const [what, kind, tol] of [["cuts a minute", "cut", 0.15], ["texts a minute", "text", 0.25], ["zooms a minute", "zoom", 0.25], ["sound hits a minute", "hit", 0.25]] as const) {
+      if ((kind === "zoom" && spec.copy && !spec.copy.zooms.on && !spec.copy.zooms.perScene) || (kind === "hit" && spec.copy && !spec.copy.sfx.on) || (kind === "cut" && spec.copy && !spec.copy.pacing.on)) continue;
       const a = perMin(ref.filter((r) => r.kind === kind), refLen), b = perMin(edit.filter((r) => r.kind === kind), editLen);
       habits.push({ what, ref: a.toFixed(1), edit: b.toFixed(1), pass: Math.abs(b - a) <= Math.max(1, a * tol) });
     }

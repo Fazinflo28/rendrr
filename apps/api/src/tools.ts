@@ -34,7 +34,7 @@ import { waveformPng } from "./services/waveform";
 import { testGraphic } from "./services/testGraphic";
 import { graphicUploadLink, rerecordFirst, resolveGraphic, saveGraphic } from "./services/graphicCode";
 import { listMotionTemplates, recreateMotionTemplate, saveMotionTemplate, templateOf } from "./services/motionTemplates";
-import { motionTemplateText } from "@rendrr/shared";
+import { motionTemplateText, copyWords, type CopyChoices } from "@rendrr/shared";
 import { addLibraryItem, getLibraryItem, listLibrary, searchIcons, withIcons } from "./services/library";
 import { analyzeReference, styleFileLines, styleFileOut } from "./services/styleFiles";
 import { openProjects } from "./services/claudeApp";
@@ -170,7 +170,9 @@ async function binLine(userId: string, tl: Timeline): Promise<string[]> {
 function referenceLine(ref: ReferenceRef | null): string | null {
   if (!ref) return null;
   const how = ref.kind === "style" ? `style ${ref.id} "${ref.name}" (get_style)` : `${ref.kind === "recipe" ? "recipe" : "reference video"} ${ref.id} "${ref.name}" (get_footage)`;
-  return `Reference the user attached, not applied: ${how}. Read it and make your own edits.`;
+  const copy = (ref as ReferenceRef & { copy?: CopyChoices }).copy;
+  const asked = ref.kind === "video" ? (copy ? ` What to copy (the user's answer): ${copyWords(copy)}.` : " What to copy is not asked yet: ask the user once (zooms and camera moves above all), then set_reference copy {...}; get_style spec shows the defaults.") : "";
+  return `Reference the user attached, not applied: ${how}. Read it and make your own edits.${asked}`;
 }
 
 /** Rules a style saved by an AI starts from: nothing cut, clean captions, no zooms, no music. */
@@ -205,9 +207,19 @@ async function applyEdits(c: Ctx, projectId: string, edits: EditOp[], note: stri
   const refs = edits.filter((e) => e.op === "set_reference") as Extract<EditOp, { op: "set_reference" }>[];
   let refText = "";
   for (const r of refs) {
+    // copy alone: the user's answer to what to copy, kept on the reference already attached.
+    if (r.copy && !r.videoId && r.videoId !== null && !r.styleId) {
+      const cur = (await getOwnedProject(c.userId, projectId)).reference as (ReferenceRef & { copy?: CopyChoices }) | null;
+      if (cur?.kind !== "video") throw new AppError("set_reference copy needs a reference video on the edit: set_reference videoId first (with copy in the same edit).");
+      const copy: CopyChoices = { ...(cur.copy ?? {}), ...r.copy, askedAt: new Date().toISOString() };
+      await prisma.project.update({ where: { id: projectId }, data: { reference: { ...cur, copy } as unknown as Prisma.InputJsonValue } });
+      refText = `Copy choices saved: ${copyWords(copy)}.`;
+      continue;
+    }
     const ref = r.videoId ? await resolveReference(c.userId, { kind: "video", id: r.videoId }) : r.styleId ? await resolveReference(c.userId, { kind: "style", id: r.styleId }) : null;
-    await prisma.project.update({ where: { id: projectId }, data: { reference: ref ? (ref as unknown as Prisma.InputJsonValue) : Prisma.DbNull } });
-    refText = ref ? `Reference set: ${ref.kind === "video" ? "video" : "style"} "${ref.name}" (shown in the editor's Reference monitor, never applied).` : "Reference taken off.";
+    const withCopy = ref && ref.kind === "video" && r.copy ? { ...ref, copy: { ...r.copy, askedAt: new Date().toISOString() } } : ref;
+    await prisma.project.update({ where: { id: projectId }, data: { reference: withCopy ? (withCopy as unknown as Prisma.InputJsonValue) : Prisma.DbNull } });
+    refText = ref ? `Reference set: ${ref.kind === "video" ? "video" : "style"} "${ref.name}" (shown in the editor's Reference monitor, never applied).${ref.kind === "video" ? (r.copy ? ` Copy choices saved: ${copyWords(r.copy)}.` : " Ask the user what to copy (zooms and camera moves above all; get_style spec shows the defaults), then set_reference copy {...}.") : ""}` : "Reference taken off.";
   }
   edits = edits.filter((e) => e.op !== "set_reference");
   if (refs.length && !edits.length) return { text: refText, data: { version: p0.currentVersion } };

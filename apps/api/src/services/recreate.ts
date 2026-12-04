@@ -5,7 +5,7 @@
 import { AppError, enqueue, getText, headObject, newRedis, notFound, signGet, type FramesJob } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import {
-  PREFIX, QUEUES, STYLE_FILE_VERSION, checkAgainstReference, checkText, compareKey, compareText, filmstripKey, referenceSpec, specText, withFrames,
+  PREFIX, QUEUES, STYLE_FILE_VERSION, checkAgainstReference, checkText, compareKey, compareText, filmstripKey, referenceSpec, COPY_KEYS, type CopyChoices, specText, withFrames,
   type CompareReport, type FilmstripManifest, type Fidelity, type ReferenceCheck, type Snapshot, type StyleFile, type Transcript,
 } from "@rendrr/shared";
 import { planRender, type RenderPlan, type SourceInfo } from "@rendrr/shared/renderPlan";
@@ -118,12 +118,18 @@ export async function planOf(userId: string, p: { id: string; videoId: string; t
 
 export type ComparedOut = { text: string; images?: string[]; data?: { check: ReferenceCheck | null; report: CompareReport | null; styleFileId: string | null; renderId: string | null; pending?: boolean } };
 
+/** The edit's copy choices (set_reference copy), when its reference is this video. */
+function copyOf(p: { reference: unknown }, videoId: string): CopyChoices | null {
+  const r = p.reference as { kind?: string; id?: string; copy?: CopyChoices } | null;
+  return r?.kind === "video" && r.id === videoId ? r.copy ?? null : null;
+}
+
 export async function compareToReference(userId: string, i: { projectId: string; referenceId?: string; fidelity?: Fidelity; from?: number; to?: number; renderId?: string; frames?: boolean }): Promise<ComparedOut> {
   const p = await getOwnedProject(userId, i.projectId);
   const fidelity = i.fidelity ?? "timing";
   const ref = await referenceOf(userId, p, i.referenceId);
   if (!ref.file) return { text: `"${ref.name}" is being measured first (the spec comes from its measurements): ${ref.note}\ncompare_to_reference again once it is ready.`, data: { check: null, report: null, styleFileId: null, renderId: null, pending: true } };
-  const spec = referenceSpec(ref.file.data, { from: i.from, to: i.to });
+  const spec = referenceSpec(ref.file.data, { from: i.from, to: i.to }, copyOf(p, ref.videoId));
   const L: string[] = [];
   // 1. The edit's plan against the spec: every row, nothing rendered.
   let check: ReferenceCheck | null = null;
@@ -178,7 +184,7 @@ export async function referenceCheckLine(userId: string, p: { id: string; videoI
     const f = await prisma.styleFile.findFirst({ where: { userId, videoId: r.id, status: "ready" }, orderBy: { createdAt: "desc" } });
     const v = f ? await prisma.video.findUnique({ where: { id: r.id }, select: { name: true } }) : null;
     if (!f || !v) return "";
-    const spec = referenceSpec(f.data as unknown as StyleFile);
+    const spec = referenceSpec(f.data as unknown as StyleFile, {}, copyOf(p, r.id));
     // A recreation of the whole reference is about as long as it; a much shorter edit is in its style, so habits only.
     const { plan, sceneCuts } = await planOf(userId, p);
     const fidelity: Fidelity = Math.abs(plan.outputSeconds - spec.to) <= Math.max(1, spec.to * 0.1) ? "timing" : "style";
@@ -190,7 +196,15 @@ export async function referenceCheckLine(userId: string, p: { id: string; videoI
 // ---------------------------------------------------------------------------------------------
 // The editor's Breakdown tab (the Reference monitor): the reference's spec, measured on request, and the check
 // ---------------------------------------------------------------------------------------------
-export type BreakdownOut = { reference: { id: string; name: string } | null; status: "none" | "measuring" | "ready" | "failed"; progress: number; error: string | null; styleFileId: string | null; spec: ReturnType<typeof referenceSpec> | null };
+/** What the web shows of a spec: plain rows (when, what kind, what) and nothing else. The full spec (how each row is
+ *  made, its easing, the tools to use) is the AI's only, over MCP (get_style spec, compare_to_reference). */
+export type WebSpec = { rows: { id: string; kind: string; start: number; end: number | null; what: string; copied: boolean }[]; copying: string[]; notCopying: string[]; asked: boolean };
+const webSpec = (f: StyleFile, copy: CopyChoices | null): WebSpec => {
+  const s = referenceSpec(f, {}, copy);
+  return { rows: s.rows.map((r) => ({ id: r.id, kind: r.kind, start: r.start, end: r.end, what: r.what, copied: !r.optional })),
+    copying: COPY_KEYS.filter((k) => s.copy[k].on), notCopying: COPY_KEYS.filter((k) => !s.copy[k].on), asked: s.copyAsked };
+};
+export type BreakdownOut = { reference: { id: string; name: string } | null; status: "none" | "measuring" | "ready" | "failed"; progress: number; error: string | null; styleFileId: string | null; spec: WebSpec | null };
 export async function breakdownOf(userId: string, projectId: string): Promise<BreakdownOut> {
   const p = await getOwnedProject(userId, projectId);
   const r = p.reference as { kind?: string; id?: string; name?: string } | null;
@@ -200,8 +214,8 @@ export async function breakdownOf(userId: string, projectId: string): Promise<Br
   const f = await prisma.styleFile.findFirst({ where: { userId, videoId: v.id }, orderBy: { createdAt: "desc" } });
   const ready = f?.status === "ready" ? f : await prisma.styleFile.findFirst({ where: { userId, videoId: v.id, status: "ready" }, orderBy: { createdAt: "desc" } });
   const ref = { id: v.id, name: v.name };
-  if (f && f.status !== "ready" && f.status !== "failed" && (!ready || ready.createdAt < f.createdAt)) return { reference: ref, status: "measuring", progress: f.progress, error: null, styleFileId: f.id, spec: ready ? referenceSpec(ready.data as unknown as StyleFile) : null };
-  if (ready) return { reference: ref, status: "ready", progress: 100, error: null, styleFileId: ready.id, spec: referenceSpec(ready.data as unknown as StyleFile) };
+  if (f && f.status !== "ready" && f.status !== "failed" && (!ready || ready.createdAt < f.createdAt)) return { reference: ref, status: "measuring", progress: f.progress, error: null, styleFileId: f.id, spec: ready ? webSpec(ready.data as unknown as StyleFile, copyOf(p, v.id)) : null };
+  if (ready) return { reference: ref, status: "ready", progress: 100, error: null, styleFileId: ready.id, spec: webSpec(ready.data as unknown as StyleFile, copyOf(p, v.id)) };
   if (f?.status === "failed") return { reference: ref, status: "failed", progress: 0, error: f.error, styleFileId: f.id, spec: null };
   return { reference: ref, status: "none", progress: 0, error: null, styleFileId: null, spec: null };
 }

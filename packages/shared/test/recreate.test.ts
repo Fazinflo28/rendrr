@@ -48,6 +48,8 @@ function edit(extra: (ids: string[]) => Op[] = () => []): Snapshot {
   if (text) s = applyOp(s, { op: "set_keyframes", track: "v3", clipId: text.id, keys: [{ t: 0, x: -0.4 }, { t: 0.3, x: 0 }] } as never, ctx).snap;
   return s;
 }
+/** The user said yes to the zooms and camera moves (a talking head does not copy them otherwise). */
+const YES = { zooms: true, camera: true };
 const plan = (s: Snapshot) => planRender({ kind: "preview", snapshot: s, transcript: [], source, videoId: "v" });
 
 describe("the reference's spec", () => {
@@ -75,7 +77,7 @@ describe("the reference's spec", () => {
       sfx: { list: [{ t: 9.95, kind: "whoosh", ms: 300, db: -14, jumpDb: 10, near: [10, "cut"] }] },
       animations: { list: [{ start: 5, end: 5.3, ms: 300, kind: "slide in", box: [0.1, 0.1, 0.3, 0.05], easing: "ease-out" }] },
     } } as unknown as StyleFile;
-    const s = referenceSpec(withMap);
+    const s = referenceSpec(withMap, {}, YES);
     expect(s.rows.filter((r) => r.kind === "zoom").map((r) => [r.start, r.end, r.type, r.scale ?? null, r.easing])).toEqual([[2, null, "punch", 1.2, "ease-out"], [12, 14, "pan", null, "linear"]]);
     expect(s.rows.filter((r) => r.kind === "hit").map((r) => [r.start, r.type])).toEqual([[9.95, "whoosh"]]);
     const t = specText("sf1", "Ref", s);
@@ -113,7 +115,7 @@ describe("the edit checked against the spec (nothing rendered)", () => {
     expect(planRows(plan(one)).filter((r) => r.kind === "cut")).toEqual([]);
   });
   it("built to the spec: every row passes (the captions are a habit: off here, so that one fails)", () => {
-    const c = checkAgainstReference(plan(edit()), referenceSpec(sf));
+    const c = checkAgainstReference(plan(edit()), referenceSpec(sf, {}, YES));
     const fails = c.rows.filter((r) => r.verdict !== "pass");
     expect(fails.map((r) => `${r.ref?.id ?? r.edit?.id} ${r.verdict} ${r.why.join("; ")}`)).toEqual(["H1 missing nothing in the edit within 0.5 s"]);
     expect(c.length).toEqual({ ref: 30, edit: 30, pass: true });
@@ -125,14 +127,14 @@ describe("the edit checked against the spec (nothing rendered)", () => {
     expect(t).toMatch(/^Result: 5 pass, 0 fail, 1 missing, 0 extra; 0 of 1 habits/m);
   });
   it("without the captions and the hit in the spec, the same edit passes", () => {
-    const s = referenceSpec({ ...sf, captions: null, captionChunks: [], sound: null });
+    const s = referenceSpec({ ...sf, captions: null, captionChunks: [], sound: null }, {}, YES);
     const c = checkAgainstReference(plan(edit()), s);
     expect(c.counts).toEqual({ pass: 5, fail: 0, missing: 0, extra: 0 });
     expect(c.pass).toBe(true);
     expect(checkText("Ref", c)).toMatch(/the edit matches the spec\.$/);
   });
   it("a cut 0.2 s late, a text gone, a zoom too many: each named with its error and the fix", () => {
-    const s = referenceSpec({ ...sf, captions: null, captionChunks: [], sound: null });
+    const s = referenceSpec({ ...sf, captions: null, captionChunks: [], sound: null }, {}, YES);
     // The first cut moved: the first clip 0.2 s longer; a zoom at 2 s; the text deleted.
     const base = edit((ids) => [{ op: "trim_clip", track: "v1", clipId: ids[0], start: 0, end: 10.2 }, { op: "add_zoom", start: 2, end: 3, scale: 1.4, edit: true }] as Op[]);
     const textId = (base.timeline.tracks as unknown as { v3: { id: string; kind?: string }[] }).v3.find((c) => c.kind === "text")!.id;
@@ -145,10 +147,68 @@ describe("the edit checked against the spec (nothing rendered)", () => {
     expect(c.pass).toBe(false);
   });
   it("style: habits only (cuts a minute, shot length, texts, zooms, transitions), no row by row", () => {
-    const c = checkAgainstReference(plan(edit()), referenceSpec(sf), "style");
+    const c = checkAgainstReference(plan(edit()), referenceSpec(sf, {}, YES), "style");
     expect(c.rows).toEqual([]);
     expect(c.habits.map((h) => h.what)).toEqual(["captions", "cuts a minute", "texts a minute", "zooms a minute", "sound hits a minute", "average shot", "transitions that are not plain cuts"]);
     expect(c.habits.find((h) => h.what === "cuts a minute")).toMatchObject({ ref: "4.0", edit: "4.0", pass: true });
+  });
+});
+
+describe("what to copy (the edit's copy choices, else the defaults by kind of video)", () => {
+  const noCaps = { ...sf, captions: null, captionChunks: [], sound: null } as StyleFile;
+  it("a talking head: its zooms are listed but not copied, and an edit without them passes", () => {
+    const s = referenceSpec(noCaps);
+    expect(s.kind).toBe("talking head");
+    expect(s.copy.zooms).toMatchObject({ on: false });
+    expect(s.copyAsked).toBe(false);
+    const zs = s.rows.filter((r) => r.kind === "zoom");
+    expect(zs.length).toBeGreaterThan(0);
+    expect(zs.every((r) => r.optional)).toBe(true);
+    const t = specText("sf1", "Ref", s);
+    expect(t).toMatch(/^COPY CHOICES \(not asked yet: the defaults for a talking head video\. Before building, ask the user once/m);
+    expect(t).toMatch(/^Z1 \| .* \| not copied: zooms off/m);
+    // An edit with no zooms at all: nothing missing.
+    const bare = edit((ids) => [{ op: "set_framing", clipIds: [ids[1], ids[2]], scale: 1 }] as Op[]);
+    const noZoom = applyOp(bare, { op: "batch", ops: [] } as never, ctx).snap;
+    const c = checkAgainstReference(plan(noZoom), s);
+    expect(c.rows.filter((r) => r.verdict === "missing")).toEqual([]);
+  });
+  it("zooms off: the user's own zoom is not counted too many", () => {
+    const s = referenceSpec(noCaps, {}, { zooms: false });
+    const withZoom = edit(() => [{ op: "add_zoom", start: 2, end: 3, scale: 1.4, edit: true }] as Op[]);
+    const c = checkAgainstReference(plan(withZoom), s);
+    expect(c.rows.filter((r) => r.verdict === "extra")).toEqual([]);
+    expect(c.counts).toEqual({ pass: 3, fail: 0, missing: 0, extra: 0 });
+    expect(c.pass).toBe(true);
+    expect(s.copyAsked).toBe(true);
+  });
+  it("zooms on (the user said yes): a missing zoom fails as before", () => {
+    const s = referenceSpec(noCaps, {}, YES);
+    const bare = edit((ids) => [{ op: "set_framing", clipIds: [ids[1], ids[2]], scale: 1 }] as Op[]);
+    const c = checkAgainstReference(plan(bare), s);
+    expect(c.rows.some((r) => r.ref?.kind === "zoom" && r.verdict === "missing")).toBe(true);
+    expect(c.pass).toBe(false);
+  });
+  it("motion graphics follow the reference's camera: copied without asking, and a missing move fails", () => {
+    const mg = { ...noCaps, zooms: null, map: { kind: "motion graphics", scenes: [{ start: 0, end: 30, sec: 30, kind: "graphic / screen", colours: [], says: "", moves: 1, animations: 0 }],
+      camera: { list: [{ start: 12, end: 13.5, ms: 1500, kind: "zoom in", zoom: 1.25, pan: [0, 0], easing: "ease-in-out", pace: "even" }] } } } as unknown as StyleFile;
+    const s = referenceSpec(mg);
+    expect(s.copy.zooms).toMatchObject({ on: true });
+    expect(s.copy.camera).toMatchObject({ on: true });
+    expect(s.rows.find((r) => r.kind === "zoom")).toMatchObject({ start: 12, type: "slow" });
+    expect(s.rows.find((r) => r.kind === "zoom")!.optional).toBeUndefined();
+    const c = checkAgainstReference(plan(edit((ids) => [{ op: "set_framing", clipIds: [ids[1], ids[2]], scale: 1 }] as Op[])), s);
+    expect(c.rows.find((r) => r.ref?.kind === "zoom")?.verdict).toBe("missing");
+  });
+  it("a mix: graphic scenes follow the camera, talking-head scenes do not", () => {
+    const mix = { ...noCaps, zooms: null, map: { kind: "mixed", scenes: [{ start: 0, end: 10, sec: 10, kind: "talking head" }, { start: 10, end: 30, sec: 20, kind: "graphic / screen" }],
+      camera: { list: [{ start: 2, end: 2.1, ms: 100, kind: "zoom in", zoom: 1.2, pan: [0, 0], easing: "ease-out", pace: "fast" }, { start: 15, end: 16.5, ms: 1500, kind: "pan left", zoom: 1, pan: [-0.2, 0], easing: "ease-in-out", pace: "even" }] } } } as unknown as StyleFile;
+    const s = referenceSpec(mix);
+    const [a, b] = s.rows.filter((r) => r.kind === "zoom");
+    expect(a.optional).toBe(true);
+    expect(a.skip).toMatch(/talking-head scene/);
+    expect(b.optional).toBeUndefined();
+    expect(specText("m", "Mix", s)).toMatch(/scene by scene: zooms, camera/);
   });
 });
 

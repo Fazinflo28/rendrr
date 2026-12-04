@@ -6,7 +6,7 @@
 import { randomInt } from "node:crypto";
 import { AppError, copyObject, getText, listPrefix, notFound, signGet } from "@rendrr/core";
 import { prisma, Prisma, type CreatorReference, type Video } from "@rendrr/db";
-import { PREFIX, publicBreakdown, referenceSpec, type FilmstripManifest, type StyleFile } from "@rendrr/shared";
+import { PREFIX, publicBreakdown, type FilmstripManifest, type StyleFile } from "@rendrr/shared";
 import { analyzeReference } from "./styleFiles";
 import { createWaitingEdit } from "./projects";
 
@@ -180,7 +180,7 @@ export async function seedCreatorRefs(): Promise<number> {
 }
 
 /** The side panel of one By creator video (open to everyone): its details, the full breakdown, its frames (the key
- *  frames and the filmstrip's contact sheets) and its recreate spec as code (every cut, text, zoom and sound as rows). */
+ *  frames and the filmstrip's contact sheets). Never the recreate spec: that code is for the AI only (get_style over MCP). */
 export async function creatorRefDetail(code: string) {
   const r = await findRef(code);
   const v = r.video;
@@ -206,7 +206,6 @@ export async function creatorRefDetail(code: string) {
     width: v.width, height: v.height, fps: v.fps,
     status: data ? "ready" : "measuring",
     breakdown: data ? publicBreakdown(data) : null,
-    spec: data ? referenceSpec(data) : null,
     frames, sheets,
   };
 }

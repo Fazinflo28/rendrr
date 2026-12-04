@@ -1080,16 +1080,15 @@ const gvFlip = (el, from) => {
 // the arrow keys for the next or last one, Esc or Back to close. The address carries ?v=<id>, so a link opens it.
 // Opened from a card, the video grows out of that card, and shrinks back into it on close.
 /** A By creator video opened: it plays on the left; the right panel has its details, Recreate and Copy video ID, then
- *  the full breakdown, its frames (the filmstrip's contact sheets and the key frames) and its recreate spec as code. */
+ *  the full breakdown and its frames (the filmstrip's contact sheets and the key frames). The recreate code is never
+ *  shown: only the AI reads it, through MCP. */
 function CreatorRefViewer({ r, onClose, onRecreate, onCopy, busy }) {
-  const toast = useToast();
   const q = useAsync(() => api.creatorRef(r.id), [r.id]);
   const d = q.data ? { ...r, ...q.data } : r;
   const [tab, setTab] = useState("breakdown");
   useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
   useEffect(() => { const o = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = o; }; }, []);
-  const code = d.spec ? JSON.stringify(d.spec, null, 2) : "";
-  const tabs = [["breakdown", "Breakdown"], ["frames", "Frames"], ["code", "Code"]];
+  const tabs = [["breakdown", "Breakdown"], ["frames", "Frames"]];
   return html`<div class="gv crv" role="dialog" aria-modal="true" aria-label=${d.title} id="creator-ref-viewer" data-ref=${d.id}>
     <div class="gv-bg" aria-hidden="true">${d.poster && html`<img src=${d.poster} alt="" />`}</div>
     <div class="gv-stage" onClick=${(e) => e.target === e.currentTarget && onClose()}>
@@ -1107,13 +1106,10 @@ function CreatorRefViewer({ r, onClose, onRecreate, onCopy, busy }) {
       ${q.status === "loading" ? html`<${Skeleton} rows=${5} card=${false} />`
         : q.status === "error" ? html`<p class="t-small muted">${q.error?.message || "The details did not load."}</p>`
         : tab === "breakdown" ? (d.breakdown ? html`<${Breakdown} g=${{ id: d.id }} data=${{ status: "ready", breakdown: d.breakdown }} />` : html`<p class="t-small muted">Rendrr is still breaking this video down.</p>`)
-        : tab === "frames" ? html`<div class="crv-frames" id="crv-frames">
+        : html`<div class="crv-frames" id="crv-frames">
             ${d.sheets?.length > 0 && html`<p class="t-small muted">The whole video frame by frame, each frame labelled with its time.</p>${d.sheets.map((x, i) => html`<figure key=${i} class="crv-sheet"><img src=${x.url} alt=${`Frames ${x.from.toFixed(1)} to ${x.to.toFixed(1)} s`} loading="lazy" /><figcaption>${x.from.toFixed(1)}s to ${x.to.toFixed(1)}s</figcaption></figure>`)}`}
             ${d.frames?.length > 0 && html`<p class="t-small muted">Key frames</p><div class="crv-kf">${d.frames.map((f) => html`<figure key=${f.t}><img src=${f.url} alt=${`Frame at ${f.t} s`} loading="lazy" /><figcaption>${f.t.toFixed(1)}s</figcaption></figure>`)}</div>`}
-            ${!d.sheets?.length && !d.frames?.length && html`<p class="t-small muted">No frames yet.</p>`}</div>`
-        : html`<div class="crv-code" id="crv-code">
-            <div class="row between"><p class="t-small muted">Every cut, text, zoom and sound of this video as timed rows. Any AI can recreate it from this.</p><${Btn} size="xs" kind="secondary" icon="copy" onClick=${() => { copyText(code); toast("Code copied", { icon: "check", tone: "brand" }); }}>Copy<//></div>
-            ${code ? html`<pre class="mt-code">${code}</pre>` : html`<p class="t-small muted">Not broken down yet.</p>`}</div>`}
+            ${!d.sheets?.length && !d.frames?.length && html`<p class="t-small muted">No frames yet.</p>`}</div>`}
     </aside>
   </div>`;
 }

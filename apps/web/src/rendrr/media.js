@@ -52,6 +52,8 @@ export function SourceMonitor({ projectId, reference, source, onCloseSource, onC
   </section>`;
 }
 
+const COPY_WORD = { zooms: "zooms", camera: "camera moves", framing: "framing", transitions: "transitions", captions: "captions", fonts: "fonts", colors: "colours", music: "music", sfx: "sound effects", pacing: "cut timing" };
+const copyWord = (k) => COPY_WORD[k] || k;
 const KIND_WORD = { cut: "Cut", text: "Text", zoom: "Camera", hit: "Sound", caption: "Caption", picture: "Shot" };
 /** The reference's spec, measured on request (analyze_reference), and the edit checked against it (compare_to_reference). */
 function Breakdown({ projectId, onSeek }) {
@@ -82,13 +84,15 @@ function Breakdown({ projectId, onSeek }) {
       <div class="row" style="gap:4px">${b.status === "measuring" && html`<span class="t-small muted">Measuring again ${b.progress}%</span>`}
         <${Btn} size="xs" kind="quiet" id="breakdown-again" title="Measure the reference again" onClick=${() => start(true)}>Again<//>
         <${Btn} size="xs" icon="check" id="breakdown-check" disabled=${checking} onClick=${runCheck}>${checking ? "Checking…" : "Check my edit"}<//></div></div>
+    ${b.spec.copying && html`<div class="bd-copy t-small" id="breakdown-copy" title=${b.spec.asked ? "What you chose to copy" : "Not chosen yet: your AI asks you before it edits"}>
+      <span><b>Copying</b> ${b.spec.copying.map(copyWord).join(", ") || "nothing"}</span>${b.spec.notCopying.length > 0 && html`<span class="muted"><b>Not copying</b> ${b.spec.notCopying.map(copyWord).join(", ")}</span>`}${!b.spec.asked && html`<span class="muted">(defaults)</span>`}</div>`}
     ${err && html`<span class="t-small" style="color:#ff6b5e">${err}</span>`}
     ${c && html`<div class="bd-sum" id="breakdown-result"><b>${c.pass ? "Your edit matches the reference" : `${c.counts.pass} match · ${c.counts.fail} off · ${c.counts.missing} missing · ${c.counts.extra} extra`}</b>
       <span class="t-small muted">Length ${c.length.edit.toFixed(1)}s of ${c.length.ref.toFixed(1)}s${c.habits?.length ? " · " + c.habits.map((h) => `${h.what} ${h.pass ? "✓" : "✗"}`).join(" · ") : ""}</span>
       ${check.report && html`<span class="t-small muted" id="breakdown-frames">Preview frames: ${check.report.cuts.pairs.filter((p) => p.errorS != null && Math.abs(p.errorS) <= 0.08).length} of ${check.report.cuts.pairs.length} cuts on time, ${(check.report.meanMismatch * 100).toFixed(1)}% of pixels differ</span>`}
       ${check.sheets?.length > 0 && html`<div class="bd-sheets">${check.sheets.map((u, k) => html`<button key=${u} class="bd-sheet" aria-label=${"Comparison sheet " + (k + 1)} onClick=${() => setBig(u)}><img src=${u} alt="" /></button>`)}</div>`}</div>`}
-    <div class="bd-list" role="list">${rows.map((r) => html`<button key=${r.id} role="listitem" class=${"bd-row" + (verdicts.get(r.id) ? " " + verdicts.get(r.id).verdict : "")} data-row=${r.id} title=${"Go to " + fmtTime(r.start)} onClick=${() => onSeek(r.start)}>
-        <span class="bd-t">${fmtTime(r.start)}</span><span class="bd-k">${KIND_WORD[r.kind] || r.kind}</span><span class="bd-w">${r.what}${verdicts.get(r.id)?.shown ? html` <i class="muted">· ${verdicts.get(r.id).shown}</i>` : ""}</span>${chip(verdicts.get(r.id))}</button>`)}
+    <div class="bd-list" role="list">${rows.map((r) => html`<button key=${r.id} role="listitem" class=${"bd-row" + (verdicts.get(r.id) ? " " + verdicts.get(r.id).verdict : "") + (r.copied === false ? " skip" : "")} data-row=${r.id} title=${(r.copied === false ? "Listed, not copied. " : "") + "Go to " + fmtTime(r.start)} onClick=${() => onSeek(r.start)}>
+        <span class="bd-t">${fmtTime(r.start)}</span><span class="bd-k">${KIND_WORD[r.kind] || r.kind}</span><span class="bd-w">${r.what}${r.copied === false ? html` <i class="muted">· not copied</i>` : ""}${verdicts.get(r.id)?.shown ? html` <i class="muted">· ${verdicts.get(r.id).shown}</i>` : ""}</span>${chip(verdicts.get(r.id))}</button>`)}
       ${caps.length > 0 && html`<div class="bd-row static" id="breakdown-captions"><span class="bd-t">${fmtTime(caps[0].start)}</span><span class="bd-k">Captions</span><span class="bd-w">${caps.length} chunks, a new one every ${(caps.reduce((a, k) => a + ((k.end ?? k.start) - k.start), 0) / caps.length).toFixed(2)}s</span></div>`}
       ${extra.map((r) => html`<button key=${"x" + r.edit.id} class="bd-row extra" onClick=${() => {}} title=${r.fix || ""}><span class="bd-t">${fmtTime(r.edit.start)}</span><span class="bd-k">${KIND_WORD[r.edit.kind] || r.edit.kind}</span><span class="bd-w">Only in your edit: ${r.edit.what}</span><span class="bd-v extra">extra</span></button>`)}</div>
     ${big && html`<div class="bd-big" role="dialog" aria-label="Comparison sheet" onClick=${() => setBig(null)}><img src=${big} alt="Reference, your preview and the difference" /></div>`}
