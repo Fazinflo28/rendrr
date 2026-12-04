@@ -6,7 +6,8 @@
 import { AppError, drive, notFound, redis } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import { randomBytes } from "node:crypto";
-import { footageFromDownload, footageFromSource, intoEdit } from "./footage";
+import { footageFromDownload, footageFromSharedItem, footageFromSource, intoEdit } from "./footage";
+import { isPhotosLink, sharedItems, type SharedItem } from "./googlePhotosShare";
 import { createSession, deleteSession, downloadOf, durationSeconds, getSession, listPicked, photosReady, type PickedItem } from "./googlePhotos";
 
 export const PICK_SOURCES = ["computer", "dropbox", "google_photos"] as const;
@@ -17,6 +18,8 @@ export type Pick = {
   ai: "claude" | "chatgpt"; aiName?: string; videoIds: string[]; at: number; until: number; done: boolean;
   /** Links being brought in (a Dropbox link, files chosen in Dropbox), and the ones that could not be. */
   pending?: number; errors?: { name: string; message: string }[];
+  /** The Library folder what arrives goes in (a Google Photos link the AI sent with libraryFolder). */
+  folder?: string | null;
   /** Google Photos: the picker session the user chooses in, once made; when Google was last asked, how often it may be,
    *  and when the choice times out. */
   photos?: { sessionId: string; pickerUri: string; imported?: boolean; error?: string | null; checkedAt?: number; pollSeconds?: number; timeoutAt?: number } | null;
@@ -30,14 +33,14 @@ async function save(p: Pick) {
   await redis().set(key(p.id), JSON.stringify(p), "EX", ttl);
 }
 
-export async function createPick(userId: string, source: PickSource, o: { projectId?: string | null; kind?: string | null; ai?: "claude" | "chatgpt"; aiName?: string } = {}): Promise<Pick> {
+export async function createPick(userId: string, source: PickSource, o: { projectId?: string | null; kind?: string | null; ai?: "claude" | "chatgpt"; aiName?: string; folder?: string | null } = {}): Promise<Pick> {
   if (o.projectId) {
     const p = await prisma.project.findUnique({ where: { id: o.projectId }, select: { userId: true, deletedAt: true } });
     if (!p || p.userId !== userId || p.deletedAt) throw notFound("That edit does not exist. list_projects lists them.");
   }
   const now = Date.now();
   const p: Pick = { id: randomBytes(18).toString("base64url"), userId, source, projectId: o.projectId ?? null, kind: o.kind ?? null,
-    ai: o.ai ?? "claude", aiName: o.aiName, videoIds: [], at: now, until: now + PICK_SECONDS * 1000, done: false, photos: null };
+    ai: o.ai ?? "claude", aiName: o.aiName, videoIds: [], at: now, until: now + PICK_SECONDS * 1000, done: false, photos: null, folder: o.folder ?? null };
   await save(p);
   return p;
 }
@@ -111,13 +114,34 @@ export async function importLinks(userId: string, id: string, urls: string[]): P
   await mutatePick(id, (x) => { x.pending = (x.pending ?? 0) + list.length; });
   void (async () => {
     for (const url of list) {
+      if (isPhotosLink(url)) { await importPhotosLink(p, url); continue; }
       try { await arrived(p, await footageFromSource(userId, { url, ...optsOf(p) })); } catch (e) { await failed(p, linkName(url), e); }
     }
   })();
   return (await ownPick(userId, id));
 }
 
-const optsOf = (p: Pick) => ({ kind: (p.kind as "footage" | "reference" | null) ?? null, ai: p.ai, aiName: p.aiName });
+/** A Google Photos share link (an album, or one shared photo or video): every file in it, two at a time. The link
+ *  already counts as one pending file; the rest of the album is added to the count once it is read. */
+async function importPhotosLink(p: Pick, url: string) {
+  let items: SharedItem[];
+  try { items = await sharedItems(url); } catch (e) { return failed(p, "Google Photos link", e); }
+  if (items.length > 1) await mutatePick(p.id, (x) => { x.pending = (x.pending ?? 0) + items.length - 1; });
+  const queue = [...items];
+  await Promise.all([0, 1].map(async () => {
+    for (let it = queue.shift(); it; it = queue.shift()) {
+      try { await arrived(p, await footageFromSharedItem(p.userId, it, optsOf(p))); } catch (e) { await failed(p, it.name, e); }
+    }
+  }));
+}
+
+/** add_footage with a Google Photos album link: a pick that brings in every file, so the AI learns each videoId. */
+export async function photosLinkPick(userId: string, url: string, o: { projectId?: string | null; kind?: string | null; ai?: "claude" | "chatgpt"; aiName?: string; folder?: string | null }) {
+  const p = await createPick(userId, "google_photos", o);
+  return importLinks(userId, p.id, [url]);
+}
+
+const optsOf = (p: Pick) => ({ kind: (p.kind as "footage" | "reference" | null) ?? null, ai: p.ai, aiName: p.aiName, libraryFolder: p.folder ?? null });
 /** One file brought in for the pick: recorded, and put in the edit when the pick has one. */
 async function arrived(p: Pick, v: { id: string }) {
   if (p.projectId) await intoEdit(p.userId, p.projectId, v.id, { ai: p.ai, aiName: p.aiName }).catch(() => {}); // the edit gone meanwhile: the library keeps it
