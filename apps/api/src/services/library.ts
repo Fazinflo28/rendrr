@@ -4,6 +4,7 @@
 // what the AI asks for; "auto" positions are worked out from the face box measured in the footage, nothing else.
 import { AppError, enqueue, headObject, newRedis, notFound, signGet, type SnapshotJob, type SnapshotResult } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
+import { listBlocks } from "./hfBlocks";
 import {
   CAPTION_FONTS, faceOnScreenAt, GRAPHIC_FONT_ALIASES, GRAPHIC_FONTS, LIBRARY_ITEMS, LIBRARY_KINDS, libraryItem, libraryLine, libraryParams, libraryParamsText, PREFIX, QUEUES, templateHtml,
   type Aspect, type EditOp, type LibraryItem, type SeqClip, type VisionSummary,
@@ -92,6 +93,7 @@ const onGrey = (html: string) => html.replace(/<head[^>]*>/i, (m) => m + GREY);
 // list_library, get_library_item
 // ---------------------------------------------------------------------------------------------
 export function listLibrary(kind?: string): string {
+  if (kind === "block") return listBlocks();
   if (kind && !(LIBRARY_KINDS as readonly string[]).includes(kind)) throw new AppError(`No library kind "${kind}". Kinds: ${LIBRARY_KINDS.join(", ")}.`, 400, "invalid-input");
   const items = LIBRARY_ITEMS.filter((x) => !kind || x.kind === kind);
   return [`LIBRARY: ${items.length} ready items${kind ? ` (${kind})` : ""}. id | kind | name | length | what it does. Settings and a preview: get_library_item. Place: add_library_item.`,

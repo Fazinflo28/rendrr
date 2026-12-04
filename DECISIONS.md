@@ -676,3 +676,25 @@ Choices made while building, so nobody has to guess later. Newest at the bottom 
 - Known limit: a small element (a word) moves its cell's SSIM little; the worst-moment pictures show it, and scoring each drawn element by its own box comes with the element measures (step 3).
 - **Step 2, the matching rules.** HyperFrames' rules for matching what is drawn (references/match.md: exact frames, captions on their pixels, text sized from its ink, fonts by traits, backdrops, motion blur, the CSS and SVG recipes) are adapted to Rendrr's tools in packages/shared/src/matchRules.ts and printed at the end of every spec (get_style spec), where Claude reads them while it writes a graphic's code. The editing skill (capped at 24,000 characters) carries a one-line pointer to them.
 - **Step 3, the element measures.** Ported HyperFrames' measure/events.ts, curve.ts, ink.ts and drawn.ts into python/frame_match.py. analyze_reference adds the screen events (when each part of a 4x4 grid appears, disappears, flashes or holds, on its frame) and every move of the 40 biggest elements of each scene (position, size and fade, from and to on their frames, the nearest named ease, overshoot, and the measured shape as a CSS `linear()` easing); the spec prints both. compare_to_reference scores each text and element of the spec by itself in its box over its window (ink matched in colour within 3 px; 0.80 on average, 0.65 at the worst 5%), and measures a text's letters on both sides just after it comes on (the ink that changed when it came on, specks dropped): height, width and place against the reference's. This closes step 1's limit: a small word set wrong fails here though the whole frame scores 0.99.
+
+## HyperFrames blocks as Rendrr templates (step 4, Apache 2.0)
+- `scripts/build-hf-blocks.mjs` reads a HyperFrames clone at the pinned commit (519c5905) and writes `packages/shared/src/hfBlocks.ts`.
+  - That file is only the catalog: 77 blocks with names, words, size, length and variables.
+  - Brand defaults are made neutral: "Your Brand", YOURBRAND.COM, and a placeholder mark for the logo.
+- Blocks that are left out:
+  - WebGL, WebGPU or three.js (79)
+  - shaders or nested compositions (5)
+  - video or audio (5)
+  - over 300 KB (29)
+  - other external scripts (1)
+  - blocks that dress up as a real product, such as ChatGPT, Claude, Instagram, TikTok, Slack, X, the YouTube logo or macOS (14), since Rendrr ships no real brand marks
+- `hfBlockHtml` turns a block page into a Rendrr custom graphic:
+  - inlines GSAP 3.14.2 (standard no-charge license) and every asset as a data: URL
+  - drops Google Fonts links (the player has no network; installed fonts or a fallback draw them)
+  - adds a shim:
+    - `__hyperframes.getVariables()` returns the defaults merged with `window.params`
+    - `renderFrame(t)` pauses each `__timelines` entry and calls `seek(t, false)`, as HyperFrames' GSAP adapter does
+    - `[data-start]` parts are hidden outside their own time window
+  - sets `renderFramePure` when the block runs no clock of its own
+- `create_graphic {block: {name, params}}` fetches the block from jsDelivr at the pinned commit. The result is cached in `graphics/hf-blocks/` and saved as the user's own graphic, so `codeFrom` edits work. `list_library {kind: "block"}` lists the blocks. No new tool was added (the cap is 59).
+- Verified locally through `GRAPHIC_CLOCK`: ai-chat-reveal, lt-clean-bar, code-typing and flowchart all play with no errors.

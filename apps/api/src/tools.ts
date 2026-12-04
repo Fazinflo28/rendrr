@@ -33,6 +33,7 @@ import { audioFramesOf, deepOf, visionDetailsOf } from "./services/deep";
 import { waveformPng } from "./services/waveform";
 import { testGraphic } from "./services/testGraphic";
 import { graphicUploadLink, rerecordFirst, resolveGraphic, saveGraphic } from "./services/graphicCode";
+import { blockGraphic } from "./services/hfBlocks";
 import { layersOf } from "./services/layers";
 import { listMotionTemplates, recreateMotionTemplate, saveMotionTemplate, templateOf } from "./services/motionTemplates";
 import { motionTemplateText, copyWords, type CopyChoices } from "@rendrr/shared";
@@ -1200,6 +1201,13 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
       const t = await saveMotionTemplate(c.userId, i.template, { templateFrom: i.templateFrom, name: i.name });
       const lead = `Saved motion template ${t.id} "${t.spec.name}" (${t.spec.duration}s, ${t.spec.slots.length} slots${i.templateFrom ? `, design and motion from ${i.templateFrom}` : ""}). Recreate it: create_project {templateId: "${t.id}", slots: {...}}. `;
       return graphicAnswer(t.id, i.images === true, lead);
+    }
+    // A ready block (HyperFrames' registry, Apache 2.0) made a graphic of the user's: its code and params.
+    if (i.block) {
+      const B = await blockGraphic(i.block);
+      const r = await resolveGraphic(c.userId, { code: B.code, name: i.name ?? B.b.title, durationSec: i.durationSec ?? B.b.seconds, width: B.b.size[0], height: B.b.size[1], transparent: i.transparent ?? false, params: B.params });
+      const saved = await saveGraphic(c.userId, r);
+      return graphicAnswer(saved.id, i.images === true, B.lead);
     }
     // A video's frame split into its elements and rebuilt layer by layer (each a <div data-el>).
     if (i.layersFrom) {
