@@ -2638,3 +2638,7 @@ html:has(#render-pop-show) .runs { bottom: 66px; }
 .mkp .ax-au.on .wv i:nth-child(3n) { animation-delay: -.3s; } .mkp .ax-au.on .wv i:nth-child(3n+1) { animation-delay: -.6s; }
 @keyframes au-bounce { from { transform: scaleY(.55); } to { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) { .mkp .ax-au.on .wv i { animation: none; } }
+
+/* White buttons: hover shows the shine, never a black overlay (two older rules put a black layer at full opacity) */
+.mkp .btn.b-white::after, .btn.b-white::after { background: linear-gradient(110deg, transparent 40%, rgba(255,255,255,.35) 50%, transparent 60%) 120% 0 / 250% 100%; }
+.mkp .btn.b-white:hover:not(:disabled), .btn.b-white:hover:not(:disabled) { background: #fff; color: var(--ink-on-lime, #141414); }
