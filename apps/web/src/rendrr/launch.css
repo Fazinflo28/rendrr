@@ -531,6 +531,13 @@ header.top > .grow { flex: 1 1 auto; }
 @keyframes obPulse { 50% { opacity: .25; } }
 .ob-alt { margin: 14px 0 0; font-size: 13px; color: var(--ink-faint); } .ob-alt a { color: var(--ink-dim); text-decoration: underline; text-underline-offset: 3px; }
 .ob-foot { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; max-width: 860px; margin: 0 auto; padding: 18px 28px 26px; }
+/* No top bar: the steps sit in the middle of the screen, the buttons right under them */
+.ob { justify-content: center; }
+.ob-main { flex: none; align-items: center; text-align: center; padding-top: 32px; }
+.ob-main > .ob-grid, .ob-main > .ob-ref, .ob-main > .ob-conn, .ob-main > .ob-ok { width: 100%; text-align: left; }
+.ob-mark { margin-bottom: 18px; border-radius: 12px; }
+.ob-foot { position: static; justify-content: center; padding-top: 8px; }
+.ob-foot > span:empty { display: none; }
 .ob-foot .btn { min-width: 140px; height: 46px; font-size: 15px; justify-content: center; }
 @media (max-width: 760px) { .ob-grid, .ob-grid.three, .ob-grid.five { grid-template-columns: 1fr; } .ob-prog span { font-size: 0; gap: 0; } .ob-top { padding: 16px; } .ob-main { padding: 18px 16px; } .ob-foot { padding: 14px 16px 20px; } }
 @media (prefers-reduced-motion: reduce) { .ob-main, .ob-ref { animation: none; } .ob-wait i { animation: none; } }

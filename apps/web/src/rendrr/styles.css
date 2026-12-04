@@ -2519,3 +2519,5 @@ video::-webkit-media-controls-overlay-play-button, video::-webkit-media-controls
 }
 html:has(#render-pop) .runs { bottom: 210px; }
 html:has(#render-pop-show) .runs { bottom: 66px; }
+.dl-spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,.1); border-top-color: var(--accent, #bde815); animation: spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .dl-spin { animation-duration: 2.4s; } }

@@ -8,7 +8,7 @@ import { openStock } from "./stock";
 import { BrandLogo } from "./brandLogos";
 import { AppIcon } from "./logo";
 
-const MCP_URL = "https://mcp.rendrr.live";
+const MCP_URL = "https://mcp.rendrr.live/mcp";
 const reduced = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const sess = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch { return null; } };
 

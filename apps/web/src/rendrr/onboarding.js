@@ -25,7 +25,6 @@ const HEARD = [
   ["other", "Somewhere else", "globe"],
 ];
 const AI_LIST = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["gemini", "Gemini"]];
-const STEPS = ["About you", "How you found us", "Connect your AI", "Get the app"];
 
 export function Onboarding() {
   const { user, setUser } = useApp(); const { go } = useNav(); const toast = useToast();
@@ -92,8 +91,7 @@ export function Onboarding() {
         <p class="ob-alt">Intel Mac? <a href=${fileLink("mac", "intel")} download onClick=${() => pick({ app: "mac" })}>Get that version</a> · Windows on Arm? <a href=${fileLink("windows", "arm64")} download onClick=${() => pick({ app: "windows" })}>Get that version</a></p>`}`;
 
   return html`<div class="ob" role="dialog" aria-modal="true" aria-label="Welcome to Rendrr" id="onboarding" data-step=${step}>
-    <header class="ob-top"><${AppIcon} size=${36} lime=${true} /><div class="ob-prog" aria-label=${`Step ${step + 1} of 4`}>${STEPS.map((s, i) => html`<span key=${s} class=${i < step ? "done" : i === step ? "on" : ""}><i />${s}</span>`)}</div></header>
-    <main class="ob-main"><div class="ob-k">Step ${step + 1} of 4</div>${body}</main>
+    <main class="ob-main"><${AppIcon} size=${44} lime=${true} className="ob-mark" /><div class="ob-k">Step ${step + 1} of 4</div>${body}</main>
     <footer class="ob-foot">
       ${step > 0 ? html`<${Btn} kind="ghost" icon="back" id="ob-back" onClick=${() => setStep(step - 1)}>Back<//>` : html`<span />`}
       <${Btn} id="ob-next" disabled=${!ok || saving} onClick=${next}>${step === 3 ? (saving ? "Finishing…" : "Finish") : "Continue"}<//>

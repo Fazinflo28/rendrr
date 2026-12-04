@@ -105,7 +105,7 @@ export function McpShowcase({ ag, setAg, url }) {
   const tabs = useRef(null); const [ind, setInd] = useState(null);
   useEffect(() => { const b = tabs.current?.querySelector(`[data-ag="${ag}"]`); if (b) setInd({ width: b.offsetWidth + "px", translate: b.offsetLeft + "px" }); }, [ag]);
   useEffect(() => { const f = () => { const b = tabs.current?.querySelector(`[data-ag="${ag}"]`); if (b) setInd({ width: b.offsetWidth + "px", translate: b.offsetLeft + "px" }); }; addEventListener("resize", f); return () => removeEventListener("resize", f); }, [ag]);
-  const u = url || "https://mcp.rendrr.live";
+  const u = url || "https://mcp.rendrr.live/mcp";
   const add = () => {
     if (A.soon) { setHow(true); return; }
     copyText(u, toast); window.open(A.add, "_blank", "noopener"); setHow(true);

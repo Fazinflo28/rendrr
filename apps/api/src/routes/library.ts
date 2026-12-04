@@ -71,7 +71,7 @@ export default async function library(app: FastifyInstance) {
     const msg = JSON.stringify({ rendrrDrive: true, code: q.code, state: q.state }).replace(/</g, "\\u003c");
     const origin = JSON.stringify(st.origin);
     const done = JSON.stringify(`${st.origin}/drive-done?code=${encodeURIComponent(q.code)}&state=${encodeURIComponent(q.state)}`);
-    return page(`<h1>Connecting Google Drive…</h1><p>One moment.</p><script>try{if(window.opener&&!window.opener.closed){window.opener.postMessage(${msg},${origin});setTimeout(function(){window.close()},800)}else{location.replace(${done})}}catch(e){location.replace(${done})}</script>`);
+    return reply.type("text/html").header("cache-control", "no-store").header("referrer-policy", "no-referrer").send(`<!doctype html><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Rendrr</title><meta name=color-scheme content=dark><style>@keyframes s{to{transform:rotate(360deg)}}</style><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0c0d"><span role="status" aria-label="Connecting Google Drive" style="width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.1);border-top-color:#bde815;animation:s .8s linear infinite"></span><script>try{if(window.opener&&!window.opener.closed){window.opener.postMessage(${msg},${origin});setTimeout(function(){window.close()},800)}else{location.replace(${done})}}catch(e){location.replace(${done})}</script>`);
   });
 
   app.register(async (a) => {
