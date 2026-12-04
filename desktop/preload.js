@@ -50,6 +50,8 @@ if (arg("rendrr-locked") !== "1" || isRendrrPage) contextBridge.exposeInMainWorl
     info: () => ipcRenderer.invoke("rendrr:render-info"),
     setEnabled: (on) => ipcRenderer.invoke("rendrr:render-enable", !!on),
     run: (task) => ipcRenderer.invoke("rendrr:render-run", task),
+    // An edit opened: Rendrr's list of the files its renders read, fetched ahead into this computer's cache.
+    prefetch: (items) => ipcRenderer.invoke("rendrr:prefetch", items),
     onState: (cb) => { const f = (_e, info) => cb(info); ipcRenderer.on("rendrr:render-state", f); return () => ipcRenderer.removeListener("rendrr:render-state", f); },
   }),
 }));

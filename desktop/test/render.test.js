@@ -39,7 +39,7 @@ before(async () => {
     }
     if (req.method === "PUT" && u.pathname.startsWith("/up/")) {
       const chunks = []; req.on("data", (c) => chunks.push(c));
-      req.on("end", () => { got.puts[u.pathname] = { body: Buffer.concat(chunks), type: req.headers["content-type"], length: Number(req.headers["content-length"]) }; res.end(); });
+      req.on("end", () => { got.puts[u.pathname] = { body: Buffer.concat(chunks), type: req.headers["content-type"], length: Number(req.headers["content-length"]) }; res.setHeader("etag", `"e${u.pathname.split("/").pop()}"`); res.end(); });
       return;
     }
     if (req.method === "POST" && u.pathname.startsWith("/desktop/tasks/")) {
@@ -48,7 +48,7 @@ before(async () => {
         const what = u.pathname.split("/").pop(), body = JSON.parse(b || "{}");
         got.reports.push({ what, body, token: req.headers["x-rendrr-task-token"] });
         res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify(what === "progress" ? { stop: stopAfter && body.phase === "render" ? stopAfter : null } : what === "link" ? { url: `${base}/drive/${body.name === "source" ? "clip.mp4" : "none"}`, headers: { authorization: "Bearer fresh" } } : { ok: true }));
+        res.end(JSON.stringify(what === "progress" ? { stop: stopAfter && body.phase === "render" ? stopAfter : null } : what === "parts" ? { uploadId: "up1", partBytes: 100000, urls: Array.from({ length: Math.ceil(body.size / 100000) }, (_, k) => `${base}/up/part/${k + 1}`) } : what === "link" ? { url: `${base}/drive/${body.name === "source" ? "clip.mp4" : "none"}`, headers: { authorization: "Bearer fresh" } } : { ok: true }));
       });
       return;
     }
@@ -305,4 +305,34 @@ test("a final measured here: its stderr kept as a log and uploaded with its chec
   assert.ok(got.puts["/up/finals/u/p/r3-f0.jpg"].body.length > 100);
   assert.equal(got.puts["/up/finals/u/p/r3-f1.jpg"], undefined);
   assert.equal(r.outputs["mf1.jpg"], undefined);
+});
+
+test("a big output goes up in parts at the same time, put together by their ETags in order", async () => {
+  const { uploadInParts } = require("../render");
+  const file = path.join(tmp, "big.bin");
+  fs.writeFileSync(file, Buffer.alloc(350000, 7));
+  let bytes = 0;
+  const n = await uploadInParts({ api: base, id: "44444444-2222-3333-4444-555555555555", token: "tok" }, { name: "out.mp4", url: `${base}/up/finals/u/p/big.mp4` }, file, (b) => { bytes += b; }, undefined, 1);
+  assert.equal(n, 350000);
+  assert.equal(bytes, 350000);
+  assert.deepEqual([1, 2, 3, 4].map((k) => got.puts[`/up/part/${k}`].body.length), [100000, 100000, 100000, 50000]);
+  const done = got.reports.filter((x) => x.what === "done" && x.body.uploadId === "up1").pop();
+  assert.deepEqual(done.body.etags, ['"e1"', '"e2"', '"e3"', '"e4"']);
+  // Parts signed for anywhere else: not sent there (one stream instead).
+  const other = await uploadInParts({ api: base, id: "44444444-2222-3333-4444-555555555555", token: "tok" }, { name: "out.mp4", url: "https://elsewhere.example/x.mp4" }, file, null, undefined, 1);
+  assert.equal(other, null);
+});
+
+test("an edit's footage fetched ahead into the cache: once, and a render after finds it there; links that are not plain files are skipped", async () => {
+  const { prefetch } = require("../render");
+  const cacheDir = path.join(tmp, "cache-pre");
+  const item = { url: `${base}/files/clip.mp4`, size: size("clip.mp4"), cache: "proxies/u/pre.mp4#e1" };
+  const before = got.gets["/files/clip.mp4"] || 0;
+  assert.equal(await prefetch([item, { url: "file:///etc/passwd", size: 10, cache: "x" }, { ...item, size: 0 }], cacheDir, { allowHttp: true }), 1);
+  assert.equal(got.gets["/files/clip.mp4"], before + 1);
+  assert.equal(await prefetch([item], cacheDir, { allowHttp: true }), 1);
+  assert.equal(got.gets["/files/clip.mp4"], before + 1, "already in the cache: not fetched again");
+  const r = await runTask(task({ id: "55555555-2222-3333-4444-555555555555", inputs: [{ name: "source", ...item }, task().inputs[1]] }), { ...opts(), cacheDir });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(got.gets["/files/clip.mp4"], before + 1, "the render took it from the cache");
 });

@@ -421,6 +421,8 @@ export const api: any = {
   macTasks: async (deviceId = "") => { try { return ((await get(`/desktop/tasks${deviceId ? `?device=${enc(deviceId)}` : ""}`)) as any).tasks || []; } catch (e: any) { if (isMissingRoute(e)) return []; throw e; } },
   macClaimTask: (id: string, device = "", platform = "mac", deviceId = "") => post(`/desktop/tasks/${enc(id)}/claim`, { device, platform, ...(deviceId ? { deviceId } : {}) }) as Promise<{ task: any }>,
   // Files on this computer the user's AI asked for (add_audio / add_footage fromComputer): the app sends them.
+  // An edit opened in the Rendrr app: the files its renders on this computer read, for the app to fetch ahead.
+  macPrefetch: async (projectId: string) => { try { return ((await get(`/desktop/prefetch/${enc(projectId)}`)) as any).items || []; } catch { return []; } },
   macFileTasks: async (deviceId = "") => { try { return ((await get(`/desktop/files${deviceId ? `?device=${enc(deviceId)}` : ""}`)) as any).tasks || []; } catch (e: any) { if (isMissingRoute(e)) return []; throw e; } },
   macClaimFile: (id: string) => post(`/desktop/files/${enc(id)}/claim`, {}) as Promise<{ task: any }>,
   macFileDone: (id: string, result: any) => post(`/desktop/files/${enc(id)}/done`, { result }),

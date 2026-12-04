@@ -306,6 +306,66 @@ function putOnce(url, file, type, onBytes, signal) {
     rs.pipe(req);
   });
 }
+/** One part of a file (bytes start..end-1) PUT to its signed link: its ETag (storage puts the parts together by them). */
+function putPart(url, file, start, end, signal) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const req = (u.protocol === "http:" ? http : https).request(u, { method: "PUT", headers: { "content-length": end - start }, signal }, (res) => {
+      let text = ""; res.on("data", (c) => { if (text.length < 2000) text += c; });
+      res.on("end", () => {
+        const etag = res.headers.etag;
+        if (res.statusCode >= 200 && res.statusCode < 300 && etag) resolve(String(etag));
+        else reject(Object.assign(new Error(`part upload failed (${res.statusCode}): ${text.slice(0, 300)}`), { status: res.statusCode }));
+      });
+    });
+    req.on("error", reject);
+    const rs = fs.createReadStream(file, { start, end: end - 1 });
+    rs.on("error", reject);
+    rs.pipe(req);
+  });
+}
+
+/** Parts of a big output going up at the same time (one stream rarely fills a line). */
+const PART_STREAMS = 6;
+const PARTS_FROM = 96 << 20;
+
+/**
+ * A big output uploaded in parts at the same time: Rendrr signs a link for each part, then puts them together. Null:
+ * not done that way (Rendrr cannot, or a part kept failing): the caller sends it in one stream.
+ */
+async function uploadInParts(t, out, file, onBytes, signal, from = PARTS_FROM) {
+  const name = out.name;
+  const size = fs.statSync(file).size;
+  if (size < from || !t.api || !t.token) return null;
+  const mp = await report(t, "parts", { name, size });
+  if (!mp || !mp.uploadId || !Array.isArray(mp.urls) || !(mp.partBytes > 0) || mp.urls.length !== Math.ceil(size / mp.partBytes)) return null;
+  // The parts go only where the output itself was to go (the same storage).
+  const home = new URL(out.url).origin;
+  if (mp.urls.some((u) => { try { return new URL(u).origin !== home; } catch { return true; } })) return null;
+  const etags = new Array(mp.urls.length);
+  let next = 0, failed = null;
+  const worker = async () => {
+    while (!failed && next < mp.urls.length) {
+      const k = next++, start = k * mp.partBytes, end = Math.min(size, start + mp.partBytes);
+      for (let attempt = 0; ; attempt++) {
+        try { etags[k] = await putPart(mp.urls[k], file, start, end, signal); onBytes && onBytes(end - start); break; }
+        catch (e) {
+          if ((signal && signal.aborted) || attempt >= 3) { failed = failed || e; break; }
+          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PART_STREAMS, mp.urls.length) }, worker));
+  if (failed || etags.some((e) => !e)) {
+    await report(t, "parts/done", { name, uploadId: mp.uploadId, etags: null });
+    if (signal && signal.aborted) throw failed;
+    return null;
+  }
+  const done = await report(t, "parts/done", { name, uploadId: mp.uploadId, etags });
+  return done && done.ok ? size : null;
+}
+
 async function upload(url, file, type, onBytes, signal) {
   for (let attempt = 0; ; attempt++) {
     try { return await putOnce(url, file, type, onBytes, signal); }
@@ -323,8 +383,34 @@ async function cached(cacheDir, input, onBytes, signal) {
   const file = path.join(dir, crypto.createHash("sha256").update(String(input.cache || input.keep)).digest("hex"));
   const st = await fsp.stat(file).catch(() => null);
   if (st && (!input.size || st.size === input.size)) { const now = new Date(); await fsp.utimes(file, now, now).catch(() => {}); onBytes && onBytes(input.size || st.size); return file; }
-  await download(input.url, file, { headers: input.headers, size: input.size, onBytes, signal, relink: input.relink });
+  // Already on its way (fetched ahead when its edit opened, or by another render): that one fetch serves both.
+  const going = fetching.get(file);
+  if (going && (await going.then(() => true, () => false))) { onBytes && onBytes(input.size || 0); return file; }
+  const p = download(input.url, file, { headers: input.headers, size: input.size, onBytes, signal, relink: input.relink });
+  fetching.set(file, p);
+  try { await p; } finally { if (fetching.get(file) === p) fetching.delete(file); }
   return file;
+}
+const fetching = new Map(); // cache file -> its fetch under way
+
+/**
+ * The footage of an edit the user just opened, fetched into the cache ahead (one at a time, quietly), so its next
+ * render here starts at once. items: what Rendrr says the edit's renders read ({ url, headers?, size, cache | keep }).
+ * Anything that is not a plain file link of a known size is skipped; a fetch that fails is left for the render.
+ */
+async function prefetch(items, cacheDir, { allowHttp = false, signal, capBytes = 20e9 } = {}) {
+  let done = 0;
+  for (const i of (Array.isArray(items) ? items : []).slice(0, 40)) {
+    if (signal && signal.aborted) break;
+    if (!i || !linkOk(i.url, allowHttp) || !(Number(i.size) > 0) || Number(i.size) > 64e9) continue;
+    const name = i.cache != null ? i.cache : i.keep;
+    if (typeof name !== "string" || !name || name.length > 300) continue;
+    if (Object.keys(i.headers || {}).some((h) => h.toLowerCase() !== "authorization")) continue;
+    try { await cached(cacheDir, { url: i.url, headers: i.headers, size: Number(i.size), ...(i.cache != null ? { cache: name } : { keep: name }) }, null, signal); done++; }
+    catch { /* the render fetches it itself */ }
+  }
+  await trimCache(cacheDir, capBytes).catch(() => {});
+  return done;
 }
 
 /** The cache kept under capBytes: the least recently used footage goes first. */
@@ -596,7 +682,11 @@ async function runTask(t, o) {
     for (const x of t.outputs) {
       const file = path.join(job, x.name);
       if (!fs.existsSync(file) || (x.optional && !fs.statSync(file).size)) { if (x.optional) continue; throw new Error(`FFmpeg made no ${x.name}`); }
-      outputs[x.name] = await upload(x.url, file, x.type, (n) => { up += n; state = { ...state, frac: upTotal ? up / upTotal : 1 }; say(); }, ac.signal);
+      const onUp = (n) => { up += n; state = { ...state, frac: upTotal ? Math.min(1, up / upTotal) : 1 }; say(); };
+      const before = up;
+      const inParts = await uploadInParts(t, x, file, onUp, ac.signal).catch((e) => { if (ac.signal.aborted) throw e; return null; });
+      if (inParts == null) up = before; // sent again in one stream: its bytes counted once
+      outputs[x.name] = inParts ?? (await upload(x.url, file, x.type, onUp, ac.signal));
       // A final is kept on this computer: in Downloads, under its name. A copy that cannot be made there never fails
       // the render (it is already uploaded): macOS refuses Downloads to an app the user did not allow, so it goes to
       // the next folder (Movies › Rendrr), else nowhere and Rendrr still has it.
@@ -651,4 +741,4 @@ async function makePreview(ffmpeg, file, dir, { hw = null, onPct, signal } = {})
   return { proxy, audio, info, proxySize: (await fsp.stat(proxy)).size, audioSize: (await fsp.stat(audio)).size };
 }
 
-module.exports = { PROTOCOL, FEATURES, HW_ENCODERS, HW_HEVC, stages, probeFfmpeg, probeFile, checkTask, runTask, stopOnRendrr, trimCache, adaptArgs, lightArgs, keepCopy, linkInto, download, makePreview, upload, linkOk };
+module.exports = { PROTOCOL, FEATURES, HW_ENCODERS, HW_HEVC, stages, probeFfmpeg, probeFile, checkTask, runTask, stopOnRendrr, trimCache, adaptArgs, lightArgs, keepCopy, linkInto, download, makePreview, upload, uploadInParts, prefetch, linkOk };

@@ -234,6 +234,16 @@ const showRunsProgress = () => {
   for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setProgressBar(v < 0 ? -1 : Math.max(0, Math.min(1, v)));
 };
 
+// An edit opened: its footage fetched into the cache ahead, so its next render here starts at once. One edit at a time
+// (opening another stops the last one's fetch); only while this computer makes renders.
+let prefetching = null;
+ipcMain.handle("rendrr:prefetch", (e, items) => {
+  if (!fromApp(e) || !renders.ready || !renders.enabled || !Array.isArray(items)) return { started: false };
+  if (prefetching) prefetching.abort();
+  const stop = (prefetching = new AbortController());
+  render.prefetch(items, cacheDir(), { signal: stop.signal }).catch(() => {}).finally(() => { if (prefetching === stop) prefetching = null; });
+  return { started: true };
+});
 ipcMain.handle("rendrr:render-run", (e, task) => {
   if (!fromApp(e) || !renders.ready || !renders.enabled || runs.size >= MAX_RUNS) return { started: false };
   try { render.checkTask(task); } catch (err) { return { started: false, error: String(err.message || err) }; }

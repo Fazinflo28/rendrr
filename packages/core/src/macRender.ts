@@ -21,7 +21,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mediaRequest } from "./drive";
 import { redis } from "./queue";
-import { signGet, signPut } from "./storage";
+import { abortMultipart, completeMultipart, createMultipart, signGet, signPart, signPut } from "./storage";
 
 export const MAC_RENDER_PROTOCOL = 1;
 export const MAC_TASK_TTL_S = 6 * 3600;
@@ -317,6 +317,38 @@ export async function failMacTask(id: string, token: string, error: string): Pro
   const run = await runFor(id, token);
   if (!run || run.state !== "running") return false;
   await redis().set(k.run(id), JSON.stringify({ ...run, state: "failed", at: Date.now(), error: String(error || "The Mac could not render it").slice(0, 500) } satisfies MacRun), "EX", MAC_TASK_TTL_S);
+  return true;
+}
+
+/** A big output uploaded in parts at the same time: each part's size (the last may be smaller). */
+export const MAC_PART_BYTES = 32 << 20;
+const MAX_PARTS = 10_000;
+/**
+ * A running task's output uploaded in parts at the same time (a big final over a slow line goes several times faster
+ * than one stream): started here, with a signed link for each part. Null: not its task, or no such output.
+ */
+export async function startMacMultipart(id: string, token: string, name: string, size: number): Promise<{ uploadId: string; partBytes: number; urls: string[] } | null> {
+  const run = await runFor(id, token);
+  if (!run || run.state !== "running" || !(size > 0)) return null;
+  const task = await readMacTask(id);
+  const o = task?.outputs.find((x) => x.name === name);
+  if (!o) return null;
+  const partBytes = Math.max(MAC_PART_BYTES, Math.ceil(size / MAX_PARTS));
+  const n = Math.ceil(size / partBytes);
+  const uploadId = await createMultipart(o.key, o.type);
+  const urls = await Promise.all(Array.from({ length: n }, (_, k) => signPart(o.key, uploadId, k + 1, MAC_TASK_TTL_S)));
+  return { uploadId, partBytes, urls };
+}
+/** The parts put together (etags: each part's, in order); abort: given up, its parts dropped. */
+export async function endMacMultipart(id: string, token: string, name: string, uploadId: string, etags: string[] | null): Promise<boolean> {
+  const run = await runFor(id, token);
+  if (!run || run.state !== "running" || !uploadId) return false;
+  const task = await readMacTask(id);
+  const o = task?.outputs.find((x) => x.name === name);
+  if (!o) return false;
+  if (!etags) { await abortMultipart(o.key, uploadId); return true; }
+  if (!etags.length || etags.length > MAX_PARTS || etags.some((e) => typeof e !== "string" || !e || e.length > 200)) return false;
+  await completeMultipart(o.key, uploadId, etags.map((ETag, k) => ({ PartNumber: k + 1, ETag })));
   return true;
 }
 
