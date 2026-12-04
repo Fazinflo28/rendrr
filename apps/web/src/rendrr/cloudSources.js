@@ -95,7 +95,14 @@ const pickerPage = (uri) => uri.replace(/\/+$/, "") + "/autoclose"; // Google Ph
 export function GooglePhotosPanel({ pickId: given = null, projectId = null, kind = null, onArrived }) {
   const toast = useToast();
   const { pickId, view, take, ensure } = usePick({ given, source: "google_photos", projectId, kind, onArrived });
-  const [ready, setReady] = useState(null); const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(null); const [busy, setBusy] = useState(false); const [link, setLink] = useState("");
+  // A Google Photos share link (an album, or one shared photo or video): Rendrr brings in every file in it, no sign-in.
+  const sendLink = async () => {
+    const u = link.trim(); if (!u) return;
+    setBusy(true);
+    try { take(await api.importLinks(await ensure(), [u])); setLink(""); } catch (e) { toast(e.message); }
+    setBusy(false);
+  };
   useEffect(() => { if (view && "photosReady" in view) setReady(!!view.photosReady); }, [view?.photosReady]);
   useEffect(() => { if (!given) api.getDriveStatus().then((s) => setReady(!!s.photos)).catch(() => setReady(false)); }, [given]);
   const ph = view?.photos, choosing = !!ph && !ph.imported && !ph.error;
@@ -129,6 +136,10 @@ export function GooglePhotosPanel({ pickId: given = null, projectId = null, kind
       ${choosing && html`<p class="t-small row" id="gph-waiting" style="gap:6px;flex-wrap:wrap"><i class="dot brand pulse" />Choose in the Google Photos window, then press Done there.<a id="gph-again" class="link" href=${pickerPage(ph.pickerUri)} target="_blank" rel="noopener">Open it again</a></p>`}
       ${ph?.error && html`<p class="t-small" id="gph-error">${ph.error}</p>`}
       <p class="t-small muted">Photos and videos up to 50 at a time. A video Google Photos is still processing comes later.</p>`}
+    <form class="row" style="gap:8px" onSubmit=${(e) => { e.preventDefault(); sendLink(); }}>
+      <input class="input" id="gph-link" type="url" inputmode="url" placeholder="Or paste a Google Photos share link (an album or one video)" value=${link} onInput=${(e) => setLink(e.target.value)} aria-label="Google Photos share link" />
+      <${Btn} id="gph-add" type="submit" disabled=${busy || !link.trim()}>${busy ? "Adding..." : "Add"}<//>
+    </form>
     <${Progress} view=${view} prefix="gph" />
   </div>`;
 }

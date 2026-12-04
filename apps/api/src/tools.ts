@@ -2,6 +2,7 @@
 // Every response is small text; images only when asked for (images: true, get_frames, get_preview_frames).
 // Every write goes through applyTimelineChange.
 import { AppError, applyTimelineChange, clearCloudAsk, readRender, clearVariantErrors, enqueue, graphicFailedOnServer, notFound, presetDriveRef, presetOf, presetText, prewarmGraphics, putObject, readGraphic, recordGraphicAgain, restoreVersion, signGet, type BreakdownJob, type ChangeActor, type GraphicJob, type HeardJob } from "@rendrr/core";
+import { isPhotosLink } from "./services/googlePhotosShare";
 import { prisma, Prisma, type Render } from "@rendrr/db";
 import {
   AddFontInput, AddLutInput, allWords, isSoundFormat, asSequence, breakdownAsText, CreateGraphicInput, customParamsSchema, describeRules, graphicDefaults, editCheck, editOf, EditOpSchema, StyleRulesPatchSchema, fmtClock, fmtT, srcAt, GRAPHIC_TEMPLATES, mergeRules, MUSIC_TRACKS, outputDuration, sequenceView, SFX,
@@ -9,7 +10,7 @@ import {
   ASPECT_RATIO, aspectSize, type Aspect, type CaptionLook, MARK_KINDS, MCP_TOOLS, EDIT_OP_NAMES, RETIRED_OPS, styleGuidance, alignedMap, alignmentDiffs, clipEdges, deepAudioText, visionText, sidewaysText, PREFIX, type Alignment, marksText, markInEdit, footageInputOf, footageMarks, sheetsIn, StyleRulesSchema, summarizeTimeline, transcriptAsText, unknownEditFields, type Breakdown, type ReferenceRef, type EditOp, type FileLoudness, type FileMeasure, type Sheet, type Silence, type Snapshot, type StyleRules, type Timeline, type Transcript, type VideoKind, type V3Clip, CLOUD, CLOUD_REGION, desktopAppName, deviceLabel, machineWord, macOriginalOf, nextExportText, whereText } from "@rendrr/shared";
 import { otherSources, otherVideoIds } from "./services/sequence";
 import { copyProject, createFolder, createProject, findOrMakeFolder, getOwnedProject, graphicPlacements, moveToFolder, resolveReference } from "./services/projects";
-import { checkPhotos, createPick, ownPick, pickLink, type Pick, type PickSource } from "./services/picks";
+import { checkPhotos, createPick, ownPick, photosLinkPick, pickLink, type Pick, type PickSource } from "./services/picks";
 import { samplesOut, samplesView, startSamples } from "./services/samples";
 import { boardLine, startStoryboard, storyboardImages, storyboardOut } from "./services/storyboard";
 import type { AppOpen } from "@rendrr/shared";
@@ -1272,6 +1273,15 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     if (i.upload) {
       const u = await footageUploadLink(c.userId, o);
       return { text: `Upload link for one video or picture, for 30 minutes: ${u.url}\nSend the file from your code workspace (a file the user attached is in your uploads folder):\n  curl -sS -T "<file>" "${u.url}?filename=<its file name>"\nThe reply is JSON with its videoId and how to place it (it waits up to 45 s for a picture or a short clip to be ready). ${uploadBlockedHelp(c.ai, u.host)}`, data: { uploadUrl: u.url } };
+    }
+    // A Google Photos share link (an album, or one shared photo or video): Rendrr reads the share page and brings in
+    // every file itself; the pick tracks what arrived.
+    if (i.url && !i.driveFileId && isPhotosLink(i.url)) {
+      const p0 = await photosLinkPick(c.userId, i.url, { projectId: i.projectId, kind: i.kind, ai: o.ai, aiName: c.aiName, folder: i.libraryFolder ?? null });
+      const settled = (x: Pick) => !x.pending && (x.videoIds.length > 0 || (x.errors?.length ?? 0) > 0);
+      const p = (await waitFor(async () => { const x = await ownPick(c.userId, p0.id); return settled(x) ? x : null; }, waitMs || 45_000)) ?? await ownPick(c.userId, p0.id);
+      const r = await pickAnswer(p, false);
+      return { ...r, text: `Bringing in the files behind that Google Photos link (pickId "${p.id}"; add_footage {pickId: "${p.id}", wait_seconds: 60} says what arrived since).\n${r.text}` };
     }
     if (i.url || i.driveFileId) {
       const v = await footageFromSource(c.userId, { url: i.url, driveFileId: i.driveFileId, ...o }).catch(async (e) => {

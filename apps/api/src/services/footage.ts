@@ -3,6 +3,7 @@
 // is kept by Rendrr as the raw (source "upload"; there is no Drive or computer copy to go back to), its preview made by
 // the worker. An image becomes a still clip (STILL_SECONDS) so it plays anywhere a video does.
 import { AppError, applyTimelineChange, drive, enqueue, env, features, redis, uploadFile, type ChangeActor, type LinkJob, type ProxyJob } from "@rendrr/core";
+import { isPhotosLink, notAVideo, photoUrl, sharedItems, videoUrl, type SharedItem } from "./googlePhotosShare";
 import { prisma, type Video } from "@rendrr/db";
 import { FOOTAGE_UPLOAD_MAX_BYTES, IMAGE_MAX_BYTES, LINK_KEEP_DAYS, LINK_MAX_SECONDS, LINK_SITE_NAMES, PREFIX, STILL_SECONDS, linkExpiry, socialLink, type VideoKind } from "@rendrr/shared";
 import { createHash, randomBytes } from "node:crypto";
@@ -105,6 +106,12 @@ async function ownProject(userId: string, projectId: string) {
  * stream from Drive).
  */
 export async function footageFromSource(userId: string, i: { url?: string; driveFileId?: string } & FootageOpts): Promise<Video> {
+  // A Google Photos share link: its one file (an album of several goes through add_footage or Add footage's link box).
+  if (i.url && !i.driveFileId && isPhotosLink(i.url)) {
+    const items = await sharedItems(i.url);
+    if (items.length > 1) throw err(`That Google Photos album has ${items.length} files. Send it to add_footage as url (each file comes in), or paste it in Add footage.`);
+    return footageFromSharedItem(userId, items[0], i);
+  }
   // A YouTube, TikTok or Instagram video: downloaded by the worker and kept as a reference only (referenceFromLink).
   if (i.url && !i.driveFileId && socialLink(i.url)) return referenceFromLink(userId, i.url, i);
   const fileId = i.driveFileId ?? (i.url ? driveIdOf(i.url) : null);
@@ -190,8 +197,16 @@ export async function footageFromDownload(userId: string, src: { url: string; he
   try {
     const got = await fetchPublicTo(src.url, path, { max: FOOTAGE_UPLOAD_MAX_BYTES, what: "footage", code: "bad-footage", timeoutMs: 20 * 60_000, headers: src.headers });
     if (/^text\/html/i.test(got.type)) throw err("That gave a web page, not a video or a picture.");
-    return await keepFootage(userId, path, src.name || got.name || "Video", i);
+    return await keepFootage(userId, path, src.name || got.name || (/^image\//.test(got.type) ? "Photo" : "Video"), i);
   } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
+
+/** One file of a Google Photos share link: its video if it is one, else the photo at its own size. */
+export async function footageFromSharedItem(userId: string, it: SharedItem, i: FootageOpts): Promise<Video> {
+  // No name given: the file's own name, which Google sends with the download.
+  try { return await footageFromDownload(userId, { url: videoUrl(it), name: i.name || "" }, i); }
+  catch (e) { if (!notAVideo(e)) throw e; }
+  return footageFromDownload(userId, { url: photoUrl(it), name: i.name || "" }, i);
 }
 
 /** A Dropbox folder share link (with dl=1 Dropbox sends the whole folder as a zip, which is not a video). */
