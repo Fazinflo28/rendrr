@@ -31,6 +31,12 @@ import { api } from "./api";
 import { StockPage } from "./stock";
 import { RunningRenders } from "./runs";
 const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } }; // a bad %-escape in a link stays as typed
+// /upload: Add footage, open over your projects (the same window the Add footage buttons open).
+function UploadRoute() {
+  const { openAdd } = useApp(); const { go } = useNav();
+  useEffect(() => { go("/projects"); openAdd(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return html`<${ProjectsPage} />`;
+}
 const ROUTES = [
   [/^\/(explore|home)?$/, () => html`<${HomePage} />`, { pub: true }],
   [/^\/create\/([^/]+)$/, (m) => html`<${CreatePage} cat=${m[1]} />`, { pub: true }],
@@ -60,6 +66,7 @@ const ROUTES = [
   [/^\/assets\/(videos|images|elements|audio|favorites|trash)$/, (m) => html`<${AssetsPage} key=${m[1]} section=${m[1]} />`],
   [/^\/library\/([^/]+)$/, (m) => html`<${FootagePage} id=${m[1]} />`],
   [/^\/projects$/, () => html`<${ProjectsPage} />`],
+  [/^\/upload$/, () => html`<${UploadRoute} />`],
   [/^\/projects\/([^/]+)$/, (m) => html`<${FolderPage} id=${m[1]} />`],
   [/^\/editor\/([^/]+)$/, (m) => html`<${EditorPage} id=${m[1]} />`, { full: true }],
   [/^\/review\/([^/]+)$/, (m) => html`<${ClientReviewPage} token=${m[1]} />`, { bare: true }],

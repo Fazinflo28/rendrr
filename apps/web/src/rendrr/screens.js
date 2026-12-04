@@ -1312,7 +1312,7 @@ function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, lon
       <${ClaudeMcp}><${FadeWall} id="cl-more" className="cl-pv" label="Connect Rendrr MCP" onMore=${() => connect("claude")}>${presets.length ? wallOf(presets, pCard, 20, 5) : html`<${MasonrySkeleton} n=${10} />`}<//><//>
       <section class="exs" id="ex-short" aria-labelledby="exs-sf"><div class="r31-h"><h2 id="exs-sf">Short form</h2></div>
         <${Marquee} className="exp-mq" label="Short form">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exPlat === "all"} class=${exPlat === "all" ? "on" : ""} onClick=${() => setExPlat("all")}><${Icon} name="grid" size="22" />All</button>${SF_CHIPS.map(([id, l]) => html`<button key=${id + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exPlat === id} class=${exPlat === id ? "on" : ""} onClick=${() => setExPlat(id)}><${SfIcon} name=${l} />${l}</button>`)}`}<//>
-        <${FadeWall} id="sf-more" label="View all short form" onMore=${() => go("/short-form")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : sfList.length ? wallOf(sfList, (g) => gCard(g, g.ori)) : presets.length ? wallOf(presets, pCard) : html`<${EmptyState} icon="globe" title="Nothing here yet" text="Publish a finished edit and it shows up here." />`}<//></section>
+        <${FadeWall} id="sf-more" label="View all short form" onMore=${() => go("/short-form")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : sfList.length ? html`<div class="sf-even">${sfList.slice(0, 18).map((g) => gCard(g, "9:16"))}</div>` : presets.length ? html`<div class="sf-even">${presets.slice(0, 18).map(pCard)}</div>` : html`<${EmptyState} icon="globe" title="Nothing here yet" text="Publish a finished edit and it shows up here." />`}<//></section>
       <section class="exs" id="ex-creators" aria-labelledby="exs-cr"><div class="r31-h"><h2 id="exs-cr">By creator</h2></div>
         <${Marquee} className="crx-mq" label="Creator">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${!exAuthor} class=${"crt-p crx-all" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="15" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} data-xcr=${a} onClick=${() => setExAuthor(a)}><${CreatorAv} h=${a} /><span>@${a}</span></button>`)}`}<//>
         <${FadeWall} id="cr-more" label="View all creators" onMore=${() => go("/creators")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 24, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}<//></section>
@@ -1686,7 +1686,7 @@ function FontsCard() {
 // last two weeks of renders, logins, the friend code, the brand (logo and fonts) and the connected apps. Plan and Usage
 // open the Usage & billing page.
 const SET_TABS = [
-  ["pro", "Personal profile", "user", "ti-lime"], ["ses", "Logins", "monitor", "ti-blue"], ["gift", "Gifts", "gift", "ti-purple"],
+  ["pro", "Personal profile", "user", "ti-lime"], ["ses", "All sessions", "monitor", "ti-blue"], ["gift", "Gifts", "gift", "ti-purple"],
   ["plan", "Plan", "crown", "ti-teal", "/billing"], ["use", "Usage", "chart", "ti-silver"],
   ["brand", "Brand", "pen", "ti-dark"], ["apps", "Connected apps", "link", "ti-dark"], ["promo", "Promo code", "price", "ti-dark"],
 ];
@@ -1702,7 +1702,7 @@ function SettingsPage({ initialTab }) {
     </div>
     <div class="set-main">
       <div class="set-pane on" key=${tab}>
-        ${tab === "pro" ? html`<${SetProfile} /> ` : tab === "ses" ? html`<div class="sp-head"><div style="flex:1"><h3>Logins</h3><p>Every login that opens your Rendrr account.</p></div></div><${LoginsCard} />`
+        ${tab === "pro" ? html`<${SetProfile} /> ` : tab === "ses" ? html`<div class="sp-head"><div style="flex:1"><h3>All sessions</h3><p>Every browser, app and AI signed in to your Rendrr account.</p></div></div><${LoginsCard} />`
         : tab === "gift" ? html`<${SetGifts} />` : tab === "promo" ? html`<${SetPromo} />`
         : tab === "use" ? html`<${SetUsage} />` : tab === "brand" ? html`<${SetBrand} />` : html`<${SetApps} />`}
       </div>

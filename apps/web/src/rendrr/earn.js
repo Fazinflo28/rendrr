@@ -87,7 +87,7 @@ function ErnShow({ kind }) {
     <div class="ern-sec"><span class="kick">How it pays</span><h2 class="caps">What you get<br />for sharing</h2><div class="bigstats">${E.stats.map(([n, t]) => html`<div key=${t}><b>${n}</b><p>${t}</p></div>`)}</div>
       <button class="btn lg b-primary sweep" type="button" style="margin-top:20px" onClick=${toTools}>${E.cta}</button></div>
     <div class="ern-sec" style="padding-bottom:30px"><h2 class="caps" style="font-size:clamp(24px,3vw,36px)">Questions</h2><p>The ones people ask most.</p>
-      <div class="faq" onClick=${faqClick}>${E.faq.map(([q, t]) => html`<details key=${q}><summary>${q}<span class="pl"><${RI} n="plus" /></span></summary><div class="acc-b"><div class="in">${t}</div></div></details>`)}</div></div>
+      <div class="faq" onClick=${faqClick}>${E.faq.map(([q, t], i) => html`<details key=${q} open=${i === 0} class=${i === 0 ? "is-open" : undefined}><summary>${q}<span class="pl"><${RI} n="plus" /></span></summary><div class="acc-b"><div class="in">${t}</div></div></details>`)}</div></div>
   </div>`;
 }
 

@@ -472,3 +472,8 @@
   .cm-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cm-links button { height: 38px; gap: 8px; padding: 0 8px; font-size: 13px; }
 }
+
+/* The Follow button on a post, as the mock: plain text, a wash on hover; Following is dimmer */
+.cm-post-h .cm-fol { height: 34px; padding: 0 12px; background: transparent; color: var(--ink); font-size: 14px; font-weight: 600; transition: background-color .12s; }
+.cm-post-h .cm-fol:hover { background: rgba(255,255,255,.07); }
+.cm-post-h .cm-fol.on { background: transparent; color: var(--ink-3, #6d6e72); }
