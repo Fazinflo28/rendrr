@@ -42,6 +42,10 @@ export function demoBillingOverview() {
     plans: ["trial", "starter"].map((id) => ({ id, name: PLAN_INFO[id].name, priceCents: PLAN_INFO[id].priceCents, allowance: PLAN_INFO[id].allowance, blurb: PLAN_INFO[id].blurb, payAsYouGo: PLAN_INFO[id].payAsYouGo, fourK: PLAN_INFO[id].fourK })),
     storage: { totalGB: usage.storageGBNow, byKind: { footage: r2(usage.storageGBNow * 0.55), previews: r2(usage.storageGBNow * 0.2), finals: r2(usage.storageGBNow * 0.15), originals: r2(usage.storageGBNow * 0.07), audio: r2(usage.storageGBNow * 0.02), other: r2(usage.storageGBNow * 0.01) } },
     days,
+    // Where renders ran (the real API builds this from the render rows): a few samples so Settings > Usage has something to show.
+    renders: (() => { const v = (id, name, list) => ({ id, name, folder: null, renders: list.map(([k, where, m, c, h]) => ({ id: id + k, at: iso(now - h * 3600_000), kind: k.startsWith("e") ? "export" : "preview", where, platform: "mac", minutes: m, counted: c })) });
+      const videos = [v("v1", "Podcast ep 12 highlights", [["e1", "computer", 0.8, 0, 2]]), v("v2", "Northwind promo 9:16", [["p1", "cloud", 0.75, 1, 5]]), v("v3", "Shoe drop ad V2", [["e2", "computer", 0.5, 0, 9]]), v("v4", "Founder story 4K", [["e3", "cloud", 1.2, 5, 20]]), v("v5", "Studio vlog cut", [["e4", "computer", 6.67, 0, 30]])];
+      return { minutes: { computer: 691, cloud: 48 }, count: { computer: 120, cloud: 9 }, preview: { computer: 300, cloud: 38 }, export: { computer: 391, cloud: 14 }, counted: { computer: 0, cloud: 48 }, total: { minutes: 739, counted: 48, renders: 129 }, videos, more: 0 }; })(),
     byProject: [
       { id: "f1", name: "Fazinflo", exportMinutes: r2(usage.exportMinutes * 0.6), previewMinutes: r2(usage.previewMinutes * 0.5), edits: 6 },
       { id: "f2", name: "Podcast", exportMinutes: r2(usage.exportMinutes * 0.4), previewMinutes: r2(usage.previewMinutes * 0.5), edits: 3 },

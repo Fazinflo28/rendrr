@@ -18,6 +18,7 @@ import { McpShowcase, AGENTS } from "./mcp";
 import { RI } from "./rendrrIcons";
 import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, NewOnRendrr, LaunchDeals, ClaudeMcp, FadeWall, SiteFooter, OnScreen, useConnect, Marquee } from "./launch";
 import { SfIcon } from "./sfIcons";
+import { SetUsage } from "./billing";
 import { useHeaderMenu } from "./headerMenus";
 const IS_PROD = process.env.NODE_ENV === "production";
 // Only mock media is black: a sample with no file of its own, or a placeholder picture marked data-mock. Real footage,
@@ -106,8 +107,8 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
 // beside Add footage (and stay in the phone tab bar and the profile menu).
 // The header links: path, label, and the menu that opens when it is hovered (headerMenus.js).
 const NAV_ITEMS = [["/explore", "Explore"], ["/projects", "Projects", "projects"], ["/storyboard", "Storyboard"], ["/short-form", "Short form", "shortf"], ["/long-form", "Long form", "longf"],
-  ["/templates", "Templates", "templates"], ["/connect", "MCP", "mcp"], ["/feed", "Community", "community"], ["/academy", "Learn", "learn"]];
-const TOP = [["/explore", "Explore"], ["/projects", "Projects"], ["/storyboard", "Storyboard"], ["/short-form", "Short form"], ["/long-form", "Long form"], ["/templates", "Templates"], ["/connect", "MCP"]];
+  ["/templates", "Templates", "templates"], ["/connect", "MCP", "mcp"], ["/connect-media", "Connect Media"], ["/feed", "Community", "community"], ["/academy", "Learn", "learn"]];
+const TOP = [["/explore", "Explore"], ["/projects", "Projects"], ["/storyboard", "Storyboard"], ["/short-form", "Short form"], ["/long-form", "Long form"], ["/templates", "Templates"], ["/connect", "MCP"], ["/connect-media", "Connect Media"]];
 const RIGHT_ICONS = [["/projects", "Projects", "projects"], ["/assets", "Assets", "library"]];
 const CAT_ORDER = ["talking-head", "ads", "podcast", "clipping", "motion-graphics", "ugc", "documentary", "screen-tutorials", "brainrot"];
 const catRank = (c) => { const i = CAT_ORDER.indexOf(c.slug); return i < 0 ? CAT_ORDER.length : i; };
@@ -148,7 +149,12 @@ function Shell({ children }) {
   useEffect(() => { const k = () => setMenu(false); window.addEventListener("click", k); return () => window.removeEventListener("click", k); }, []);
   const setDemo = (m) => { api.demo.mode = m; toast(m === "ready" ? "Demo: normal data" : m === "empty" ? "Demo: empty states on" : "Demo: error states on"); go(route, true); };
   const hm = useHeaderMenu({ user, go, requireUser });
-  const isOn = (p) => (p === "/explore" ? route === "/explore" || route === "/home" : p === "/assets" ? route.startsWith("/assets") || route.startsWith("/library") : route.startsWith(p));
+  // Header links that do not fit fade out at the edge (never under the search button or Upgrade); the row scrolls sideways.
+  const tnRef = useRef(null); const [tnFade, setTnFade] = useState("");
+  const tnCheck = useCallback(() => { const el = tnRef.current; if (!el) return; const l = el.scrollLeft > 2, r = el.scrollLeft + el.clientWidth < el.scrollWidth - 2; setTnFade((l ? " tn-l" : "") + (r ? " tn-r" : "")); }, []);
+  useEffect(() => { const el = tnRef.current; if (!el || typeof ResizeObserver === "undefined") return; const ro = new ResizeObserver(tnCheck); ro.observe(el); tnCheck(); return () => ro.disconnect(); }, [tnCheck]);
+  useEffect(() => { const id = setTimeout(() => { const el = tnRef.current, on = el?.querySelector(".nav.on"); if (!on) return; const e = el.getBoundingClientRect(), r = on.getBoundingClientRect(); const z = el.offsetWidth ? e.width / el.offsetWidth : 1; if (r.left < e.left || r.right > e.right - 40) el.scrollLeft += (r.right - e.right + 64) / z; tnCheck(); }, 60); return () => clearTimeout(id); }, [route]);
+  const isOn = (p) => (p === "/connect" ? /^\/connect(\/|\?|$)/.test(route) : p === "/explore" ? route === "/explore" || route === "/home" : p === "/assets" ? route.startsWith("/assets") || route.startsWith("/library") : route.startsWith(p));
   return html`<div class=${"shell" + (looksIn ? " in" : "")}>
     <${LaunchStrip} />
     <header class="top">
@@ -157,9 +163,11 @@ function Shell({ children }) {
       <div class=${"hn" + (hm.open ? " open" : "") + (hm.searching ? " searching" : "")} onMouseLeave=${hm.leave}>
       <nav class="topnav" aria-label="Main" ref=${hm.bar}>
         ${hm.pillEl}
+        <div class=${"tn-links" + tnFade} ref=${tnRef} onScroll=${tnCheck}>
         ${NAV_ITEMS.map(([p, l, k], i) => html`<button key=${p} class=${"nav" + (isOn(p) ? " on" : "") + (hm.key && hm.key === k ? " hov" : "")} data-tip=${l} data-nav=${l} data-m=${k || undefined}
           aria-haspopup=${k ? "true" : undefined} aria-expanded=${k ? hm.key === k : undefined}
           onMouseEnter=${(e) => hm.enter(k, e.currentTarget, i)} onClick=${() => { hm.close(); go(p); }}>${l}</button>`)}
+        </div>
         ${hm.sboxEl}
         <div class="search-wrap" onMouseEnter=${(e) => hm.enter(null, e.currentTarget, NAV_ITEMS.length)}>
           <button class=${"nav icon hn-s" + (hm.searching ? " on" : "")} id="search-btn" aria-label=${hm.searching ? "Close search" : "Search"} aria-expanded=${hm.searching} onClick=${(e) => { e.stopPropagation(); hm.toggleSearch(); }}><${Icon} name=${hm.searching ? "x" : "search"} size="18" /></button>
@@ -168,7 +176,7 @@ function Shell({ children }) {
       ${hm.dropEl}
       </div>
       <div class="grow" />
-      <button class=${"price-link" + (route.startsWith("/pricing") ? " on" : "")} id="pricing-btn" onClick=${() => go("/pricing")}><svg class="pl-bolt" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M13.2 2.3 4.6 13.1a.6.6 0 0 0 .5 1h5.6l-1.2 7.3c-.1.6.6.9 1 .5l8.6-10.8a.6.6 0 0 0-.5-1h-5.6l1.2-7.3c.1-.6-.6-.9-1-.5z" fill="currentColor" /></svg>Pricing<span class="tag">74% off</span></button>
+      <button class=${"price-link" + (route.startsWith("/pricing") ? " on" : "")} id="pricing-btn" onClick=${() => go("/pricing")}><svg class="pl-bolt" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M13.2 2.3 4.6 13.1a.6.6 0 0 0 .5 1h5.6l-1.2 7.3c-.1.6.6.9 1 .5l8.6-10.8a.6.6 0 0 0-.5-1h-5.6l1.2-7.3c.1-.6-.6-.9-1-.5z" fill="currentColor" /></svg>Upgrade<span class="tag">74% off</span></button>
       <button class=${"dl-link hide-phone" + (route.startsWith("/download") ? " on" : "")} id="download-btn" aria-label="Download the Rendrr app" onClick=${() => go("/download")}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15m0 0-6-6m6 6 6-6" /></svg><span class="t">Download</span><span class="os"><${BrandLogo} brand="apple" size=${13} bare /><${BrandLogo} brand="windows" size=${13} bare /></span></button>
       ${user ? html`
         <${Btn} size="sm" icon="plus" id="upload" className="start-edit" onClick=${openAdd}>Start an edit<//>
@@ -875,25 +883,34 @@ function CreatePage({ cat }) {
   const cq = useAsync(() => api.getCategories(), []); const c = (cq.data || api.CATEGORIES).find((x) => x.slug === cat) || api.CATEGORIES[0];
   return html`<${ExploreFeed} key=${c.slug} types=${c.types} title=${c.label} sub=${c.blurb} />`;
 }
-// Short form and Long form (header): every category of that kind on one wall, with the categories as chips on top.
-const FORMS = {
-  short: { title: "Short form", sub: "Reels, TikToks and Shorts. Recreate any of them on your footage.", cats: ["clipping", "talking-head", "ads", "ugc", "brainrot"] },
-  long: { title: "Long form", sub: "YouTube videos, podcasts, tutorials and documentaries.", cats: ["podcast", "documentary", "screen-tutorials", "motion-graphics"] },
-};
+// Short form and Long form (header), as the mock: the formats as big icon pills on top, then a wall of the published
+// videos of that shape. Each pill filters by what a video is (style type) or where it is for (platform).
+const typeIs = (...t) => (g) => t.includes(g.style?.type);
+const LF_CHIPS = [
+  ["saas", "SaaS videos", typeIs("motion-graphics", "slideshow", "tutorial")],
+  ["youtube", "YouTube videos", (g) => (g.platforms || []).includes("youtube")],
+  ["cinematic", "Cinematic", typeIs("cinematic", "documentary", "news")],
+  ["podcast", "Podcast", typeIs("podcast-clip")],
+  ["screen", "Screen share", typeIs("tutorial")],
+  ["animation", "2D animation", typeIs("motion-graphics", "slideshow")],
+  ["tutorials", "Tutorials", typeIs("tutorial")],
+];
+// The header menus still link with ?cat=<category>: the pill that matches it.
+const CAT_PILL = { "talking-head": "talking-head", ads: "ads", ugc: "ugc", brainrot: "brainrot", clipping: "clipping", podcast: "podcast", documentary: "cinematic", "screen-tutorials": "tutorials", "motion-graphics": "animation" };
 function FormPage({ form }) {
-  const f = FORMS[form] || FORMS.short; const cq = useAsync(() => api.getCategories(), []);
-  const cats = (cq.data || api.CATEGORIES).filter((c) => f.cats.includes(c.slug)).sort((a, b) => f.cats.indexOf(a.slug) - f.cats.indexOf(b.slug));
-  // A header menu link can pick the category (?cat=clipping).
-  const [cat, setCat] = useState(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("cat") : null));
-  useEffect(() => { const c = new URLSearchParams(window.location.search).get("cat"); setCat(c); }, [typeof window !== "undefined" ? window.location.search : ""]);
-  const pick = cats.find((c) => c.slug === cat);
-  const types = pick ? pick.types : [...new Set(cats.flatMap((c) => c.types))];
-  return html`<div class="form-page">
-    <div class="page wide form-chips"><div class="exp" role="tablist" aria-label="Category"><div class="exp-tr">
-      <button type="button" role="tab" aria-selected=${!cat} class=${!cat ? "on" : ""} onClick=${() => setCat(null)}><${Icon} name="layers" size="16" />All</button>
-      ${cats.map((c) => html`<button key=${c.slug} type="button" role="tab" aria-selected=${cat === c.slug} class=${cat === c.slug ? "on" : ""} data-cat=${c.slug} onClick=${() => setCat(c.slug)}>${c.label}</button>`)}
-    </div></div></div>
-    <${ExploreFeed} key=${form + (cat || "")} types=${types} title=${pick ? pick.label : f.title} sub=${pick ? pick.blurb : f.sub} />
+  const long = form === "long"; const chips = long ? LF_CHIPS : SF_CHIPS;
+  const fromUrl = () => { if (typeof window === "undefined") return "all"; const q = new URLSearchParams(window.location.search); const want = q.get("f") || CAT_PILL[q.get("cat")] || q.get("cat"); return chips.some(([id]) => id === want) ? want : "all"; };
+  const [f, setF] = useState(fromUrl);
+  useEffect(() => { setF(fromUrl()); }, [typeof window !== "undefined" ? window.location.search : ""]);
+  const pick = (id) => { setF(id); const u = new URL(window.location.href); u.searchParams.delete("cat"); if (id === "all") u.searchParams.delete("f"); else u.searchParams.set("f", id); window.history.replaceState(null, "", u); };
+  const chip = chips.find(([id]) => id === f);
+  const shapeOk = (g) => (long ? g.ori === "16:9" : g.ori !== "16:9");
+  const match = (g) => shapeOk(g) && (!chip || chip[2](g));
+  return html`<div class="page wide ex-page sfp-page" data-form=${form}>
+    <h1 class="sr-only">${long ? "Long form" : "Short form"}</h1>
+    <${Marquee} className="exp-mq" label=${long ? "Long form" : "Short form"}>${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${f === "all"} class=${f === "all" ? "on" : ""} data-f="all" onClick=${() => pick("all")}><${Icon} name="grid" size="22" />All</button>${chips.map(([id, l]) => html`<button key=${id + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${f === id} class=${f === id ? "on" : ""} data-f=${id} onClick=${() => pick(id)}><${SfIcon} name=${l} />${l}</button>`)}`}<//>
+    <${ExploreFeed} key=${form} bare long=${long} match=${match} title=${long ? "Long form" : "Short form"} />
+    <p class="pl-cred">Icons by <a href="https://www.streamlinehq.com" target="_blank" rel="noopener">Streamline</a> (CC BY 4.0) and Simple Icons</p>
   </div>`;
 }
 // Storyboard (header): every storyboard on your recent edits, newest first. Claude makes them (create_storyboard), or
@@ -1185,11 +1202,11 @@ const SF_CHIPS = [
   ["animation", "2D animation", (g) => ["motion-graphics", "slideshow"].includes(g.style?.type)],
   ["viral", "Viral edits", () => true],
 ];
-function ExploreFeed({ types, embedded, title = "Explore", sub }) {
+function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, long, byCreator }) {
   const { go } = useNav(); const toast = useToast(); const { requireUser, user, openAdd } = useApp();
   // Rendrr presets is the default; a link to a published video (?v=) or ?side=community opens the community side.
-  const hasSwitch = !embedded;
-  const home = !embedded && !types; // Explore itself, not a category page
+  const hasSwitch = !embedded && !bare && !byCreator;
+  const home = !embedded && !bare && !byCreator && !types; // Explore itself, not a category page
   const shape = home ? "16:9" : "9:16"; // the wall's card shape: wide on Explore, tall on a category
   const [side, setSide] = useState(() => { if (!hasSwitch || typeof window === "undefined") return "community"; const p = new URL(window.location.href).searchParams; return p.get("v") || p.get("side") === "community" ? "community" : exSide || "presets"; });
   useEffect(() => { if (!hasSwitch) return; const on = (e) => (e.detail === "community" || e.detail === "presets") && setSide(e.detail); window.addEventListener("rendrr:explore-side", on); return () => window.removeEventListener("rendrr:explore-side", on); }, [hasSwitch]);
@@ -1260,7 +1277,7 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
     ${publish && html`<${PublishModal} plats=${plats} onClose=${() => setPublish(false)} onPublished=${(g) => { q.setData((d) => [g, ...(d || [])]); setPublish(false); setMine(true); }} />`}`;
   // Explore itself, as in the approved mock: the launch banner, New on Rendrr, the launch deals, Claude with Rendrr MCP,
   // Short form and By creator (each a wall that fades into its "View all"), then the footer.
-  if (home) {
+  if (home || byCreator) {
     const list = q.data || []; shownRef.current = list;
     const presets = (sq.data || []).filter((s) => !s.mine);
     const mv = [...(feat || []).map((f) => ({ key: f.key, title: f.title, line: f.line, isNew: f.isNew, open: f.open, media: html`<${OnScreen} className="mv-ph"><${ExFeatMedia} f=${f} live=${false} /><//>` })),
@@ -1282,6 +1299,12 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
       ...CR_SAMPLES.filter((x) => !exAuthor || x[0] === exAuthor).map((x) => ({ s: x, ori: x[1] }))];
     const pickCreator = (h) => setExAuthor((cur) => (cur === h ? null : h));
     const loading = q.status === "loading";
+    // By creator (its own page, from Templates): the creators as pills, then everything they published.
+    if (byCreator) return html`<div class="col bycr" style="gap:0;width:100%">
+      <${Marquee} className="crx-mq" label="Creator">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${!exAuthor} class=${"crt-p crx-all" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="15" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} data-xcr=${a} onClick=${() => setExAuthor(a)}><${CreatorAv} h=${a} /><span>@${a}</span></button>`)}`}<//>
+      ${loading ? html`<${MasonrySkeleton} n=${15} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 90, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}
+      ${modals}
+    </div>`;
     return html`<div class="page wide ex-page ex-home" data-ex="home">
       <${LaunchBanner} />
       <${NewOnRendrr} items=${mv} />
@@ -1297,20 +1320,20 @@ function ExploreFeed({ types, embedded, title = "Explore", sub }) {
       ${modals}
     </div>`;
   }
-  return html`<div class=${embedded ? "col" : "page wide ex-page"} style=${embedded ? "gap:16px" : ""} data-ex=${home ? "home" : "cat"}>
+  return html`<div class=${embedded || bare ? "col" : "page wide ex-page"} style=${embedded || bare ? "gap:16px;width:100%" : ""} data-ex=${home ? "home" : "cat"}>
     ${home && html`${feat ? (feat.length ? html`<${ExFeatured} items=${feat} />` : null) : html`<${ExFeaturedSkeleton} />`}<${OneClick} />`}
-    ${embedded ? html`<div class="row between">${sortSeg}<div class="row">${actions}</div></div>` : html`<div class="ex-head" id="ex-head">
+    ${bare ? null : embedded ? html`<div class="row between">${sortSeg}<div class="row">${actions}</div></div>` : html`<div class="ex-head" id="ex-head">
       <div class="ex-hl"><h1 class="t-title" id="ex-title">${title}</h1><p class="ex-sl" id="ex-sub">${sub || EX_SUB}</p></div>
       ${hasSwitch && html`<${ExploreSwitch} value=${side} onChange=${setSide} />`}
     </div>
     ${onCommunity && html`<div class="ex-tools"><div class="row wrap" style="gap:8px">${sortSeg}<div id="price-filter"><${Seg} size="sm" value=${price} options=${[{ value: "all", label: "All" }, { value: "free", label: "Free" }, { value: "premium", label: "Premium" }]} onChange=${setPrice} /></div></div><div class="row wrap" style="gap:8px">${actions}</div></div>`}`}
     ${!onCommunity && html`<div id="rendrr-presets"><${StylePacks} rendrrOnly hideFilters fixedTypes=${types} shape=${shape} counts=${counts} /></div>`}
     ${onCommunity && html`<${Async} q=${q} skeleton=${html`<div class=${"ex-wall " + (home ? "home" : "cat")}>${Array.from({ length: home ? 6 : 10 }).map((_, i) => html`<div key=${i} class="skeleton xc-sk" style=${{ aspectRatio: home ? "16 / 9" : "9 / 16" }} />`)}</div>`} whenEmpty=${html`<${EmptyState} icon="globe" title="The gallery is empty" text="Be the first. Publish a finished project and others can recreate it." action=${html`<${Btn} onClick=${() => setPublish(true)}>Publish a video<//>`} />`}>${(list) => {
-      let shown = list.filter((g) => (!types || types.includes(g.style?.type)) && (ori === "All" || g.ori === ori) && (plat === "all" || g.platforms.includes(plat)) && (!mine || g.mine) && (price === "all" || (price === "premium") === isPaid(g)));
+      let shown = list.filter((g) => (match ? match(g) : !types || types.includes(g.style?.type)) && (ori === "All" || g.ori === ori) && (plat === "all" || g.platforms.includes(plat)) && (!mine || g.mine) && (price === "all" || (price === "premium") === isPaid(g)));
       shown = [...shown].sort((a, b) => sort === "newest" ? b.at - a.at : sort === "recreated" ? b.recreates - a.recreates : (b.likes * 3 + b.views / 100) - (a.likes * 3 + a.views / 100));
       const all = shown; shown = shown.slice(0, limit); shownRef.current = all;
       return html`<div class="col" style="gap:12px">
-        ${shown.length === 0 ? html`<${EmptyState} icon="search" title="Nothing here yet" text=${mine ? "You have not published a video yet." : "Try another category, or the other side."} action=${mine ? html`<${Btn} size="sm" onClick=${() => setPublish(true)}>Publish a video<//>` : null} />` : html`<div id="explore-wall" class=${"ex-wall " + (home ? "home" : "cat")}>${shown.map(gCard)}</div>`}
+        ${shown.length === 0 ? html`<${EmptyState} icon="search" title="Nothing here yet" text=${mine ? "You have not published a video yet." : "Try another category, or the other side."} action=${mine ? html`<${Btn} size="sm" onClick=${() => setPublish(true)}>Publish a video<//>` : null} />` : bare ? html`<div id="explore-wall" class=${"sfp-g " + (long ? "long" : "short")}><${Masonry} items=${shown} oriOf=${(g) => (long ? "16:9" : g.ori || "9:16")} colWidth=${long ? 300 : 160} gap=${12} cols=${long ? 4 : 6} render=${(g) => gCard(g, long ? "16:9" : g.ori)} /></div>` : html`<div id="explore-wall" class=${"ex-wall " + (home ? "home" : "cat")}>${shown.map(gCard)}</div>`}
         ${all.length > shown.length && html`<div class="row" style="justify-content:center;padding:8px 0"><${Btn} kind="secondary" id="show-more" onClick=${() => setLimit((l) => l + 60)}>Show more (${all.length - shown.length} left)<//></div>`}
       </div>`; }}<//>`}
     ${home && html`<${ClaudeShowcase} />`}
@@ -1664,13 +1687,13 @@ function FontsCard() {
 // open the Usage & billing page.
 const SET_TABS = [
   ["pro", "Personal profile", "user", "ti-lime"], ["ses", "Logins", "monitor", "ti-blue"], ["gift", "Gifts", "gift", "ti-purple"],
-  ["plan", "Plan", "crown", "ti-teal", "/billing"], ["use", "Usage", "chart", "ti-silver", "/usage"],
+  ["plan", "Plan", "crown", "ti-teal", "/billing"], ["use", "Usage", "chart", "ti-silver"],
   ["brand", "Brand", "pen", "ti-dark"], ["apps", "Connected apps", "link", "ti-dark"], ["promo", "Promo code", "price", "ti-dark"],
 ];
 const sDay = (iso) => new Date(iso + (iso.length === 10 ? "T00:00:00Z" : "")).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-function SettingsPage() {
+function SettingsPage({ initialTab }) {
   const toast = useToast(); const { go } = useNav(); const { user, setUser, openAdd } = useApp();
-  const [tab, setTab] = useState(() => { const t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("p") : null; return SET_TABS.some((x) => x[0] === t && !x[4]) ? t : "pro"; });
+  const [tab, setTab] = useState(() => { if (initialTab) return initialTab; let t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("p") : null; if (t === "usage") t = "use"; return SET_TABS.some((x) => x[0] === t && !x[4]) ? t : "pro"; });
   const pick = (t) => { if (t[4]) { go(t[4]); return; } setTab(t[0]); try { history.replaceState(history.state, "", "/settings" + (t[0] === "pro" ? "" : "?p=" + t[0])); } catch {} };
   return html`<div class="page mkp"><div class="mk-page"><div class="set" id="settings">
     <div class="set-nav" role="tablist" aria-label="Settings">
@@ -1681,7 +1704,7 @@ function SettingsPage() {
       <div class="set-pane on" key=${tab}>
         ${tab === "pro" ? html`<${SetProfile} /> ` : tab === "ses" ? html`<div class="sp-head"><div style="flex:1"><h3>Logins</h3><p>Every login that opens your Rendrr account.</p></div></div><${LoginsCard} />`
         : tab === "gift" ? html`<${SetGifts} />` : tab === "promo" ? html`<${SetPromo} />`
-        : tab === "brand" ? html`<${SetBrand} />` : html`<${SetApps} />`}
+        : tab === "use" ? html`<${SetUsage} />` : tab === "brand" ? html`<${SetBrand} />` : html`<${SetApps} />`}
       </div>
       <a class="helpfab" href="/learn" aria-label="Help" onClick=${(e) => { e.preventDefault(); go("/learn"); }}>?</a>
     </div>

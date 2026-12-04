@@ -95,15 +95,15 @@ function TplCard({ x, onUse }) {
   </div>`;
 }
 
-export function TemplatesPage() {
+export function TemplatesPage({ creators }) {
   const { go } = useNav(); const { requireUser } = useApp();
-  const [src, setSrc] = useState(() => (typeof window !== "undefined" && new URL(window.location.href).searchParams.get("src") === "community" ? "c" : "r"));
+  const [src, setSrc] = useState(() => (creators ? "cr" : typeof window !== "undefined" && new URL(window.location.href).searchParams.get("src") === "community" ? "c" : "r"));
   const [cat, setCat] = useState("all"); const [style, setStyle] = useState(null);
   const sq = useAsync(() => api.listStyles().catch(() => []), []);
   const mq = useAsync(() => api.listTemplates().catch(() => []), []);
   // How many published videos used each preset (as Explore counts them).
   const cq = useAsync(() => api.listGallery().then((l) => { const m = {}; for (const g of l || []) if (g.styleId) m[g.styleId] = (m[g.styleId] || 0) + 1; return m; }).catch(() => ({})), []);
-  useEffect(() => { const u = new URL(window.location.href); if (src === "c") u.searchParams.set("src", "community"); else u.searchParams.delete("src"); window.history.replaceState(null, "", u); }, [src]);
+  useEffect(() => { if (src === "cr") return; if (creators) { go(src === "c" ? "/templates?src=community" : "/templates"); return; } const u = new URL(window.location.href); if (src === "c") u.searchParams.set("src", "community"); else u.searchParams.delete("src"); window.history.replaceState(null, "", u); }, [src]);
   const counts = cq.data || {};
   const items = [
     ...(sq.data || []).filter((s) => !s.mine).map((s) => ({ id: "s:" + s.id, kind: catOf(s.type), type: s.type, name: s.name, ori: s.ori?.[0] || "9:16", uses: counts[s.id], use: () => requireUser(() => setStyle(s.id)) })),
@@ -117,6 +117,7 @@ export function TemplatesPage() {
       <div class="exp" id="tpPills"><${Marquee} className="exp-mq" label="Kinds of template">${(dup) => TPL_CATS.map(([k, l, ic]) => html`<button key=${k + dup} type="button" role="tab" data-k=${k} tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${cat === k} class=${cat === k ? "on" : ""} onClick=${() => setCat(k)}>${ic ? html`<${SfIcon} name=${ic} />` : html`<${Icon} name="grid" size="22" />`}${l}</button>`)}<//></div>
       ${loading ? html`<${MasonrySkeleton} n=${15} />` : shown.length ? html`<div class="crx-g tpx-g" id="tpxG"><${Masonry} items=${shown} oriOf=${(x) => x.ori} colWidth=${200} gap=${12} cols=${5} render=${(x) => html`<${TplCard} key=${x.id} x=${x} onUse=${x.use} />`} /></div>`
         : html`<${EmptyState} icon="sparkles" title="No templates of this kind yet" text="Pick another kind, or see the community's." action=${html`<${Btn} kind="secondary" onClick=${() => setSrc("c")}>Community templates<//>`} />`}`
+      : src === "cr" ? html`<div class="tpl-comm" id="by-creator"><${ExploreFeed} byCreator title="By creator" /></div>`
       : html`<div class="tpl-comm"><${ExploreFeed} embedded title="Community templates" /></div>`}
     ${style && html`<${NewProjectModal} styleId=${style} onClose=${() => setStyle(null)} onCreated=${(p) => { setStyle(null); go("/editor/" + p.id); }} />`}
   </div>`;
