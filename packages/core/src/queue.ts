@@ -64,7 +64,11 @@ export type FramesJob = { renderId?: string; videoId?: string; times: number[]; 
    *  saved at key (key.json, key-N.jpg). */
   filmstrip?: FilmstripJob;
   /** Recreate: a render's frames against a reference video's, frame by frame, saved at key (key.json, key-N.jpg). */
-  compare?: CompareJob };
+  compare?: CompareJob;
+  /** create_graphic layersFrom: a video's frame at `at` split into its elements and their layers (python/elements.py), with how
+   *  each came on since `from` (the scene's start), saved at key (key.json, key/<id>.webp, key/plate.webp). */
+  layers?: LayersJob };
+export type LayersJob = { key: string; at: number; from?: number };
 export type FilmstripJob = { key: string; from: number; to: number; fps: number; cols: number; rows: number; tile: number };
 /** refCuts: the reference's cuts as measured (seconds of the reference): the frames list the same cuts as the spec. */
 export type CompareJob = { key: string; refVideoId: string; refFrom: number; refTo: number; fps: number; offset?: number | null; refCuts?: number[] };

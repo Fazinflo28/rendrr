@@ -34,7 +34,7 @@ const clean = (s: string) => s.replace(/https?:\/\/\S+/gi, "").replace(/\S+@\S+\
 export function publicBreakdown(f: StyleFile): PublicBreakdown {
   const m = f.map ?? null, n = f.notes ?? null, S = f.video.seconds;
   const facts: PublicBreakdown["facts"] = [{ label: "Length", value: `${Math.round(S)} seconds` }, { label: "Shape", value: SHAPE[f.video.shape] ?? f.video.shape }];
-  if (m) facts.push({ label: "Type", value: KIND[m.kind] ?? m.kind });
+  if (m) facts.push({ label: "Type", value: m.saas ? "SaaS motion graphics" : KIND[m.kind] ?? m.kind });
   const cuts = Math.round((f.pacing.cutsPerMin * S) / 60), events = cuts + (m ? m.camera.count + m.animations.count : 0);
   if (events) facts.push({ label: "Pace", value: `Something new every ${Math.max(0.3, Math.round((S / events) * 10) / 10)} s` });
   if (f.pacing.wordsPerMin) facts.push({ label: "Talking speed", value: `${Math.round(f.pacing.wordsPerMin)} words a minute` });
@@ -61,6 +61,18 @@ export function publicBreakdown(f: StyleFile): PublicBreakdown {
       `Most common: ${topCounts(a.kinds, 4).map(([k, v]) => `${k} (${v})`).join(", ")}.`,
       ...a.list.slice(0, 40).map((x) => `${s1(x.start)}: ${x.kind}`),
     ] });
+  }
+  // Each graphic scene's layers (what a motion designer would split it into) and how they come on, in plain words.
+  if (m?.elements?.length) {
+    const ELW: Record<string, [string, string]> = { text: ["text", "texts"], image: ["image", "images"], icon: ["icon", "icons"], button: ["button", "buttons"], card: ["card", "cards"], shape: ["shape", "shapes"] };
+    const lines: string[] = [];
+    for (const sc of m.elements.slice(0, 30)) {
+      const c = sc.counts as Record<string, number>;
+      lines.push(`${span(sc.start, sc.end)}: ${Object.keys(ELW).filter((k) => c[k]).map((k) => `${c[k]} ${ELW[k][c[k] === 1 ? 0 : 1]}`).join(", ")}`);
+      const came = sc.elements.filter((e) => e.in && e.in.kind !== "there").sort((a, b) => a.in!.t - b.in!.t).slice(0, 8);
+      for (const e of came) lines.push(`  ${s1(e.in!.t)}: ${ELW[e.type]?.[0] ?? e.type} ${e.in!.kind === "slide" ? `slides in${e.in!.dir ? ` ${e.in!.dir}` : ""}` : "fades in"}, ${Math.round((e.in!.ms ?? 0) / 100) / 10} s`);
+    }
+    sections.push({ title: "Elements, scene by scene", lines });
   }
   const tr = f.transitions.list.filter((t) => t[1] !== "cut");
   sections.push({ title: "Transitions", lines: tr.length ? tr.map((t) => `${s1(t[0])}: ${t[1] === "flash" ? "white flash" : t[1]}`) : ["Hard cuts only."] });

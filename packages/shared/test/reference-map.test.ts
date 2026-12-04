@@ -22,7 +22,7 @@ const f = buildStyleFile({ video: { id: "v", name: "Ref", seconds: 10, width: 10
 
 describe("reference map", () => {
   it("scenes with the face are the talking head; the rest is b-roll, with its type and words", () => {
-    expect(f.v).toBe(4); // 2 added the map, 3 every cut and caption chunk (the recreate spec), 4 the fonts and curves
+    expect(f.v).toBe(5); // 2 added the map, 3 every cut and caption chunk (the recreate spec), 4 the fonts and curves, 5 the elements
     expect(f.map!.kind).toBe("talking head");
     expect(f.map!.scenes.map((s) => s.kind)).toEqual(["camera footage", "talking head", "still picture", "talking head"]);
     expect(f.map!.broll).toMatchObject({ count: 2, types: { "video clip": 1, image: 1 }, share: 0.4 });
@@ -50,6 +50,22 @@ describe("reference map", () => {
     const g = { ...f, notes: { fonts: [{ family: "Poppins", weight: "Bold", use: "captions" }], summary: "A warm kitchen ad." } };
     expect(plainWords(g)).toContain("Fonts: Poppins Bold for captions.");
     expect(styleFileText("sf1", "Mine", g)).toMatch(/^- font: Poppins Bold, for captions$/m);
+  });
+  it("a product's screens with buttons are SaaS motion graphics; each scene's elements are listed", () => {
+    const el = (at: number, button: number) => ({ start: at - 1.5, end: at + 0.3, at, size: [240, 426] as [number, number], background: "#FFFFFF", counts: { text: 3, image: 1, icon: 0, button, card: 0, shape: 0 },
+      elements: [{ id: "E1", type: "button" as const, box: [0.3, 0.8, 0.4, 0.06] as [number, number, number, number], color: "#2563EB", radius: 0.5, in: { kind: "slide" as const, t: at - 1, ms: 500, dir: "up", px: 40, easing: "ease-out", ease: [0.16, 1, 0.3, 1] as [number, number, number, number] } }] });
+    const g = buildStyleFile({ video: { id: "g", name: "Promo", seconds: 10, width: 1080, height: 1920 }, measure, words: [], cuts: [5],
+      map: { ...map, scenes: [scene(0, 5, "graphic / screen"), scene(5, 10, "graphic / screen")], elements: [el(4.5, 1), el(9.5, 0)] } });
+    expect(g.map!.kind).toBe("motion graphics");
+    expect(g.map!.saas).toBe(true);
+    expect(g.map!.elements).toHaveLength(2);
+    const t = styleFileText("g1", "Promo", g);
+    expect(t).toMatch(/the video is SaaS motion graphics/);
+    expect(t).toMatch(/ELEMENTS \(each graphic scene's layers/);
+    expect(t).toMatch(/E1 button at 30% 80%, 40% wide 6% tall, #2563EB, corners 50%; slides up 40 px at 3\.50s over 500 ms cubic-bezier\(0\.16,1,0\.3,1\)/);
+    // A talking head has no layers worth listing, and is never SaaS.
+    expect(f.map!.saas).toBeUndefined();
+    expect(f.map!.elements).toBeUndefined();
   });
   it("an older style file (no map) reads as before", () => {
     const old = buildStyleFile({ video: { id: "v", name: "Ref", seconds: 10, width: 1080, height: 1920 }, measure, words, cuts: [2, 4, 6] });

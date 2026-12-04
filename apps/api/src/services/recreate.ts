@@ -199,9 +199,11 @@ export async function referenceCheckLine(userId: string, p: { id: string; videoI
 /** What the web shows of a spec: plain rows (when, what kind, what) and nothing else. The full spec (how each row is
  *  made, its easing, the tools to use) is the AI's only, over MCP (get_style spec, compare_to_reference). */
 export type WebSpec = { rows: { id: string; kind: string; start: number; end: number | null; what: string; copied: boolean }[]; copying: string[]; notCopying: string[]; asked: boolean };
+/** A row's words without the making of it (curves, element ids). */
+const plainWhat = (w: string) => w.replace(/,?\s*cubic-bezier\([^)]*\)/g, "").replace(/\b(image|icon|text|button|card|shape) E\d+\b/g, "$1").replace(/,\s*inside E\d+/g, "").replace(/\s{2,}/g, " ").trim();
 const webSpec = (f: StyleFile, copy: CopyChoices | null): WebSpec => {
   const s = referenceSpec(f, {}, copy);
-  return { rows: s.rows.map((r) => ({ id: r.id, kind: r.kind, start: r.start, end: r.end, what: r.what, copied: !r.optional })),
+  return { rows: s.rows.map((r) => ({ id: r.id, kind: r.kind, start: r.start, end: r.end, what: plainWhat(r.what), copied: !r.optional })),
     copying: COPY_KEYS.filter((k) => s.copy[k].on), notCopying: COPY_KEYS.filter((k) => !s.copy[k].on), asked: s.copyAsked };
 };
 export type BreakdownOut = { reference: { id: string; name: string } | null; status: "none" | "measuring" | "ready" | "failed"; progress: number; error: string | null; styleFileId: string | null; spec: WebSpec | null };

@@ -33,6 +33,7 @@ import { audioFramesOf, deepOf, visionDetailsOf } from "./services/deep";
 import { waveformPng } from "./services/waveform";
 import { testGraphic } from "./services/testGraphic";
 import { graphicUploadLink, rerecordFirst, resolveGraphic, saveGraphic } from "./services/graphicCode";
+import { layersOf } from "./services/layers";
 import { listMotionTemplates, recreateMotionTemplate, saveMotionTemplate, templateOf } from "./services/motionTemplates";
 import { motionTemplateText, copyWords, type CopyChoices } from "@rendrr/shared";
 import { addLibraryItem, getLibraryItem, listLibrary, searchIcons, withIcons } from "./services/library";
@@ -1199,6 +1200,18 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
       const t = await saveMotionTemplate(c.userId, i.template, { templateFrom: i.templateFrom, name: i.name });
       const lead = `Saved motion template ${t.id} "${t.spec.name}" (${t.spec.duration}s, ${t.spec.slots.length} slots${i.templateFrom ? `, design and motion from ${i.templateFrom}` : ""}). Recreate it: create_project {templateId: "${t.id}", slots: {...}}. `;
       return graphicAnswer(t.id, i.images === true, lead);
+    }
+    // A video's frame split into its elements and rebuilt layer by layer (each a <div data-el>).
+    if (i.layersFrom) {
+      const v = await ownedVideo(c.userId, i.layersFrom.videoId);
+      if (!v.proxyKey || v.status !== "ready") return { text: `"${v.name}" has no preview copy to read yet (${v.status}).` };
+      const L = await layersOf(c.userId, v, breakdownOf(v)?.shots ?? [], { ...i.layersFrom, seconds: i.durationSec, name: i.name });
+      if (!L) return { text: `Splitting the frame of "${v.name}" at ${i.layersFrom.at}s into layers: it keeps going. Call create_graphic with the same layersFrom again in a minute.` };
+      if (L.empty) return { text: `No elements found on the frame of "${v.name}" at ${L.at}s (a plain picture, or one moving too fast to read). Look at it (get_frames) and pick a settled moment.` };
+      const r = await resolveGraphic(c.userId, { code: L.code, name: i.name ?? `Layers of ${v.name} at ${L.at}s`.slice(0, 120), durationSec: L.seconds, width: L.size[0], height: L.size[1], transparent: false });
+      const saved = await saveGraphic(c.userId, r);
+      const lead = `Rebuilt the frame of "${v.name}" at ${L.at}s as layers (entrances timed from the scene's start, ${L.from}s):\n${L.lines.join("\n")}\nEach element is a layer <div data-el="E…"> (texts are cut-outs unless sent as texts; buttons, cards and shapes are drawn boxes). Animate one: create_graphic {codeFrom: graphicId, edits} on its [data-el] rule. Compare with the frame (get_frames) and fix what the split missed or merged.\n`;
+      return graphicAnswer(saved.id, i.images === true, lead);
     }
     // The code by a one-time link the AI's code workspace sends the file to (the graphic is made when it comes).
     if (i.upload) {

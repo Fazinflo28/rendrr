@@ -65,6 +65,20 @@ export async function styleJob(ctx: Ctx) {
     console.warn(`[style] ${v.id}: the map could not be made (${(e as Error).message.slice(0, 200)}); the style file goes without it`);
   }
 
+  // The elements of each scene (text, images, icons, buttons, cards) and how each came on. Best effort, its own limit.
+  if (map) {
+    const elOut = join(ctx.dir, "elements.json");
+    try {
+      await run(PYTHON, [join(HERE, "../../python/elements.py"), "--video", proxy, "--map", mapOut, "--out", elOut],
+        { signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(45_000 + Math.round((info.seconds || v.seconds) * 300))]), stallMs: 90_000 });
+      const el = JSON.parse(await readFile(elOut, "utf8")) as { scenes?: ReferenceMap["elements"] };
+      if (el.scenes?.length) map.elements = el.scenes;
+    } catch (e) {
+      if (ctx.signal.aborted) throw e;
+      console.warn(`[style] ${v.id}: the elements could not be read (${(e as Error).message.slice(0, 200)}); the map goes without them`);
+    }
+  }
+
   // The faces at 10 fps (measured at upload), for punch-ins and zooms.
   const vs = (a?.vision as unknown as VisionSummary | null) ?? null;
   const vision = vs?.key ? await getBytes(vs.key).then((b) => JSON.parse(gunzipSync(b).toString()) as VisionDetails).catch(() => null) : null;

@@ -8,6 +8,7 @@ import { ANIM_IN, ANIM_OUT } from "./captions";
 import type { Key } from "./motion";
 import type { RenderPlan } from "./renderPlan";
 import { bezierCss, placeOfBox, type Bezier } from "./referenceMap";
+import { inWords } from "./elementLayers";
 import type { StyleFile, TextMotion } from "./styleFile";
 
 /** timing (default): every row at the same moment (±0.08 s) and in the same way, the footage, words and colours may
@@ -15,7 +16,7 @@ import type { StyleFile, TextMotion } from "./styleFile";
  *  style: the habits only (cuts a minute, shot lengths, texts, zooms, transitions, captions), not moment by moment. */
 export type Fidelity = "timing" | "pixel" | "style";
 export const FIDELITIES: Fidelity[] = ["timing", "pixel", "style"];
-export type SpecKind = "cut" | "text" | "caption" | "zoom" | "hit" | "picture";
+export type SpecKind = "cut" | "text" | "caption" | "zoom" | "hit" | "picture" | "element";
 /** A row: what happens, when (seconds), and how. type: a cut's transition (cut, flash, dip-black, whip, dissolve...),
  *  a zoom's (punch, slow, pan), an edit's cut inside its footage ("footage") or a text that comes back ("recurring");
  *  inKind/outKind: a text's entrance and exit (cut = straight on), in ms. spans: each time a recurring text is on.
@@ -64,7 +65,7 @@ export function copyPlan(f: StyleFile, copy?: CopyChoices | null): CopyPlan {
     else if (kind === "talking head") out[k] = { on: false, why: "a talking head: not copied unless the user says yes (their framing differs, zooms copied 1:1 crop wrongly)" };
     else if (kind === "mixed" && k !== "framing") out[k] = { on: true, why: "graphic and screen scenes follow the reference's camera; talking-head scenes do not copy it unless the user says yes", perScene: true };
     else if (k === "framing") out[k] = { on: kind !== "mixed", why: kind === "mixed" ? "a mix: not copied unless the user says yes" : `a ${kind} video: copied` };
-    else out[k] = { on: true, why: `a ${kind} video: it follows the reference's camera` };
+    else out[k] = { on: true, why: `${f.map?.saas ? "SaaS motion graphics (a product's screens)" : `a ${kind} video`}: it follows the reference's camera` };
   }
   return out;
 }
@@ -180,6 +181,16 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
   else for (const [at, db] of f.sound?.hits ?? []) if (inside(at)) rows.push({ id: `H${++n}`, kind: "hit", start: r3(at), end: null, what: `sound hit at the cut (${db} dBFS)` });
   n = 0;
   for (const [a, b, w] of f.captionChunks ?? []) if (inside(a, b)) rows.push({ id: `K${++n}`, kind: "caption", start: a, end: b, words: w, what: `caption chunk, ${w} ${w === 1 ? "word" : "words"}` });
+  n = 0;
+  // Elements of the graphic scenes that come on (fade or slide in), with their measured motion: listed for the AI to
+  // build each layer's entrance, not checked one by one (the preview's frames check them).
+  for (const sc of f.map?.elements ?? []) for (const e of sc.elements) {
+    if (!e.in || e.in.kind === "there" || !inside(e.in.t)) continue;
+    const end = e.in.t + (e.in.ms ?? 0) / 1000;
+    rows.push({ id: `E${++n}`, kind: "element", start: r3(e.in.t), end: r3(end), type: e.type, ms: e.in.ms, place: placeOfBox(e.box), color: e.color,
+      ...(e.in.ease ? { ease: e.in.ease } : {}), easing: e.in.easing ?? null,
+      what: `${e.type} ${e.id} at the ${placeOfBox(e.box)} (${Math.round(e.box[2] * 100)}% wide) ${inWords(e.in)}${e.parent ? `, inside ${e.parent}` : ""}` });
+  }
   rows.sort((a, b) => a.start - b.start || order(a.kind) - order(b.kind));
   // The copy choices: what is not copied stays listed, marked, so the AI sees it and leaves it out.
   const cp = copyPlan(f, copy), talkingAt = talkingAtOf(f);
@@ -208,7 +219,7 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
     ],
   };
 }
-const order = (k: SpecKind) => ["cut", "picture", "zoom", "hit", "text", "caption"].indexOf(k);
+const order = (k: SpecKind) => ["cut", "picture", "zoom", "element", "hit", "text", "caption"].indexOf(k);
 type TextG = StyleFile["textGraphics"][number];
 /** Texts as the eye sees them: one that the measuring lost and found again in the same place (the same box, a logo over
  *  a busy picture) is one text that stays on; the same box coming back three times and more, whatever the gap, is one
@@ -280,6 +291,7 @@ function hint(r: SpecRow): string {
   if (r.kind === "text") return `add_text start ${r.start.toFixed(2)} end ${(r.end ?? r.start).toFixed(2)}, anim ${animFor(r.inKind)}, at the ${r.place}`;
   if (r.kind === "zoom" && r.ease) return `set_keyframes ${r.type === "pan" ? "x/y" : "scale"} on the clip: a key at ${r.start.toFixed(2)} (held still before it) and at ${(r.end ?? r.start).toFixed(2)}${r.scale ? ` (scale ${r.scale}x the start)` : ""}, ease [${r.ease.join(",")}] (the measured curve), still after`;
   if (r.kind === "zoom") return r.type === "pan" ? `set_keyframes x/y on the clip over ${r.start.toFixed(2)}-${(r.end ?? r.start).toFixed(2)}${r.easing ? `, ease ${r.easing}` : ""}` : r.type === "slow" ? `add_zoom over ${r.start.toFixed(2)}-${(r.end ?? r.start).toFixed(2)} scale ${r.scale}, or set_keyframes scale${r.easing ? ` (ease ${r.easing})` : ""}` : `set_framing scale on the clip after the cut (about ${r.scale}x the clip before), or add_zoom mode punch`;
+  if (r.kind === "element") return `this layer's entrance in the scene's graphic (create_graphic layersFrom {videoId, at} rebuilds the scene; codeFrom with edits animates the layer [data-el]) over ${r.start.toFixed(2)}-${(r.end ?? r.start).toFixed(2)}${r.ease ? `, cubic-bezier(${r.ease.join(",")})` : r.easing ? `, ${r.easing}` : ""}`;
   if (r.kind === "hit") return `a ${r.type && r.type !== "hit" ? r.type + " " : ""}sound effect on a3 here (set_clips track a3 with an sfxId)`;
   return "";
 }

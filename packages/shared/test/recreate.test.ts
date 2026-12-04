@@ -7,6 +7,7 @@ import { applyOp, buildInitialTimeline, type EditContext, type Op, type Snapshot
 import { buildStyleFile, type MeasuredText, type ReferenceMeasure, type StyleFile } from "../src/styleFile";
 import { checkAgainstReference, checkText, planRows, referenceSpec, specText, withFrames, type CompareReport } from "../src/recreate";
 import { planRender, type SourceInfo } from "../src/renderPlan";
+import { layersGraphicHtml } from "../src/elementLayers";
 
 const text = (o: Partial<MeasuredText>): MeasuredText => ({ start: 0, end: 1, box: [0.2, 0.7, 0.6, 0.05], height: 0.08, color: "#FFFFFF", highlight: null, stroke: null, boxColor: null, weight: 0.2, words: 2, changes: [], in: { kind: "cut", ms: 0 }, out: { kind: "cut", ms: 0 }, ...o });
 
@@ -202,6 +203,28 @@ describe("what to copy (the edit's copy choices, else the defaults by kind of vi
     // The measured curve and holds: hold, travel, hold, with the exact bezier.
     const t = specText("mg", "MG", s);
     expect(t).toMatch(/^Z1 \| 12\.00 \| 13\.50 \| camera zoom in \(1\.25x\) over 1500 ms, cubic-bezier\(\.45,0,\.15,1\); holds 2\.00s before, 1\.20s after \| set_keyframes scale on the clip: .*ease \[0\.45,0,0\.15,1\]/m);
+  });
+  it("a graphic scene's elements: listed as rows with their entrances, never counted missing; rebuilt as layers", () => {
+    const els = { start: 0, end: 30, at: 29.6, size: [720, 1280], background: "#F5F5F5", counts: { text: 1, image: 1, icon: 0, button: 1, card: 0, shape: 0 },
+      elements: [
+        { id: "E1", type: "button", box: [0.3, 0.8, 0.4, 0.06], color: "#2563EB", radius: 0.5, in: { kind: "slide", t: 12.4, ms: 600, dir: "up", px: 120, easing: "ease-out", ease: [0.2, 0.5, 0.35, 1] } },
+        { id: "E2", type: "text", box: [0.35, 0.81, 0.3, 0.03], color: "#FFFFFF", parent: "E1", in: { kind: "slide", t: 12.4, ms: 600, dir: "up", px: 120, easing: "ease-out", ease: [0.2, 0.5, 0.35, 1] } },
+        { id: "E3", type: "image", box: [0.1, 0.2, 0.8, 0.4], color: "#884422", in: { kind: "there", t: 0 } },
+      ] };
+    const mg = { ...noCaps, zooms: null, map: { kind: "motion graphics", saas: true, elements: [els], scenes: [{ start: 0, end: 30, sec: 30, kind: "graphic / screen", colours: [], says: "", moves: 0, animations: 0 }], camera: { list: [] } } } as unknown as StyleFile;
+    const s = referenceSpec(mg);
+    const rows = s.rows.filter((r) => r.kind === "element");
+    expect(rows.map((r) => r.id)).toEqual(["E1", "E2"]); // the one already there is not a row
+    expect(rows[0].what).toMatch(/button E1 .* slides up 120 px at 12\.40s over 600 ms cubic-bezier\(0\.2,0\.5,0\.35,1\)/);
+    expect(s.copy.camera.why).toMatch(/SaaS/);
+    const c = checkAgainstReference(plan(edit(() => [] as Op[])), s);
+    expect(c.rows.some((r) => r.ref?.kind === "element")).toBe(false);
+    expect(specText("mg", "MG", s)).toMatch(/^E1 \| 12\.40 \| 13\.00 \| .*create_graphic layersFrom/m);
+    const html = layersGraphicHtml(els as never, { pictures: { E3: { url: "data:image/webp;base64,AA", box: [0.1, 0.2, 0.8, 0.4] } }, plate: "data:image/webp;base64,BB", entrance: "reference", seconds: 15 });
+    expect(html).toMatch(/<div class="L b" data-el="E1"[^>]*background:#2563EB;border-radius:/);
+    expect(html).toMatch(/data-el="E1"[^]*data-el="E2"[^]*<\/div><\/div>/); // the label sits inside its button
+    expect(html).toMatch(/\[data-el="E1"\]\{animation:E1k 600ms cubic-bezier\(0\.2,0\.5,0\.35,1\) 12\.40s both\}/);
+    expect(html).not.toMatch(/\[data-el="E3"\]\{animation/);
   });
   it("a mix: graphic scenes follow the camera, talking-head scenes do not", () => {
     const mix = { ...noCaps, zooms: null, map: { kind: "mixed", scenes: [{ start: 0, end: 10, sec: 10, kind: "talking head" }, { start: 10, end: 30, sec: 20, kind: "graphic / screen" }],

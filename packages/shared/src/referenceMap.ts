@@ -1,3 +1,4 @@
+import { pictureElementsText, type SceneElements } from "./elementLayers";
 // analyze_reference, part 2: the map of a reference video, end to end (worker python/reference_map.py measures it:
 // the camera's zooms and pans, every animation, the scenes and their kinds, the colours, the music and the sound
 // effects). This file turns those numbers into the parts of the style file the AI reads: scenes, camera and animation
@@ -20,6 +21,8 @@ export type ReferenceMap = {
   v: number; fps: number; size: [number, number]; cuts: number[]; moves: MapMove[]; animations: MapAnim[]; scenes: MapScene[]; palette: [string, number][];
   music: { sections: MapMusicSection[]; changes: [number, string, number][]; musicSeconds: number; levelDb: number[]; stops: number[] } | null;
   sfx: MapSfx[];
+  /** python/elements.py: each scene's elements (text, images, icons, buttons, cards) on its settled frame and how each came on. */
+  elements?: SceneElements[];
 };
 
 /** What the AI saw in the frames, saved with analyze_reference {videoId, notes}: Rendrr does not read letters. */
@@ -32,6 +35,9 @@ export type StyleNotes = {
 export type BrollType = "video clip" | "image" | "image with a camera move" | "motion graphic / screen" | "split screen";
 export type MapPart = {
   kind: "talking head" | "motion graphics" | "footage" | "mixed";
+  /** Motion graphics of a product (its screens: buttons and other UI in the graphic scenes): "SaaS motion graphics". */
+  saas?: boolean;
+  elements?: SceneElements[];
   scenes: { start: number; end: number; sec: number; kind: string; colours: string[]; says: string; moves: number; animations: number }[];
   camera: { count: number; perMin: number; kinds: Record<string, number>; medianMs: number | null; easings: Record<string, number>; zoomIn: number | null; zoomOut: number | null; list: MapMove[] };
   animations: { count: number; perMin: number; kinds: Record<string, number>; medianMs: number | null; easings: Record<string, number>; list: MapAnim[] };
@@ -179,13 +185,16 @@ export function buildMapPart(i: MapInput): MapPart {
   if (music) needs.push(`A music track: ${music.words.slice(0, 2).join(", ")}${music.bpm ? `, about ${Math.round(music.bpm)} bpm` : ""} (the user's own, or one Rendrr finds).`);
   if (sfx.count) needs.push(`Sound effects: ${top(sfx.kinds, 4).map(([k, v]) => `${v} ${k}`).join(", ")} (the user's own, or Rendrr's).`);
 
-  return { kind, scenes, camera, animations, broll, palette: m.palette, music, sfx, voice, timeline, lookAt: pick, needs };
+  // Elements of the graphic scenes (talking-head scenes have none worth listing: a face is not a layer).
+  const elements = (m.elements ?? []).filter((e) => !talkingAt(e.at));
+  const saas = kind !== "talking head" && kind !== "footage" && elements.some((e) => e.counts.button > 0 || (e.counts.icon >= 2 && e.counts.text >= 4));
+  return { kind, ...(saas ? { saas } : {}), ...(elements.length ? { elements } : {}), scenes, camera, animations, broll, palette: m.palette, music, sfx, voice, timeline, lookAt: pick, needs };
 }
 
 /** The map's parts as text for the AI (get_style), after the measured parts. */
 export function mapText(p: MapPart): string[] {
   const L: string[] = [];
-  L.push(`SCENES (${p.scenes.length}; the video is ${p.kind}):`, ...p.scenes.map((s, k) => `${k + 1}. ${s.start}-${s.end}s (${s.sec}s) ${s.kind}; colours ${s.colours.join(" ")}; ${s.moves} camera moves, ${s.animations} animations${s.says ? `; says "${s.says}"` : ""}`));
+  L.push(`SCENES (${p.scenes.length}; the video is ${p.saas ? "SaaS motion graphics (a product's screens)" : p.kind}):`, ...p.scenes.map((s, k) => `${k + 1}. ${s.start}-${s.end}s (${s.sec}s) ${s.kind}; colours ${s.colours.join(" ")}; ${s.moves} camera moves, ${s.animations} animations${s.says ? `; says "${s.says}"` : ""}`));
   const c = p.camera;
   L.push(c.count ? `CAMERA (whole-frame moves): ${c.count} (${c.perMin} a minute): ${top(c.kinds, 5).map(([k, v]) => `${k} ${v}`).join(", ")}; typically ${c.medianMs} ms; easing ${top(c.easings, 4).map(([k, v]) => `${k} ${v}`).join(", ")}${c.zoomIn ? `; zoom in typically ${c.zoomIn}x` : ""}${c.zoomOut ? `; zoom out typically ${c.zoomOut}x` : ""} (make them with keyframes and the same easing).` : "CAMERA: holds still (no zooms or pans of the whole frame).");
   const a = p.animations;
@@ -195,6 +204,10 @@ export function mapText(p: MapPart): string[] {
   if (p.palette.length) L.push(`COLOURS (share of the picture): ${p.palette.map(([h, s]) => `${h} ${Math.round(s * 100)}%`).join(", ")}.`);
   const mu = p.music;
   L.push(mu ? `MUSIC: ${mu.words.join("; ")}${mu.bpm ? `; ${mu.bpm} bpm` : ""}${mu.key ? `; key ${mu.key} ${mu.mode}` : ""}; plays ${Math.round(mu.share * 100)}% of the video (${mu.sections.map((s) => `${s.start}-${s.end}s`).join(", ")})${mu.changes.length ? `; ${mu.changes.map((x) => `${x[1]} at ${x[0]}s`).join(", ")}` : ""}${mu.stops.length ? `; stops at ${mu.stops.join(", ")}s` : ""}${mu.duckDb != null ? `; dips ${mu.duckDb} dB under the voice` : ""}.` : "MUSIC: none found.");
+  if (p.elements?.length) {
+    L.push(`ELEMENTS (each graphic scene's layers on its settled frame, and how each came on; create_graphic layersFrom {videoId, at} rebuilds one as an editable graphic):`);
+    for (const e of p.elements) L.push(`Scene ${e.start}-${e.end}s (read at ${e.at}s): ${pictureElementsText(e).join("\n  ")}`);
+  }
   const s = p.sfx;
   L.push(s.count ? `SOUND EFFECTS (kind estimated from the sound's shape): ${s.count} (${s.perMin} a minute): ${top(s.kinds, 6).map(([k, v]) => `${k} ${v}`).join(", ")}; ${s.list.filter((x) => x.near).length} sit on a picture event.` : "SOUND EFFECTS: none found.");
   return L;

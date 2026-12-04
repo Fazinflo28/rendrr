@@ -10,7 +10,8 @@ import { EASING_WORDS, buildMapPart, mapText, topCounts, type MapPart, type Refe
 
 /** 2: the map (scenes, camera, animations, b-roll, music, sound effects, timeline, needs) and the AI's notes. */
 /** 3: every cut and every caption chunk are kept too (the recreate spec, recreate.ts, reads them). */
-export const STYLE_FILE_VERSION = 4;
+/** 4: the fonts (the font analyzer) and the camera's curves and holds; 5: each graphic scene's elements (python/elements.py). */
+export const STYLE_FILE_VERSION = 5;
 
 /** What reference.py writes. */
 export type TextMotion = { kind: "cut" | "pop" | "slide" | "wipe"; ms: number; dir?: string; px?: number; from?: number; easing?: string | null };
@@ -314,7 +315,7 @@ export function plainWords(f: StyleFile): string[] {
   if (!m) return [];
   const S = f.video.seconds, out: string[] = [];
   const shape = f.video.shape === "9:16" ? "vertical" : f.video.shape === "16:9" ? "landscape" : f.video.shape === "1:1" ? "square" : f.video.shape;
-  const what = m.kind === "talking head" ? "talking-head video (a person speaking to camera)" : m.kind === "motion graphics" ? "motion-graphics video (no person on camera)" : m.kind === "footage" ? "video made of camera footage" : "mix of camera shots and graphics";
+  const what = m.saas ? "SaaS motion-graphics video (a product's screens, buttons and UI animated)" : m.kind === "talking head" ? "talking-head video (a person speaking to camera)" : m.kind === "motion graphics" ? "motion-graphics video (no person on camera)" : m.kind === "footage" ? "video made of camera footage" : "mix of camera shots and graphics";
   out.push(`A ${Math.round(S)} second ${shape} ${what}, in ${m.scenes.length} scene${m.scenes.length === 1 ? "" : "s"}.`);
   const cuts = Math.round((f.pacing.cutsPerMin * S) / 60), events = cuts + m.camera.count + m.animations.count;
   if (events) out.push(`Pace: something new happens about every ${Math.max(0.3, Math.round((S / events) * 10) / 10)} seconds (${cuts} cuts, ${m.camera.count} camera moves, ${m.animations.count} animations).`);

@@ -54,7 +54,7 @@ export function SourceMonitor({ projectId, reference, source, onCloseSource, onC
 
 const COPY_WORD = { zooms: "zooms", camera: "camera moves", framing: "framing", transitions: "transitions", captions: "captions", fonts: "fonts", colors: "colours", music: "music", sfx: "sound effects", pacing: "cut timing" };
 const copyWord = (k) => COPY_WORD[k] || k;
-const KIND_WORD = { cut: "Cut", text: "Text", zoom: "Camera", hit: "Sound", caption: "Caption", picture: "Shot" };
+const KIND_WORD = { cut: "Cut", text: "Text", zoom: "Camera", hit: "Sound", caption: "Caption", picture: "Shot", element: "Element" };
 /** The reference's spec, measured on request (analyze_reference), and the edit checked against it (compare_to_reference). */
 function Breakdown({ projectId, onSeek }) {
   const [b, setB] = useState(null); const [err, setErr] = useState(null);
