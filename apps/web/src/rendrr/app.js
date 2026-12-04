@@ -10,6 +10,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect, useCallback, html, ToastHost, useToast, readTheme, applyTheme, NavCtx, AppCtx, EmptyState, Btn, Icon, useNav, useApp, forgetPages } from "./ui";
 import { AppIcon, Mark } from "./logo";
+import { BrandLogo } from "./brandLogos";
 import { appLink, isChallenge } from "./desktopLogin";
 import { AssetsPage } from "./assets";
 import { AddPickPage } from "./addPick";
@@ -100,6 +101,25 @@ const NOT_FOUND = [/^/, () => html`<${NotFound} />`, { pub: true }];
 // While a login or a connection finishes: only a spinner in the middle of the screen, no card.
 const Waiting = ({ label }) => html`<div class="dl-wrap" role="status" aria-live="polite"><span class="dl-spin" aria-hidden="true" /><span class="sr-only">${label}</span></div>`;
 
+// The connect card (approved design "A · Linked"): Rendrr's icon linked to the app asking (the Mac/PC app, Claude…),
+// the account it will use, what it can do, then Cancel / Allow. busy: the link runs while it finishes; done: it locks in.
+const initialOf = (u) => ((u?.name || u?.email || "?").trim()[0] || "?").toUpperCase();
+function ConnectCard({ id, other, title, sub, user, onSwitch, perks = [], allowId, allowLabel = "Allow", onAllow, cancelId, cancelLabel = "Cancel", onCancel, busy, done, foot, extra }) {
+  const st = done ? " is-done" : busy ? " is-busy" : "";
+  return html`<div class="dl-wrap"><div class=${"cc" + st} id=${id}>
+    <div class="cc-pair" aria-hidden="true"><span class="cc-ic cc-l"><${AppIcon} size=${56} /></span><span class="cc-link"><span class="cc-node">${done ? html`<${Icon} name="check" size="12" />` : ""}</span></span><span class="cc-ic cc-r">${other}</span></div>
+    <h1 class="cc-in" style="--d:1">${title}</h1>
+    <p class="cc-sub cc-in" style="--d:2">${sub}</p>
+    ${user && html`<div class="cc-acct cc-in" style="--d:3"><span class="cc-av">${initialOf(user)}</span><span class="cc-who">${user.name && user.name !== user.email ? html`<b>${user.name}</b>` : ""}<small>${user.email || ""}</small></span>${onSwitch && !done && html`<button type="button" class="cc-switch" id=${id + "-switch"} onClick=${onSwitch}>Not you?</button>`}</div>`}
+    ${perks.length > 0 && html`<ul class="cc-perks">${perks.map((t, i) => html`<li class="cc-in" style=${"--d:" + (4 + i)}><${Icon} name="check" size="16" /><span>${t}</span></li>`)}</ul>`}
+    ${extra}
+    ${onAllow && html`<div class="cc-row cc-in" style=${"--d:" + (4 + perks.length)}>${onCancel && html`<${Btn} kind="secondary" id=${cancelId} disabled=${busy} onClick=${onCancel}>${cancelLabel}<//>`}<${Btn} id=${allowId} disabled=${busy} onClick=${onAllow}>${busy ? html`<span class="cc-spin" aria-hidden="true" />One moment…` : allowLabel}<//></div>`}
+    ${foot && html`<div class="cc-foot cc-in" style=${"--d:" + (5 + perks.length)}><${Icon} name="lock" size="13" /><span>${foot}</span></div>`}
+  </div></div>`;
+}
+const DeviceTile = () => html`<span class="cc-tile"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2" /><path d="M1.5 19.5h21" /></svg></span>`;
+const aiBrand = (name) => /claude|anthropic/i.test(name) ? "claude" : /chatgpt|openai/i.test(name) ? "chatgpt" : /gemini/i.test(name) ? "gemini" : "";
+
 function DesktopLogin() {
   const { user, setUser, auth, openLogin } = useApp(); const { go } = useNav();
   const q = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
@@ -129,13 +149,16 @@ function DesktopLogin() {
   if (!isChallenge(c)) return card(html`<h1>This link is not right</h1><p>Open the Rendrr app and click <b>Log in with your browser</b> again.</p>`);
   if (!user) return auth === "checking" ? html`<${Waiting} label="One moment" />`
     : card(html`<h1>Log in to the Rendrr app</h1><p>First log in to Rendrr in this browser. Then you can allow the app.</p><div class="dl-row"><${Btn} id="dl-login" onClick=${() => openLogin()}>Log in<//></div>`);
-  if (state === "done") return card(html`<h1>You're logged in</h1><p>Go back to the Rendrr app. If it did not open, click below.</p><div class="dl-row"><a class="btn" id="dl-open" href=${openLink}>Open Rendrr<//></div><p class="dl-note">You can close this tab.</p>`);
+  const switchUser = async () => { await api.logout(); setUser(null); openLogin(); };
+  if (state === "done") return html`<${ConnectCard} id="desktop-login" other=${html`<${DeviceTile} />`} done title="You're logged in" sub="Go back to the Rendrr app. You can close this tab." user=${user}
+    extra=${html`<div class="cc-row one cc-in" style="--d:4"><a class="btn" id="dl-open" href=${openLink}>Open Rendrr</a></div>`} />`;
   if (state === "cancelled") return card(html`<h1>Cancelled</h1><p>The app was not logged in. You can close this tab.</p>`);
   if (state === "error") return card(html`<h1>That did not work</h1><p>${msg}</p><p class="dl-note">Open the Rendrr app and click <b>Log in with your browser</b> again.</p>`);
-  return card(html`<h1>Log in to the Rendrr app?</h1>
-    <p>You are logged in as <b>${user.email || user.name}</b>. Allow the Rendrr app on this computer to log in to the same account.</p>
-    <div class="dl-row"><${Btn} id="dl-allow" disabled=${state === "allowing"} onClick=${allow}>${state === "allowing" ? "One moment…" : "Allow"}<//><${Btn} kind="secondary" id="dl-cancel" onClick=${() => setState("cancelled")}>Cancel<//></div>
-    <p class="dl-note">Only click Allow if you just clicked <b>Log in with your browser</b> in the Rendrr app.</p>`);
+  return html`<${ConnectCard} id="desktop-login" other=${html`<${DeviceTile} />`} busy=${state === "allowing"}
+    title="Log in to the Rendrr app" sub="The app on this computer will use the account below." user=${user} onSwitch=${switchUser}
+    perks=${["Open your projects and footage", "Render and export on this computer", "Stay logged in until you log out"]}
+    cancelId="dl-cancel" onCancel=${() => setState("cancelled")} allowId="dl-allow" onAllow=${allow}
+    foot=${html`Only allow if you just clicked <b>Log in with your browser</b>`} />`;
 }
 
 // Supabase Auth sends the browser back here after Google (or a confirm-email link): the code in the URL becomes this
@@ -184,14 +207,16 @@ const KNOWN_AI_HOSTS = /(^|\.)(claude\.ai|anthropic\.com|chatgpt\.com|openai\.co
 const redirectHost = (u) => { try { const x = new URL(u); return x.protocol === "http:" || x.protocol === "https:" ? x.hostname : x.protocol.replace(/:$/, ""); } catch { return ""; } };
 
 function OAuthConsent() {
-  const { user, auth, openLogin } = useApp();
+  const { user, setUser, auth, openLogin } = useApp();
   const id = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("authorization_id") || "" : "";
   const [d, setD] = useState(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!user || !id) return;
     api.oauthDetails(id).then((x) => { if (x?.redirect_url && !x.authorization_id) goRedirect(x.redirect_url); else setD(x); }).catch((e) => setErr(e.message));
   }, [user, id]);
-  const decide = async (allow) => { setBusy(true); try { const r = await api.oauthDecide(id, allow); goRedirect(r.redirect_url); } catch (e) { setErr(e.message); setBusy(false); } };
+  const [done, setDone] = useState(false);
+  // Allow: the link locks in for a moment (the success animation), then back to the app.
+  const decide = async (allow) => { setBusy(true); try { const r = await api.oauthDecide(id, allow); if (!okRedirect(r.redirect_url)) throw new Error("That app's return address is not safe, so Rendrr did not open it."); if (allow) { setDone(true); setTimeout(() => goRedirect(r.redirect_url), 700); } else goRedirect(r.redirect_url); } catch (e) { setErr(e.message); setBusy(false); } };
   const card = (body) => html`<div class="dl-wrap"><div class="dl-card" id="oauth-consent"><${AppIcon} size=${56} />${body}</div></div>`;
   if (!id) return card(html`<h1>This link is not right</h1><p>Start again from Claude or ChatGPT: add the Rendrr connector, then Connect.</p>`);
   if (!user) return auth === "checking" ? html`<${Waiting} label="One moment" />` : card( html`<h1>Log in to connect</h1><p>Log in to Rendrr, then allow the connection.</p><div class="dl-row"><${Btn} id="oauth-login" onClick=${() => openLogin()}>Log in<//></div>`);
@@ -200,12 +225,15 @@ function OAuthConsent() {
   const app = d.client?.client_name || d.client?.name || "This app";
   const host = redirectHost(d.redirect_uri || d.redirect_url || "");
   const known = !!host && (KNOWN_AI_HOSTS.test(host) || host === "localhost" || host === "127.0.0.1");
-  return card(html`<h1>Connect ${app} to Rendrr?</h1>
-    <p><b>${app}</b> will be able to see your footage and edits and make changes in your account (<b>${d.user?.email || user.email}</b>).</p>
-    ${host && html`<p class="dl-note" id="oauth-where">It sends you back to <b>${host}</b>.</p>`}
-    ${host && !known && html`<p role="alert" id="oauth-warn" style="color:#ff6b6b"><b>Careful:</b> this is not Claude or ChatGPT. Only click Allow if you set up this app yourself.</p>`}
-    <div class="dl-row"><${Btn} id="oauth-allow" disabled=${busy} onClick=${() => decide(true)}>${busy ? "One moment…" : "Allow"}<//><${Btn} kind="secondary" id="oauth-deny" disabled=${busy} onClick=${() => decide(false)}>Deny<//></div>
-    <p class="dl-note">You can turn it off any time in Rendrr › MCP.</p>`);
+  const brand = aiBrand(app);
+  return html`<${ConnectCard} id="oauth-consent" busy=${busy && !done} done=${done}
+    other=${brand ? html`<${BrandLogo} brand=${brand} size=${56} className="cc-brand" />` : html`<span class="cc-tile"><${Icon} name="spark" size="28" /></span>`}
+    title=${done ? `${app} is connected` : `Connect ${app} to Rendrr`} sub=${done ? `Taking you back to ${host || app}…` : `${app} will be able to edit with you, in your account.`}
+    user=${{ ...user, email: d.user?.email || user.email }} onSwitch=${async () => { await api.logout(); setUser(null); openLogin(); }}
+    perks=${done ? [] : ["See your footage and edits", "Make cuts, captions and renders", "Turn it off any time in Rendrr › MCP"]}
+    extra=${host && !known && !done && html`<p role="alert" id="oauth-warn" class="cc-warn cc-in" style="--d:7"><b>Careful:</b> this is not Claude or ChatGPT. Only click Connect if you set up this app yourself.</p>`}
+    cancelId="oauth-deny" cancelLabel="Deny" onCancel=${done ? null : () => decide(false)} allowId="oauth-allow" allowLabel="Connect" onAllow=${done ? null : () => decide(true)}
+    foot=${host && !done && html`<span id="oauth-where">Sends you back to <b>${host}</b></span>`} />`;
 }
 
 // Google Drive consent without a popup comes back here; finish it with this browser's own login.
