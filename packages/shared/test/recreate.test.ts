@@ -191,7 +191,7 @@ describe("what to copy (the edit's copy choices, else the defaults by kind of vi
   });
   it("motion graphics follow the reference's camera: copied without asking, and a missing move fails", () => {
     const mg = { ...noCaps, zooms: null, map: { kind: "motion graphics", scenes: [{ start: 0, end: 30, sec: 30, kind: "graphic / screen", colours: [], says: "", moves: 1, animations: 0 }],
-      camera: { list: [{ start: 12, end: 13.5, ms: 1500, kind: "zoom in", zoom: 1.25, pan: [0, 0], easing: "ease-in-out", pace: "even" }] } } } as unknown as StyleFile;
+      camera: { list: [{ start: 12, end: 13.5, ms: 1500, kind: "zoom in", zoom: 1.25, pan: [0, 0], easing: "ease-in-out", pace: "even", ease: [0.45, 0, 0.15, 1], holdBefore: 2, holdAfter: 1.2 }] } } } as unknown as StyleFile;
     const s = referenceSpec(mg);
     expect(s.copy.zooms).toMatchObject({ on: true });
     expect(s.copy.camera).toMatchObject({ on: true });
@@ -199,6 +199,9 @@ describe("what to copy (the edit's copy choices, else the defaults by kind of vi
     expect(s.rows.find((r) => r.kind === "zoom")!.optional).toBeUndefined();
     const c = checkAgainstReference(plan(edit((ids) => [{ op: "set_framing", clipIds: [ids[1], ids[2]], scale: 1 }] as Op[])), s);
     expect(c.rows.find((r) => r.ref?.kind === "zoom")?.verdict).toBe("missing");
+    // The measured curve and holds: hold, travel, hold, with the exact bezier.
+    const t = specText("mg", "MG", s);
+    expect(t).toMatch(/^Z1 \| 12\.00 \| 13\.50 \| camera zoom in \(1\.25x\) over 1500 ms, cubic-bezier\(\.45,0,\.15,1\); holds 2\.00s before, 1\.20s after \| set_keyframes scale on the clip: .*ease \[0\.45,0,0\.15,1\]/m);
   });
   it("a mix: graphic scenes follow the camera, talking-head scenes do not", () => {
     const mix = { ...noCaps, zooms: null, map: { kind: "mixed", scenes: [{ start: 0, end: 10, sec: 10, kind: "talking head" }, { start: 10, end: 30, sec: 20, kind: "graphic / screen" }],

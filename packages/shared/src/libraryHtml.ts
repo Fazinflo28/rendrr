@@ -36,7 +36,8 @@ function page(w: number, h: number, p: P, css: string, body: string, script: str
   const m = Math.min(w, h);
   const rt = `var W=${w},H=${h},M=${m},DUR=${o.dur},SP=${n(p.speed, 1, 0.25, 4)},EXIT=${p.exit !== false};
 var C=function(x,a,b){a=a===undefined?0:a;b=b===undefined?1:b;return Math.min(b,Math.max(a,x))};
-var EZ={"linear":function(t){return t},"ease-out-cubic":function(t){return 1-Math.pow(1-t,3)},"ease-in-out":function(t){return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2},"spring":function(t){return t>=1?1:1-Math.exp(-6.5*t)*Math.cos(10.5*t)}};
+var BZ=function(a,b,c,d){return function(x){if(x<=0)return 0;if(x>=1)return 1;var l=0,h=1,m=x;for(var i=0;i<24;i++){m=(l+h)/2;var u=3*(1-m)*(1-m)*m*a+3*(1-m)*m*m*c+m*m*m;if(u<x)l=m;else h=m}return 3*(1-m)*(1-m)*m*b+3*(1-m)*m*m*d+m*m*m}};
+var EZ={"linear":function(t){return t},"travel":BZ(.45,0,.15,1),"settle":BZ(.16,1,.3,1),"fade":BZ(.4,0,.2,1),"ease-out-cubic":function(t){return 1-Math.pow(1-t,3)},"ease-in-out":function(t){return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2},"spring":function(t){return t>=1?1:1-Math.exp(-6.5*t)*Math.cos(10.5*t)}};
 var ez=EZ[${jsq(o.easing ?? p.easing ?? "ease-out-cubic")}]||EZ["ease-out-cubic"];
 var IN=0.6/SP,OUT=Math.min(0.45/SP,DUR/3);
 function pin(t,t0,d){return ez(C((t-(t0||0))/(d||IN)))}

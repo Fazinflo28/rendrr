@@ -6,7 +6,8 @@
 type P = Record<string, unknown>;
 export const LIBRARY_KINDS = ["text", "lower_third", "stat", "list", "callout", "whiteboard", "pip", "transition", "social", "background", "icon"] as const;
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];
-export const EASINGS = ["linear", "ease-out-cubic", "ease-in-out", "spring"] as const;
+/** travel, settle, fade: the smooth curves (a camera travel between holds, a word or frame settling, a box fading in). */
+export const EASINGS = ["linear", "ease-out-cubic", "ease-in-out", "spring", "travel", "settle", "fade"] as const;
 export const POSITIONS = ["auto", "center", "top", "bottom", "lower-third", "top-left", "top-right", "bottom-left", "bottom-right"] as const;
 export const ENTRANCES = ["blur-in", "slide-in", "pop", "typewriter", "word-by-word", "mask-reveal", "highlight-wipe", "underline", "strike"] as const;
 

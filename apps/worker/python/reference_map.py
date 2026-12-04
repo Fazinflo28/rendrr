@@ -62,6 +62,63 @@ def easing(p):
     return min(cand, key=lambda k: float(np.mean((cand[k] - p) ** 2)))
 
 
+_BZ_T = np.linspace(0, 1, 48)
+
+
+def _bezier_xy(c):
+    """Points of cubic-bezier(c) (CSS: from 0,0 to 1,1) at even steps of its parameter, for candidates c (n x 4)."""
+    t = _BZ_T[None, :]
+    a, b = 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t ** 2
+    x = a * c[:, 0:1] + b * c[:, 2:3] + t ** 3
+    y = a * c[:, 1:2] + b * c[:, 3:4] + t ** 3
+    return x, y
+
+
+def _bezier_err(c, s, p):
+    x, y = _bezier_xy(c)
+    return np.array([np.mean((np.interp(s, x[k], y[k]) - p) ** 2) for k in range(len(c))])
+
+
+def fit_bezier(p):
+    """The CSS cubic-bezier [x1, y1, x2, y2] nearest to a progress curve (0 to 1 over even steps): a coarse grid, then
+    two rounds of a finer one around the best. The real curve of a move, where easing() only names it."""
+    p = np.asarray(p, dtype=np.float64)
+    if len(p) < 4:
+        return None
+    s = np.linspace(0, 1, len(p))
+    g = np.linspace(0, 1, 6)
+    gy = np.linspace(-0.2, 1.2, 8)
+    c = np.array([[a, b, cc, d] for a in g for b in gy for cc in g for d in gy])
+    best = c[int(np.argmin(_bezier_err(c, s, p)))]
+    step = np.array([0.1, 0.1, 0.1, 0.1])
+    for _ in range(2):
+        o = np.array([-1, 0, 1])
+        c = np.array([best + step * np.array([a, b, cc, d]) for a in o for b in o for cc in o for d in o])
+        c[:, 0] = np.clip(c[:, 0], 0, 1)
+        c[:, 2] = np.clip(c[:, 2], 0, 1)
+        best = c[int(np.argmin(_bezier_err(c, s, p)))]
+        step = step / 2
+    return [round(float(v), 2) + 0.0 for v in best]
+
+
+def bezier_of_speed(v):
+    """The cubic-bezier of a speed curve (how much moved each step)."""
+    v = np.abs(np.asarray(v, dtype=np.float64))
+    if v.sum() <= 0:
+        return None
+    return fit_bezier(np.concatenate([[0], np.cumsum(v) / v.sum()]))
+
+
+def with_holds(moves, cuts, end):
+    """Each move's still time before and after it (to the move or cut next to it): hold, travel, hold."""
+    for k, m in enumerate(moves):
+        prev = max([c for c in cuts if c <= m["start"] + 1e-6] + ([moves[k - 1]["end"]] if k else []) + [0])
+        nxt = min([c for c in cuts if c >= m["end"] - 1e-6] + ([moves[k + 1]["start"]] if k + 1 < len(moves) else []) + [end])
+        m["holdBefore"] = r3(max(0.0, m["start"] - prev))
+        m["holdAfter"] = r3(max(0.0, nxt - m["end"]))
+    return moves
+
+
 def easing_of_speed(v):
     """Easing from a speed curve (how much moved each step): its running sum is the progress."""
     v = np.abs(np.asarray(v, dtype=np.float64))
@@ -225,9 +282,9 @@ def camera_moves(rows, cuts, fps):
                 kinds.append(("pan right" if px > 0 else "pan left") if abs(px) >= abs(py) else ("pan down" if py > 0 else "pan up"))
             pace = "slow drift" if dur > 2.5 and np.max(sp[seg]) < 0.01 * 12 / fps else "move"
             moves.append({"start": r3(t[i] - 1 / fps), "end": r3(t[j]), "ms": int(round(dur * 1000)), "kind": " + ".join(kinds), "zoom": r3(zoom),
-                          "pan": [r3(px), r3(py)], "easing": easing_of_speed(sp[seg]), "pace": pace})
+                          "pan": [r3(px), r3(py)], "easing": easing_of_speed(sp[seg]), "ease": bezier_of_speed(sp[seg]), "pace": pace})
         i = j + 1
-    return moves
+    return with_holds(moves, cuts, float(t[-1]))
 
 
 def animations(rows, cuts, moves, fps):
@@ -315,7 +372,8 @@ def animations(rows, cuts, moves, fps):
         else:
             kind = "changes"
         out.append({"start": r3(t0), "end": r3(t1), "ms": int(round(dur * 1000)), "kind": kind, "box": [r3(x0), r3(y0), r3(w), r3(h)],
-                    "easing": easing_of_speed(amt) if kind not in ("plays (moving picture)", "appears") else None})
+                    "easing": easing_of_speed(amt) if kind not in ("plays (moving picture)", "appears") else None,
+                    "ease": bezier_of_speed(amt) if kind not in ("plays (moving picture)", "appears") else None})
     out.sort(key=lambda a: a["start"])
     return out[:200]
 

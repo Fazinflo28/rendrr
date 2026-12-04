@@ -61,6 +61,9 @@
     reveal: bezier(0.40, 0, 0.25, 1.10),   // the big pull-out (measured)
     expand: bezier(0.32, 0, 0.67, 0),      // container grows to full frame, accelerating (ease-in cubic)
     soft: bezier(0.25, 0.1, 0.25, 1),
+    travel: bezier(0.45, 0, 0.15, 1),      // a camera travel between two holds (hold, travel 1.4-1.6 s, hold)
+    settle: bezier(0.16, 1, 0.3, 1),       // a word rising or a frame settling into place
+    fade: bezier(0.4, 0, 0.2, 1),          // a box or a line fading or drawing in
     spring: spring(9, 0.5),
     pop: spring(11, 0.42)
   };

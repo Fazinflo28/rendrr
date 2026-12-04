@@ -5,8 +5,13 @@
 // frames worth looking at (fonts and what each scene shows are read by the AI, never by Rendrr) and what a new video
 // needs to be made the same way. Pure functions, no I/O.
 
-export type MapMove = { start: number; end: number; ms: number; kind: string; zoom: number; pan: [number, number]; easing: string; pace: string };
-export type MapAnim = { start: number; end: number; ms: number; kind: string; box: [number, number, number, number]; easing: string | null };
+/** ease: the move's real curve as a CSS cubic-bezier (measured; older maps have none); holdBefore/holdAfter: seconds the
+ *  frame holds still before and after it (hold, travel, hold). */
+export type MapMove = { start: number; end: number; ms: number; kind: string; zoom: number; pan: [number, number]; easing: string; pace: string; ease?: Bezier | null; holdBefore?: number; holdAfter?: number };
+export type MapAnim = { start: number; end: number; ms: number; kind: string; box: [number, number, number, number]; easing: string | null; ease?: Bezier | null };
+export type Bezier = [number, number, number, number];
+/** A bezier as CSS: cubic-bezier(.45,0,.15,1). */
+export const bezierCss = (b: Bezier) => `cubic-bezier(${b.map((v) => String(Math.round(v * 100) / 100).replace(/^(-?)0\./, "$1.")).join(",")})`;
 export type MapScene = { start: number; end: number; kind: string; flat: number; noise: number; colourful: number; light: number; split: string | null; colours: [string, number][] };
 export type MapMusicSection = { start: number; end: number; bpm: number | null; beat: number; key: string | null; mode: string | null; brightHz: number; duckDb: number | null; levelDb: number[]; underVoice: boolean };
 export type MapSfx = { t: number; kind: string; ms: number; db: number; jumpDb: number; near: [number, string] | null; count?: number };
@@ -139,8 +144,8 @@ export function buildMapPart(i: MapInput): MapPart {
   const timeline: [number, string][] = [
     ...scenes.map((s, k): [number, string] => [s.start, `SCENE ${k + 1} (${s.start}-${s.end}s, ${s.sec}s): ${s.kind}${s.says ? `; says "${s.says}"` : ""}`]),
     ...(broll?.list ?? []).map((b): [number, string] => [b.start, `b-roll ${b.type} for ${r2(b.end - b.start)}s`]),
-    ...moves.map((x): [number, string] => [x.start, `camera ${x.kind} to ${x.end}s (${x.zoom}x, ${x.ms} ms, ${x.easing}${x.pace === "slow drift" ? ", slow drift" : ""})`]),
-    ...an.map((a): [number, string] => [a.start, `${a.kind} at the ${placeOfBox(a.box)} (${Math.round(a.box[2] * 100)}% wide, ${a.ms} ms${a.easing ? `, ${a.easing}` : ""})`]),
+    ...moves.map((x): [number, string] => [x.start, `camera ${x.kind} to ${x.end}s (${x.zoom}x, ${x.ms} ms, ${x.ease ? bezierCss(x.ease) : x.easing}${x.pace === "slow drift" ? ", slow drift" : ""}${x.holdBefore != null ? `; holds ${x.holdBefore}s before, ${x.holdAfter}s after` : ""})`]),
+    ...an.map((a): [number, string] => [a.start, `${a.kind} at the ${placeOfBox(a.box)} (${Math.round(a.box[2] * 100)}% wide, ${a.ms} ms${a.ease ? `, ${bezierCss(a.ease)}` : a.easing ? `, ${a.easing}` : ""})`]),
     ...m.sfx.map((x): [number, string] => [x.t, `sound effect: ${x.kind}${x.count ? ` x${x.count}` : ""} (${x.ms} ms)${x.near ? ` with the ${x.near[1]}` : ""}`]),
     ...ms.map((s): [number, string] => [s.start, `music starts${s.bpm ? ` (${s.bpm} bpm)` : ""}`]),
     ...(m.music?.changes ?? []).map((c): [number, string] => [c[0], `music ${c[1]} (${c[2] > 0 ? "+" : ""}${c[2]} dB)`]),

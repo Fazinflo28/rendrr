@@ -7,7 +7,7 @@
 import { ANIM_IN, ANIM_OUT } from "./captions";
 import type { Key } from "./motion";
 import type { RenderPlan } from "./renderPlan";
-import { placeOfBox } from "./referenceMap";
+import { bezierCss, placeOfBox, type Bezier } from "./referenceMap";
 import type { StyleFile, TextMotion } from "./styleFile";
 
 /** timing (default): every row at the same moment (±0.08 s) and in the same way, the footage, words and colours may
@@ -24,6 +24,8 @@ export type SpecRow = {
   id: string; kind: SpecKind; start: number; end: number | null; what: string;
   type?: string; ms?: number; scale?: number; words?: number;
   inKind?: string; inMs?: number; outKind?: string; outMs?: number; easing?: string | null;
+  /** The measured curve (cubic-bezier) and the frame's holds either side of a camera move. */
+  ease?: Bezier | null; holdBefore?: number; holdAfter?: number;
   place?: string; color?: string; heightShare?: number; spans?: [number, number][]; texts?: number;
   /** Listed but not copied (the edit's copy choices, or their default): never missing, its hint says why. */
   optional?: boolean; skip?: string;
@@ -162,7 +164,8 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
       if (!inside(m.start, m.end)) continue;
       const zoomed = Math.abs(m.zoom - 1) >= 0.03, type = !zoomed ? "pan" : m.ms <= 200 ? "punch" : "slow";
       rows.push({ id: `Z${++n}`, kind: "zoom", start: r3(m.start), end: type === "punch" ? null : r3(m.end), type, ...(zoomed ? { scale: r2(m.zoom) } : {}), ms: m.ms, easing: m.easing,
-        what: `camera ${m.kind}${zoomed ? ` (${r2(m.zoom)}x)` : ""} over ${m.ms} ms, ${m.easing}` });
+        ...(m.ease ? { ease: m.ease } : {}), ...(m.holdBefore != null ? { holdBefore: m.holdBefore, holdAfter: m.holdAfter } : {}),
+        what: `camera ${m.kind}${zoomed ? ` (${r2(m.zoom)}x)` : ""} over ${m.ms} ms, ${m.ease ? bezierCss(m.ease) : m.easing}${m.holdBefore != null ? `; holds ${m.holdBefore.toFixed(2)}s before, ${(m.holdAfter ?? 0).toFixed(2)}s after` : ""}` });
     }
   } else {
     for (const [at, scale] of f.zooms?.list ?? []) if (inside(at)) rows.push({ id: `Z${++n}`, kind: "zoom", start: r3(at), end: null, type: "punch", scale, what: `punch ${scale > 1 ? "in" : "out"} at the cut (face ${scale}x)` });
@@ -181,7 +184,7 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
   for (const r of rows) { const why = rowCopied(r, cp, talkingAt); if (why) { r.optional = true; r.skip = why; } }
   // The map times an animation by its first and last moving frame and its length by the frames it moves in (one frame
   // more): the end shown is its start plus that length, so the two agree.
-  const animations = (f.map?.animations?.list ?? []).filter((a) => inside(a.start, a.end)).map((a) => ({ start: r3(a.start), end: r3(a.start + a.ms / 1000), ms: a.ms, kind: a.kind, place: placeOfBox(a.box), easing: a.easing }));
+  const animations = (f.map?.animations?.list ?? []).filter((a) => inside(a.start, a.end)).map((a) => ({ start: r3(a.start), end: r3(a.start + a.ms / 1000), ms: a.ms, kind: a.kind, place: placeOfBox(a.box), easing: a.ease ? bezierCss(a.ease) : a.easing }));
   return {
     video: f.video, from: r3(from), to: r3(to), rows, captions: f.captions, old, animations,
     copy: cp, kind: f.map?.kind ?? (f.zooms ? "talking head" : "mixed"), copyAsked: !!copy && COPY_KEYS.some((k) => typeof copy[k] === "boolean"),
@@ -266,6 +269,7 @@ function hint(r: SpecRow): string {
   if (r.kind === "picture") return `a shot with these words in its picture over ${r.start.toFixed(2)}-${(r.end ?? r.start).toFixed(2)}: b-roll (a screen recording, a screenshot, footage) or create_graphic, not add_text one by one`;
   if (r.kind === "text" && r.spans) return `the logo or text on each of its times (add_footage the logo as an element, or add_text, at the ${r.place}); if it should stay on the whole video, one element over all of it`;
   if (r.kind === "text") return `add_text start ${r.start.toFixed(2)} end ${(r.end ?? r.start).toFixed(2)}, anim ${animFor(r.inKind)}, at the ${r.place}`;
+  if (r.kind === "zoom" && r.ease) return `set_keyframes ${r.type === "pan" ? "x/y" : "scale"} on the clip: a key at ${r.start.toFixed(2)} (held still before it) and at ${(r.end ?? r.start).toFixed(2)}${r.scale ? ` (scale ${r.scale}x the start)` : ""}, ease [${r.ease.join(",")}] (the measured curve), still after`;
   if (r.kind === "zoom") return r.type === "pan" ? `set_keyframes x/y on the clip over ${r.start.toFixed(2)}-${(r.end ?? r.start).toFixed(2)}${r.easing ? `, ease ${r.easing}` : ""}` : r.type === "slow" ? `add_zoom over ${r.start.toFixed(2)}-${(r.end ?? r.start).toFixed(2)} scale ${r.scale}, or set_keyframes scale${r.easing ? ` (ease ${r.easing})` : ""}` : `set_framing scale on the clip after the cut (about ${r.scale}x the clip before), or add_zoom mode punch`;
   if (r.kind === "hit") return `a ${r.type && r.type !== "hit" ? r.type + " " : ""}sound effect on a3 here (set_clips track a3 with an sfxId)`;
   return "";
