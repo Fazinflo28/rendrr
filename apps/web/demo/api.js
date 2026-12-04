@@ -223,6 +223,7 @@ Object.assign(api, {
     return { stopped: true, status: "failed" };
   },
   // Exports running elsewhere (globalThis.__demoActive: rows as GET /renders/active gives them).
+  renderStatus: async (id) => ({ id, status: "done" }),
   activeRenders: async () => (globalThis.__demoActive || []).filter((r) => !(globalThis.__demoStopped || []).includes(r.id)),
   stopAllRenders: async () => { const n = (globalThis.__demoActive || []).length; globalThis.__demoStopped = (globalThis.__demoActive || []).map((r) => r.id); return { stopped: n }; },
   // A file the browser remembers from a drop (globalThis.__demoRemembered[videoId]: a File, or "denied" when the

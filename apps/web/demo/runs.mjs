@@ -34,7 +34,7 @@ for (const vp of [{ width: 1440, height: 900, name: "desktop" }, { width: 390, h
   await page.locator('input[type="email"]').first().fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x");
   await page.locator('button[type="submit"]').first().click();
   check(await until(() => page.locator("#runs-show").isVisible()), `${vp.name}: "3 exports running" pill shows`);
-  check((await page.locator("#runs-show").textContent()).includes("3 exports running"), `${vp.name}: says how many`);
+  check((await page.locator("#runs-show").textContent()).includes("3 running"), `${vp.name}: says how many`);
   await page.locator("#runs-show").click();
   check(await until(() => page.locator("#runs").isVisible()), `${vp.name}: the list opens`);
   check(await page.locator(".runs-i").count() === 3, `${vp.name}: one row each`);

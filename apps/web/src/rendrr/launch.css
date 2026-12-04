@@ -796,7 +796,8 @@ header.top > .grow { flex: 1 1 auto; }
     opacity: 0; pointer-events: none; clip-path: inset(0 0 0 100% round 10px); transition: opacity .2s cubic-bezier(.2,.8,.2,1), clip-path .4s cubic-bezier(.16,1,.3,1); }
   .hn.searching .hn-sbox { opacity: 1; pointer-events: auto; clip-path: inset(0 0 0 0 round 10px); }
   .top .hn .topnav > .nav { transition: color .15s, opacity .18s cubic-bezier(.2,.8,.2,1); }
-  .hn.searching .topnav > .nav { opacity: 0; pointer-events: none; }
+  .hn.searching .topnav > .nav, .hn.searching .topnav .tn-links { opacity: 0; pointer-events: none; }
+  .top .hn .topnav .tn-links { transition: opacity .18s cubic-bezier(.2,.8,.2,1); }
   .hn.searching .hn-pill { opacity: 0; }
   .top .hn.searching .topnav { -webkit-mask-image: none; mask-image: none; }
 }

@@ -213,21 +213,35 @@ ipcMain.handle("rendrr:file-send", async (e, task) => {
   finally { sendingFiles.delete(f.real); if (win && !win.isDestroyed()) win.setProgressBar(-1); }
 });
 
-// The render this computer is making now: Stop Export (the File menu, the Dock's menu) ends it for good.
-let currentRun = null; // { task, stopper }
-async function stopExport() {
-  const run = currentRun;
+// The renders this computer is making now (up to MAX_RUNS at once): Stop Export (the File menu, the Dock's menu) ends
+// one, or all of them, for good.
+const MAX_RUNS = 5;
+const runs = new Map(); // stopper -> { task, stopper, frac }
+const syncBusy = () => { renders.busy = runs.size >= MAX_RUNS; renders.current = runs.size ? [...runs.values()].map((x) => x.name).join(", ").slice(0, 300) : null; renders.running = runs.size; };
+async function stopRun(run) {
   if (!run || run.stopper.signal.aborted) return;
   run.stopper.abort();
   await render.stopOnRendrr(run.task);
 }
+const stopExport = () => Promise.all([...runs.values()].map(stopRun));
+// What a render is, in words people know: "Final export", "Preview", "Samples", and which video.
+const kindWord = (k) => (k === "final" ? "Final export" : k === "preview" ? "Preview" : k === "sample" ? "Samples" : k === "footage_preview" ? "Preview copy" : k === "footage_transcript" ? "Transcript" : "Render");
+const videoOf = (task) => { const l = String(task.label || ""); const m = / of (.+)$/.exec(l); return (m ? m[1] : l.replace(/^the preview copy of /, "")).replace(/^"|"$/g, "").slice(0, 80) || "your video"; };
+const versionOf = (task) => (/ v(\d+) of /.exec(String(task.label || "")) || [])[1];
+const showRunsProgress = () => {
+  const all = [...runs.values()];
+  const v = all.length ? all.reduce((s, x) => s + x.frac, 0) / all.length : -1;
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setProgressBar(v < 0 ? -1 : Math.max(0, Math.min(1, v)));
+};
 
 ipcMain.handle("rendrr:render-run", (e, task) => {
-  if (!fromApp(e) || !renders.ready || !renders.enabled || renders.busy) return { started: false };
+  if (!fromApp(e) || !renders.ready || !renders.enabled || runs.size >= MAX_RUNS) return { started: false };
   try { render.checkTask(task); } catch (err) { return { started: false, error: String(err.message || err) }; }
-  renders.busy = true; renders.current = String(task.label || "A render").slice(0, 120);
   const stopper = new AbortController();
-  currentRun = { task, stopper };
+  const what = kindWord(task.kind), video = videoOf(task), ver = versionOf(task);
+  const run = { task, stopper, frac: 0, name: `${what}: ${video}` };
+  runs.set(stopper, run);
+  syncBusy();
   buildMenu();
   // Awake while it makes the render: a Mac that went to sleep part way stopped reporting, Rendrr gave up on it ("your
   // Mac stopped answering") and made the whole render again on its cloud server. The screen may still turn off.
@@ -235,25 +249,26 @@ ipcMain.handle("rendrr:render-run", (e, task) => {
   try { awake = powerSaveBlocker.start("prevent-app-suspension"); } catch { /* not on this system */ }
   tellWindows();
   const progress = (st) => {
-    const v = st.phase === "download" ? 0.1 * (st.frac || 0) : st.phase === "render" ? 0.1 + 0.85 * (st.frac || 0) : 0.95 + 0.05 * (st.frac || 0);
-    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setProgressBar(Math.max(0, Math.min(1, v)));
+    run.frac = st.phase === "download" ? 0.1 * (st.frac || 0) : st.phase === "render" ? 0.1 + 0.85 * (st.frac || 0) : 0.95 + 0.05 * (st.frac || 0);
+    showRunsProgress();
   };
+  const head = `${what}${ver ? ` v${ver}` : ""}`;
   render.runTask(task, { ffmpeg: ffmpegPath(), cacheDir: cacheDir(), workDir: os.tmpdir(), saveDir: app.getPath("downloads"), saveDirs: [spareFolder()], onState: progress, localFile, signal: stopper.signal })
     .then((r) => {
       if (r.ok && r.savedPath) {
         if (app.dock) app.dock.downloadFinished(r.savedPath);
-        notify(`Made on this ${MACHINE}`, `${path.basename(r.savedPath)} is in ${folderName(r.savedPath)}`, () => shell.showItemInFolder(r.savedPath));
-      } else if (r.ok) notify(`Made on this ${MACHINE}`, "It is in Rendrr, ready to download.");
-      else if (r.stopped && stopper.signal.aborted) notify("Export stopped", `${renders.current || "The render"} was stopped. Nothing was saved.`);
-      else if (!r.ok && !r.stopped) notify("Made on Rendrr's cloud instead", `This ${MACHINE} could not make it, so Rendrr's cloud server is making it.`);
+        notify(`${head} ready: ${video}`, `Made on this ${MACHINE}. ${path.basename(r.savedPath)} is in ${folderName(r.savedPath)}.`, () => shell.showItemInFolder(r.savedPath));
+      } else if (r.ok) notify(`${head} ready: ${video}`, task.kind === "final" ? `Made on this ${MACHINE}. It is in Rendrr, ready to download.` : `Made on this ${MACHINE}. Open it in Rendrr to watch it.`);
+      else if (r.stopped && stopper.signal.aborted) notify(`${head} stopped: ${video}`, "It was stopped. Nothing was saved.");
+      else if (!r.ok && !r.stopped) notify(`${head} moved to the cloud: ${video}`, `This ${MACHINE} could not make it, so Rendrr's cloud server is making it.`);
     })
     .catch(() => { /* runTask reports its own failures */ })
     .finally(() => {
       if (awake != null && powerSaveBlocker.isStarted(awake)) powerSaveBlocker.stop(awake);
-      renders.busy = false; renders.current = null;
-      if (currentRun && currentRun.stopper === stopper) currentRun = null;
+      runs.delete(stopper);
+      syncBusy();
       buildMenu();
-      for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setProgressBar(-1);
+      showRunsProgress();
       tellWindows();
     });
   return { started: true };
@@ -428,8 +443,8 @@ function watchDownloads(ses) {
       showProgress();
       if (state === "completed") {
         if (app.dock) app.dock.downloadFinished(target);
-        notify(`Saved to ${folderName(target)}`, path.basename(target), () => shell.showItemInFolder(target));
-      } else if (state === "interrupted") notify("Download stopped", path.basename(target) + " did not finish. Try again.");
+        notify(`Downloaded: ${path.basename(target)}`, `Saved to ${folderName(target)}. Click to show it.`, () => shell.showItemInFolder(target));
+      } else if (state === "interrupted") notify(`Download stopped: ${path.basename(target)}`, "It did not finish. Try again.");
     });
   });
 }
@@ -453,8 +468,11 @@ function buildMenu() {
   // On: Rendrr asks before it adds each file your AI asks for (off once you ticked "Don't ask again").
   const askItem = { label: "Ask Before Adding Files", type: "checkbox", checked: !alwaysSend, click: (item) => setAlwaysSend(!item.checked) };
   // Greyed out while this computer makes no render.
-  const stopItem = { label: currentRun ? `Stop Export: ${String(currentRun.task.label || "the render").slice(0, 40)}` : "Stop Export", enabled: !!currentRun, click: () => stopExport() };
-  if (app.dock) app.dock.setMenu(Menu.buildFromTemplate(currentRun ? [stopItem] : []));
+  const all = [...runs.values()];
+  const stopItem = all.length > 1
+    ? { label: "Stop Export", submenu: [...all.map((x) => ({ label: `Stop ${x.name.slice(0, 50)}`, click: () => stopRun(x) })), { type: "separator" }, { label: `Stop all ${all.length}`, click: () => stopExport() }] }
+    : { label: all.length ? `Stop Export: ${all[0].name.slice(0, 50)}` : "Stop Export", enabled: !!all.length, click: () => stopExport() };
+  if (app.dock) app.dock.setMenu(Menu.buildFromTemplate(all.length ? [stopItem] : []));
   const template = [
     ...(IS_WIN ? [] : [{ label: "Rendrr", submenu: [{ role: "about" }, { type: "separator" }, askItem, { type: "separator" }, { role: "services" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] }]),
     { label: "File", submenu: [
