@@ -6,7 +6,6 @@ import { useState, useEffect, useRef, useMemo, html, fmtLen, fmtAgo, Icon, Btn, 
 import { api } from "./api";
 import { ASSET_SECTIONS, ELEMENT_ACCEPT, TRASH_DAYS, fmtBytes } from "@rendrr/shared";
 import { LibraryPage, DeleteVideoModal } from "./screens";
-import { BrandLogo } from "./brandLogos";
 
 // Only mock media is black (no file, or a placeholder data: picture); real uploads show their real frames.
 const isReal = (u) => typeof u === "string" && u !== "" && !u.includes("data-mock");
@@ -33,10 +32,9 @@ const fromAny = (x) => (x.type === "element" ? fromElement(x) : x.type === "audi
 const kindOfFile = (f) => (/^audio\//.test(f.type) || /\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(f.name) ? "audio" : /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|svg)$/i.test(f.name) ? "image" : /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name) ? "video" : null);
 
 // Where footage can come from, shown with each service's real logo at the foot of the side bar (each opens Add footage).
-const SOURCES = [["drive", "Google Drive"], ["photos", "Google Photos"], ["dropbox", "Dropbox"]];
 
 export function AssetsPage({ section = "all" }) {
-  const { go } = useNav(); const { openAdd } = useApp();
+  const { go } = useNav();
   const bq = useAsync(() => api.getBillingOverview().catch(() => null), []);
   const gb = bq.data?.storage?.totalGB;
   const limit = bq.data ? (bq.data.meters || []).find((m) => m.metric === "storage")?.included ?? null : null;
@@ -56,8 +54,6 @@ export function AssetsPage({ section = "all" }) {
       <div class="ax-hr" />
       ${["favorites", "trash"].map(item)}
       <div class="ax-foot" id="assets-foot">
-        <div class="as-label" style="margin:0 8px">Bring in from</div>
-        <div class="as-sources" style="padding:0 8px">${SOURCES.map(([b, name]) => html`<button key=${b} type="button" title=${"Add from " + name} aria-label=${"Add from " + name} data-source=${b} onClick=${() => openAdd()}><${BrandLogo} brand=${b} size=${36} /></button>`)}<button type="button" class="btn quiet sm icon" title="Add from this computer" aria-label="Add from this computer" onClick=${() => openAdd()}><${Icon} name="laptop" size="18" /></button></div>
         ${gb != null && html`<${StorageBar} gb=${gb} limit=${limit} onPlans=${() => go("/pricing")} />`}
       </div>
     </aside>

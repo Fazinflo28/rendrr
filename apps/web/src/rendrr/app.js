@@ -444,7 +444,7 @@ function useDesktopUpdate() {
       if (!on || (!noEngine && !out)) return;
       const key = `rendrr:update-closed:${latest?.version || d.version || "old"}`;
       try { if (localStorage.getItem(key)) return; } catch { /* private storage */ }
-      setU({ platform, version: latest?.version || null, link: latest?.link || `${window.location.origin}/download`, noEngine, key, close: () => { try { localStorage.setItem(key, "1"); } catch { /* private storage */ } setU(null); } });
+      setU({ platform, version: latest?.version || null, link: `${window.location.origin}/download`, noEngine, key, close: () => { try { localStorage.setItem(key, "1"); } catch { /* private storage */ } setU(null); } });
     }).catch(() => {});
     return () => { on = false; };
   }, []);
