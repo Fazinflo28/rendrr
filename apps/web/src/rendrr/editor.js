@@ -151,7 +151,7 @@ function EditorInner({ project, reload, ai, keep }) {
   const [refNow, setRefNow] = useState(undefined); const [pickOpen, setPickOpen] = useState(false);
   const reference = refNow !== undefined ? refNow : project.reference || null;
   // The left column: the library (bin), the reference or a bin video playing in the monitor.
-  const lib = useLibrary([project.id]); const [source, setSource] = useState(null); const { openAdd, user } = useApp();
+  const lib = useLibrary([project.id]); const [source, setSource] = useState(null); const [refMon, setRefMon] = useState(false); const { openAdd, user } = useApp();
   // Add footage: videos dropped on the box go to the Library and into this edit's bin (add_media) once listed.
   const [dropping, setDropping] = useState(false); const pendingMedia = useRef([]);
   const dropFootage = async (files) => {
@@ -807,8 +807,9 @@ function EditorInner({ project, reload, ai, keep }) {
           ${rtab === "media" ? html`<div class="rp-head lib-head" id="tool-head"><b class="grow e-sec">Reference</b><button class="rp-back" id="tool-back" aria-label="Close" title="Hide the left panel" onClick=${() => setRtab(null)}><${Icon} name="x" size="14" /></button></div>`
           : html`<div class="rp-head" id="tool-head"><button class="rp-back" id="tool-home" aria-label="Back to reference and footage" title="Back to reference and footage" onClick=${() => setRtab("media")}><${Icon} name="back" size="14" /></button><span class="rp-ico"><${Icon} name=${PANEL_TOOLS[rtab][1]} size="15" /></span><b class="grow">${PANEL_TOOLS[rtab][0]}</b><button class="rp-back" id="tool-back" aria-label="Close" title="Close" onClick=${() => setRtab(null)}><${Icon} name="x" size="14" /></button></div>`}
           ${rtab === "media" && html`<div class="pb lib-media" id="media-panel">
-          <${ReferenceCard} reference=${reference} styles=${sq.data} library=${lib.library} aspect=${S.aspect} onChange=${() => { pb.setPlaying(false); setPickOpen(true); }} />
-          ${(source || reference?.kind === "video") && html`<${SourceMonitor} projectId=${project.id} reference=${reference} source=${source} onCloseSource=${() => setSource(null)}
+          <${ReferenceCard} reference=${reference} styles=${sq.data} library=${lib.library} aspect=${S.aspect} onChange=${() => { pb.setPlaying(false); setPickOpen(true); }}
+            breakdownOn=${refMon} onBreakdown=${reference?.kind === "video" ? () => { setSource(null); setRefMon((o) => !o); } : null} />
+          ${(source || (refMon && reference?.kind === "video")) && html`<${SourceMonitor} projectId=${project.id} reference=${reference} source=${source} startTab=${refMon && !source ? "breakdown" : "ref"} onCloseRef=${() => setRefMon(false)} onCloseSource=${() => setSource(null)}
             onInsert=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }], at: pb.time })} onAppend=${(v) => addClip({ items: [{ video: v, from: 0, to: v.seconds }] })} />`}
           <${AddFootageBox} busy=${dropping} onOpen=${() => setAddOpen(true)} onFiles=${dropFootage} />
           <${MediaBin} library=${lib.library} used=${waiting ? [] : usedIds} bin=${S.media || []} mainId=${waiting ? null : project.videoId} previewing=${source?.id} onPreview=${(v) => setSource(v)}

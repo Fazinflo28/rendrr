@@ -2664,3 +2664,27 @@ div.search:not(.pop):not(:focus-within):has(input:placeholder-shown) .input::pla
 :is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search):focus-within input { animation: srch-in .3s .08s both; }
 @keyframes srch-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { :is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search, div.search) { transition: none; } :is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search):focus-within input { animation: none; } }
+
+/* ---------- A By creator video opened (CreatorRefViewer): the gallery viewer, its side panel wider for the breakdown,
+ * frames and code ---------- */
+.gv.crv { grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); }
+.gv.crv .gv-head .crt-av { width: 36px; height: 36px; border-radius: 999px; flex: none; background-size: cover; display: grid; place-items: center; font-size: 12px; font-style: normal; }
+.crv-id { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 12px; border-radius: 12px; background: var(--raised, rgba(255,255,255,.06)); box-shadow: inset 0 0 0 1px var(--hair-strong, rgba(255,255,255,.12)); color: var(--ink, #fff); font-size: 13px; text-align: left; }
+.crv-id span { color: var(--muted, #9a9ca1); }
+.crv-id code { flex: 1; font: 600 13px/1 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .02em; }
+.crv-id:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.crv-id:hover svg { color: var(--accent); }
+.crv-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.04); }
+.crv-tabs button { flex: 1; height: 32px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--muted, #9a9ca1); }
+.crv-tabs button.on { background: rgba(255,255,255,.1); color: var(--ink, #fff); }
+.crv-frames { display: flex; flex-direction: column; gap: 10px; }
+.crv-frames figure { margin: 0; }
+.crv-frames img { display: block; width: 100%; border-radius: 8px; background: #000; }
+.crv-frames figcaption { margin-top: 4px; font-size: 11px; color: var(--muted, #9a9ca1); }
+.crv-kf { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.crv-code { display: flex; flex-direction: column; gap: 6px; }
+.crv-code .row { gap: 12px; align-items: flex-start; }
+.crv-code pre { max-height: none; font-size: 11px; }
+@media (max-width: 900px) { .gv.crv { grid-template-columns: 1fr; } }
+.refc .ref-bd[aria-pressed="false"] { color: #fff; background: rgba(0,0,0,.45); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); backdrop-filter: blur(6px); }
+.refc .bt .grow { min-width: 0; }

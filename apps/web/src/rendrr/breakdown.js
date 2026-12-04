@@ -16,9 +16,11 @@ function Section({ title, count, open, children }) {
   </details>`;
 }
 
-export function Breakdown({ g }) {
-  const [d, setD] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false), [tick, setTick] = useState(0);
+export function Breakdown({ g, data }) {
+  const [d, setD] = useState(data || null), [err, setErr] = useState(null), [busy, setBusy] = useState(false), [tick, setTick] = useState(0);
   useEffect(() => {
+    // Given (a By creator video's panel loads it with the rest): shown as it is.
+    if (data) { setD(data); return; }
     let alive = true, timer = null;
     if (!tick) { setD(null); setErr(null); }
     const load = async () => {
@@ -30,7 +32,7 @@ export function Breakdown({ g }) {
     };
     load();
     return () => { alive = false; clearTimeout(timer); };
-  }, [g.id, tick]);
+  }, [g.id, tick, data]);
   const make = async () => {
     setBusy(true); setErr(null);
     try { setD(await api.makeGalleryBreakdown(g.id)); setTick((n) => n + 1); } catch (e) { setErr(e.message); }

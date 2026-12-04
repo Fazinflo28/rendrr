@@ -4,9 +4,9 @@
 // library once, so the editor's Reference monitor, the Breakdown tab, get_filmstrip, get_style and compare_to_reference
 // all work at once, with nothing measured again. Its id is the short code users copy: 16 letters and digits.
 import { randomInt } from "node:crypto";
-import { AppError, copyObject, listPrefix, notFound, signGet } from "@rendrr/core";
+import { AppError, copyObject, getText, listPrefix, notFound, signGet } from "@rendrr/core";
 import { prisma, Prisma, type CreatorReference, type Video } from "@rendrr/db";
-import { PREFIX } from "@rendrr/shared";
+import { PREFIX, publicBreakdown, referenceSpec, type FilmstripManifest, type StyleFile } from "@rendrr/shared";
 import { analyzeReference } from "./styleFiles";
 import { createWaitingEdit } from "./projects";
 
@@ -177,4 +177,36 @@ export async function seedCreatorRefs(): Promise<number> {
     added++;
   }
   return added;
+}
+
+/** The side panel of one By creator video (open to everyone): its details, the full breakdown, its frames (the key
+ *  frames and the filmstrip's contact sheets) and its recreate spec as code (every cut, text, zoom and sound as rows). */
+export async function creatorRefDetail(code: string) {
+  const r = await findRef(code);
+  const v = r.video;
+  const [sf, an] = await Promise.all([
+    prisma.styleFile.findFirst({ where: { userId: v.userId, videoId: v.id, status: "ready" }, orderBy: { createdAt: "desc" }, select: { data: true } }),
+    prisma.footageAnalysis.findUnique({ where: { videoId: v.id }, select: { keyFrames: true } }),
+  ]);
+  const data = sf?.data as unknown as StyleFile | undefined;
+  const sign = (k: string) => signGet(k, 6 * 3600, { contentType: "image/jpeg" });
+  const frames = await Promise.all((((an?.keyFrames as { t: number; key: string }[] | null) || []).filter((f) => f && typeof f.key === "string").slice(0, 24)).map(async (f) => ({ t: Math.round(f.t * 100) / 100, url: await sign(f.key) })));
+  // The filmstrip made when it was added (the one covering the most of the video).
+  let sheets: { from: number; to: number; url: string }[] = [];
+  try {
+    const ms = (await listPrefix(`${PREFIX.frames}${v.userId}/${v.id}/`, 2000)).filter((o) => /filmstrip.*\.json$|\.json$/.test(o.key));
+    let best: FilmstripManifest | null = null;
+    for (const o of ms.slice(0, 20)) {
+      try { const m = JSON.parse(await getText(o.key)) as FilmstripManifest; if (Array.isArray(m?.sheets) && (!best || m.to - m.from > best.to - best.from)) best = m; } catch { /* not a filmstrip */ }
+    }
+    if (best) sheets = await Promise.all(best.sheets.filter((x) => x.key).map(async (x) => ({ from: x.times[0], to: x.times[x.times.length - 1], url: await sign(x.key!) })));
+  } catch { /* no filmstrip yet */ }
+  return {
+    ...(await creatorRefOut(r)),
+    width: v.width, height: v.height, fps: v.fps,
+    status: data ? "ready" : "measuring",
+    breakdown: data ? publicBreakdown(data) : null,
+    spec: data ? referenceSpec(data) : null,
+    frames, sheets,
+  };
 }

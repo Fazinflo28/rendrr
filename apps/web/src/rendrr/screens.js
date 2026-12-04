@@ -1079,6 +1079,45 @@ const gvFlip = (el, from) => {
 // Full-screen viewer for a gallery video: the video big over a blurred copy of itself, details on a glass panel,
 // the arrow keys for the next or last one, Esc or Back to close. The address carries ?v=<id>, so a link opens it.
 // Opened from a card, the video grows out of that card, and shrinks back into it on close.
+/** A By creator video opened: it plays on the left; the right panel has its details, Recreate and Copy video ID, then
+ *  the full breakdown, its frames (the filmstrip's contact sheets and the key frames) and its recreate spec as code. */
+function CreatorRefViewer({ r, onClose, onRecreate, onCopy, busy }) {
+  const toast = useToast();
+  const q = useAsync(() => api.creatorRef(r.id), [r.id]);
+  const d = q.data ? { ...r, ...q.data } : r;
+  const [tab, setTab] = useState("breakdown");
+  useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
+  useEffect(() => { const o = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = o; }; }, []);
+  const code = d.spec ? JSON.stringify(d.spec, null, 2) : "";
+  const tabs = [["breakdown", "Breakdown"], ["frames", "Frames"], ["code", "Code"]];
+  return html`<div class="gv crv" role="dialog" aria-modal="true" aria-label=${d.title} id="creator-ref-viewer" data-ref=${d.id}>
+    <div class="gv-bg" aria-hidden="true">${d.poster && html`<img src=${d.poster} alt="" />`}</div>
+    <div class="gv-stage" onClick=${(e) => e.target === e.currentTarget && onClose()}>
+      <div class="gv-media">${d.video ? html`<${ViewerPlayer} g=${d} />` : html`<div class="mon-empty"><span class="t-small muted">The video is not ready yet.</span></div>`}</div>
+    </div>
+    <aside class="gv-side">
+      <div class="gv-head"><${CreatorAv} h=${d.handle} /><div class="gv-who"><b>@${d.handle}</b><span>${fmtLen(d.seconds || 0)} · ${d.ori}${d.width ? ` · ${d.width}×${d.height}` : ""}</span></div><button class="gv-x" aria-label="Close" onClick=${onClose}><${Icon} name="x" size="18" /></button></div>
+      <h2 class="gv-title">${d.title}</h2>
+      <div class="gv-stats">${d.views && html`<span><${Icon} name="eye" size="14" />${d.views} views</span>`}<span><${Icon} name="refresh" size="14" />${d.recreates || 0} recreates</span></div>
+      <div class="gv-actions">
+        <${Btn} kind="lime" icon="spark" id="crv-recreate" disabled=${busy} onClick=${() => onRecreate(d)}>${busy ? "Opening…" : "Recreate"}<//>
+        <button type="button" class="crv-id" id="crv-copy-id" title="Give this ID to your AI: it starts the edit with this video as the reference" onClick=${() => onCopy(d)}><span>Video ID</span><code>${d.id}</code><${Icon} name="copy" size="15" /></button>
+      </div>
+      <div class="crv-tabs" role="tablist">${tabs.map(([k, l]) => html`<button key=${k} type="button" role="tab" aria-selected=${tab === k} class=${tab === k ? "on" : ""} data-tab=${k} onClick=${() => setTab(k)}>${l}</button>`)}</div>
+      ${q.status === "loading" ? html`<${Skeleton} rows=${5} card=${false} />`
+        : q.status === "error" ? html`<p class="t-small muted">${q.error?.message || "The details did not load."}</p>`
+        : tab === "breakdown" ? (d.breakdown ? html`<${Breakdown} g=${{ id: d.id }} data=${{ status: "ready", breakdown: d.breakdown }} />` : html`<p class="t-small muted">Rendrr is still breaking this video down.</p>`)
+        : tab === "frames" ? html`<div class="crv-frames" id="crv-frames">
+            ${d.sheets?.length > 0 && html`<p class="t-small muted">The whole video frame by frame, each frame labelled with its time.</p>${d.sheets.map((x, i) => html`<figure key=${i} class="crv-sheet"><img src=${x.url} alt=${`Frames ${x.from.toFixed(1)} to ${x.to.toFixed(1)} s`} loading="lazy" /><figcaption>${x.from.toFixed(1)}s to ${x.to.toFixed(1)}s</figcaption></figure>`)}`}
+            ${d.frames?.length > 0 && html`<p class="t-small muted">Key frames</p><div class="crv-kf">${d.frames.map((f) => html`<figure key=${f.t}><img src=${f.url} alt=${`Frame at ${f.t} s`} loading="lazy" /><figcaption>${f.t.toFixed(1)}s</figcaption></figure>`)}</div>`}
+            ${!d.sheets?.length && !d.frames?.length && html`<p class="t-small muted">No frames yet.</p>`}</div>`
+        : html`<div class="crv-code" id="crv-code">
+            <div class="row between"><p class="t-small muted">Every cut, text, zoom and sound of this video as timed rows. Any AI can recreate it from this.</p><${Btn} size="xs" kind="secondary" icon="copy" onClick=${() => { copyText(code); toast("Code copied", { icon: "check", tone: "brand" }); }}>Copy<//></div>
+            ${code ? html`<pre class="mt-code">${code}</pre>` : html`<p class="t-small muted">Not broken down yet.</p>`}</div>`}
+    </aside>
+  </div>`;
+}
+
 function GalleryViewer({ g, list, onPick, onClose, like, recreate, unpublish, recreating, buy, save, forget, setPrice, saving }) {
   const i = list.findIndex((x) => x.id === g.id);
   const step = (d) => { if (i < 0 || list.length < 2) return; onPick(list[(i + d + list.length) % list.length]); };
@@ -1251,7 +1290,7 @@ function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, lon
   const sq = useAsync(() => (home ? api.listStyles() : Promise.resolve([])), [home]);
   // By creator videos Rendrr broke down (Recreate opens an edit with one as its reference; its id is for your AI).
   const rq = useAsync(() => (home || byCreator ? api.listCreatorRefs().catch(() => []) : Promise.resolve([])), [home, byCreator]);
-  const [addRef, setAddRef] = useState(false);
+  const [addRef, setAddRef] = useState(false); const [openRef, setOpenRef] = useState(null);
   const recreateRef = (r) => requireUser(async () => {
     if (recreate) return; setRecreate(r.id);
     try { const p = await api.recreateCreatorRef(r.id); go("/editor/" + p.id); }
@@ -1316,7 +1355,7 @@ function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, lon
       <div class="vc-st"><span class="vc-views" title="Views"><${Icon} name="eye" size="16" />${fmtK(g.views || 0)}</span><button class=${"glike vc-lk" + (g.liked ? " on" : "")} aria-pressed=${!!g.liked} aria-label="Like" onClick=${(e) => like(e, g)}><${Icon} name=${g.liked ? "heartFill" : "heart"} size="16" /><${Roll} n=${g.likes} /></button></div>
       <div class="vc-row">${canUse(g) ? html`<button type="button" class="grec vc-rec" data-recreate=${g.id} disabled=${recreate === g.id} onClick=${(e) => startRecreate(e, g)}><${Icon} name="spark" size="16" />${recreate === g.id ? "Opening…" : "Recreate"}</button>` : html`<button type="button" class="grec vc-rec buy" data-buy=${g.id} onClick=${(e) => buy(e, g)}><${Icon} name="zap" size="16" />Buy · ${priceLabel(g)}</button>`}</div></div>
   </div>`;
-  const modals = html`${open && html`<${GalleryViewer} g=${open} list=${shownRef.current} onPick=${setOpen} onClose=${closeOpen} like=${like} recreate=${startRecreate} unpublish=${unpublish} recreating=${recreate === open.id} buy=${buy} save=${save} forget=${forget} setPrice=${setItemPrice} saving=${saving === open.id} />`}
+  const modals = html`${openRef && html`<${CreatorRefViewer} r=${openRef} onClose=${() => setOpenRef(null)} onRecreate=${recreateRef} onCopy=${copyRef} busy=${recreate === openRef.id} />`}${open && html`<${GalleryViewer} g=${open} list=${shownRef.current} onPick=${setOpen} onClose=${closeOpen} like=${like} recreate=${startRecreate} unpublish=${unpublish} recreating=${recreate === open.id} buy=${buy} save=${save} forget=${forget} setPrice=${setItemPrice} saving=${saving === open.id} />`}
     ${soon && html`<${PremiumSoonModal} g=${soon} onClose=${() => setSoon(null)} />`}
     ${npStyle && html`<${NewProjectModal} styleId=${npStyle} onClose=${() => setNpStyle(null)} onCreated=${(p) => { setNpStyle(null); go("/editor/" + p.id); }} />`}
     ${publish && html`<${PublishModal} plats=${plats} onClose=${() => setPublish(false)} onPublished=${(g) => { q.setData((d) => [g, ...(d || [])]); setPublish(false); setMine(true); }} />`}`;
@@ -1348,7 +1387,7 @@ function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, lon
     // By creator (its own page, from Templates): the creators as pills, then everything they published.
     if (byCreator) return html`<div class="col bycr" style="gap:0;width:100%">
       <${Marquee} className="crx-mq" label="Creator">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${!exAuthor} class=${"crt-p crx-all" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="15" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} data-xcr=${a} onClick=${() => setExAuthor(a)}><${CreatorAv} h=${a} /><span>@${a}</span></button>`)}`}<//>
-      ${loading ? html`<${MasonrySkeleton} n=${15} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.r ? html`<${CreatorRefCard} key=${"r" + x.r.id} r=${x.r} onCreator=${pickCreator} onRecreate=${recreateRef} onCopy=${copyRef} busy=${recreate === x.r.id} admin=${!!user?.admin} onRemove=${removeRef} />` : x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 90, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}
+      ${loading ? html`<${MasonrySkeleton} n=${15} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.r ? html`<${CreatorRefCard} key=${"r" + x.r.id} r=${x.r} onCreator=${pickCreator} onOpen=${setOpenRef} onRecreate=${recreateRef} onCopy=${copyRef} busy=${recreate === x.r.id} admin=${!!user?.admin} onRemove=${removeRef} />` : x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 90, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}
       ${user?.admin && html`<div class="row" style="justify-content:flex-end;margin:4px 0 12px"><${Btn} size="sm" kind="secondary" icon="plus" id="add-creator-ref" onClick=${() => setAddRef(true)}>Add a creator video<//></div>`}
       ${modals}
       ${addRef && html`<${AddCreatorRefModal} onClose=${() => setAddRef(false)} onAdded=${(r) => { rq.setData((d) => [r, ...(d || [])]); setAddRef(false); setExAuthor(r.handle); }} />`}
@@ -1363,7 +1402,7 @@ function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, lon
         <${FadeWall} id="sf-more" label="View all short form" onMore=${() => go("/short-form")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : sfList.length ? html`<div class="sf-even">${sfList.slice(0, 18).map((g) => gCard(g, "9:16"))}</div>` : presets.length ? html`<div class="sf-even">${presets.slice(0, 18).map(pCard)}</div>` : html`<${EmptyState} icon="globe" title="Nothing here yet" text="Publish a finished edit and it shows up here." />`}<//></section>
       <section class="exs" id="ex-creators" aria-labelledby="exs-cr"><div class="r31-h"><h2 id="exs-cr">By creator</h2></div>
         <${Marquee} className="crx-mq" label="Creator">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${!exAuthor} class=${"crt-p crx-all" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="15" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} data-xcr=${a} onClick=${() => setExAuthor(a)}><${CreatorAv} h=${a} /><span>@${a}</span></button>`)}`}<//>
-        <${FadeWall} id="cr-more" label="View all creators" onMore=${() => go("/creators")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.r ? html`<${CreatorRefCard} key=${"r" + x.r.id} r=${x.r} onCreator=${pickCreator} onRecreate=${recreateRef} onCopy=${copyRef} busy=${recreate === x.r.id} admin=${!!user?.admin} onRemove=${removeRef} />` : x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 24, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}<//></section>
+        <${FadeWall} id="cr-more" label="View all creators" onMore=${() => go("/creators")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.r ? html`<${CreatorRefCard} key=${"r" + x.r.id} r=${x.r} onCreator=${pickCreator} onOpen=${setOpenRef} onRecreate=${recreateRef} onCopy=${copyRef} busy=${recreate === x.r.id} admin=${!!user?.admin} onRemove=${removeRef} />` : x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 24, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}<//></section>
       <${SiteFooter} />
       ${modals}
     </div>`;

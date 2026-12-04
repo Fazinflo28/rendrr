@@ -40,7 +40,7 @@ function refItem(reference, { styles, gallery, library }) {
 }
 
 /** The Reference card at the top of the left panel. */
-export function ReferenceCard({ reference, styles, library, aspect, onChange }) {
+export function ReferenceCard({ reference, styles, library, aspect, onChange, onBreakdown, breakdownOn }) {
   // A gallery video (Recreate): its published video is the picture.
   const [gallery, setGallery] = useState(null);
   useEffect(() => {
@@ -61,7 +61,7 @@ export function ReferenceCard({ reference, styles, library, aspect, onChange }) 
   return html`<div class="refc" id="ref-card" data-ref=${it.kind + ":" + it.id}>
     <div key=${swap} class=${"ref-pic" + (swap ? " swap" : "")} id=${recipeNoVideo ? "reference-recipe" : undefined}><${Pic} it=${it} aspect=${aspect} vidId="reference-video" /></div>
     <div class="ov"><span class="k"><${Icon} name="spark" size="13" />Style reference</span>
-      <div class="bt"><div class="grow"><b id="ref-name" title=${it.name}>${it.name}</b><small>${it.line}</small></div><${Btn} kind="white" size="xs" id="ref-change" onClick=${onChange}>Change<//></div></div>
+      <div class="bt"><div class="grow"><b id="ref-name" title=${it.name}>${it.name}</b><small>${it.line}</small></div>${onBreakdown && html`<${Btn} kind=${breakdownOn ? "white" : "ghost"} size="xs" id="ref-breakdown" className="ref-bd" aria-pressed=${!!breakdownOn} title="The reference as a timeline: every cut, text, camera move and sound" onClick=${onBreakdown}>Breakdown<//>`}<${Btn} kind="white" size="xs" id="ref-change" onClick=${onChange}>Change<//></div></div>
   </div>`;
 }
 

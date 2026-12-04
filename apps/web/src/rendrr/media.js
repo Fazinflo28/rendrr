@@ -10,11 +10,12 @@ const byName = (a, b) => a.name.localeCompare(b.name);
 /** The monitor: the reference (a reference video or a gallery video plays here; a style is named) or, when one is
  *  picked in the bin, that video (Source), with Insert and Append. The reference is picked with Change on the editor's
  *  Reference card (editor/footageSide.js); the monitor shows here for a reference video (its Breakdown) or a bin video. */
-export function SourceMonitor({ projectId, reference, source, onCloseSource, onInsert, onAppend }) {
+export function SourceMonitor({ projectId, reference, source, onCloseSource, onCloseRef, startTab = "ref", onInsert, onAppend }) {
   const showing = source ? { id: source.id, name: source.name } : reference?.kind === "video" ? { id: reference.id, name: reference.name } : null;
   // Breakdown (recreate, as reanimate does): the reference video's timeline spec, a row per thing that happens; a row
   // jumps the player there; Check my edit holds the edit (and its preview's frames) against it.
-  const [tab, setTab] = useState("ref");
+  const [tab, setTab] = useState(startTab);
+  useEffect(() => { setTab(startTab); }, [startTab]);
   const canBreak = !source && reference?.kind === "video" && !!projectId;
   const vid = useRef(null);
   useEffect(() => { if (!canBreak) setTab("ref"); }, [canBreak]);
@@ -37,6 +38,7 @@ export function SourceMonitor({ projectId, reference, source, onCloseSource, onI
         <button role="tab" aria-selected=${!source && tab === "ref"} class=${!source && tab === "ref" ? "on" : ""} onClick=${() => { if (source) onCloseSource(); setTab("ref"); }}>Reference</button>
         ${canBreak && html`<button role="tab" id="breakdown-tab" aria-selected=${tab === "breakdown"} class=${tab === "breakdown" ? "on" : ""} title="The reference as a timeline: every cut, text, camera move and sound, to recreate and check against" onClick=${() => setTab("breakdown")}>Breakdown</button>`}
         ${source && html`<button role="tab" aria-selected="true" class="on" title=${source.name}>Source: ${source.name}</button>`}</div>
+      ${!source && onCloseRef && html`<button class="tool icon" id="ref-monitor-close" aria-label="Hide the breakdown" title="Hide" onClick=${onCloseRef}><${Icon} name="x" size="14" /></button>`}
       ${source && html`<button class="tool icon" aria-label="Back to the reference" title="Back to the reference" onClick=${onCloseSource}><${Icon} name="x" size="14" /></button>`}</header>
     <div class="mon-screen">${showing
       ? url ? html`<video key=${url} ref=${vid} src=${url} controls playsInline preload="metadata" id=${source ? "source-video" : "reference-video"} />` : html`<div class="mon-empty"><span class="t-small muted">${err || "Loading…"}</span></div>`
