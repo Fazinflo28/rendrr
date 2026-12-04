@@ -124,6 +124,14 @@ function EditorInner({ project, reload, ai, keep }) {
   }, [project]);
   const [marks, setMarks] = useState([]); const [showMarks, setShowMarksNow] = useState(() => readFlag("rendrr.marks", true));
   const setShowMarks = (v) => { writeFlag("rendrr.marks", v); setShowMarksNow(v); };
+  // In the Rendrr app on a computer that makes renders: this edit's footage fetched into its cache now, so the next
+  // render there starts at once (an older app has no prefetch: nothing happens).
+  useEffect(() => {
+    const r = window.rendrrDesktop?.render;
+    if (!r?.prefetch) return;
+    const t = setTimeout(() => { api.macPrefetch(project.id).then((items) => { if (items.length) r.prefetch(items).catch(() => {}); }); }, 1500);
+    return () => clearTimeout(t);
+  }, [project.id]);
   useEffect(() => { let live = true; api.getProjectMarks(project.id).then((m) => live && setMarks(Array.isArray(m) ? m : [])).catch(() => {}); return () => { live = false; }; }, [project.id, project.version]);
   const [tool, setTool] = useState("select"); const [snapOn, setSnapOn] = useState(true); const [addOpen, setAddOpen] = useState(false);
   const [render, setRender] = useState(null); const renderingRef = useRef(false);

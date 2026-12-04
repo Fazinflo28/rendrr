@@ -1,7 +1,7 @@
 // The billing state of an account from the database: its period, what it used in it, its storage, and whether
 // something may happen now. The rules and numbers are in @rendrr/shared (billing.ts); this file only reads and writes.
 import { prisma, type User } from "@rendrr/db";
-import { mayUse, PLAN_INFO, statement, TRIAL_DAYS, trialEndOf, trialOver, type Account, type Ask, type BillingStatus, type PeriodUsage, type PlanId, type Verdict } from "@rendrr/shared";
+import { cloudPriority, mayUse, PLAN_INFO, statement, TRIAL_DAYS, trialEndOf, trialOver, type Account, type Ask, type BillingStatus, type PeriodUsage, type PlanId, type Verdict } from "@rendrr/shared";
 import { env } from "./env";
 
 const DAY = 86_400_000;
@@ -197,4 +197,10 @@ export async function snapshotStorage(day = new Date()): Promise<number> {
     await recordUsage({ userId: id, metric: "storage", quantity: s.total / GB, refId: `${id}:${key}`, meta: { byKind: s.byKind }, at: new Date(`${key}T12:00:00Z`) });
   }
   return users.length;
+}
+
+/** A render's place in the cloud's line, by its owner's plan (Studio first, then Agency, then the rest). */
+export async function renderPriority(userId: string): Promise<number> {
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true } }).catch(() => null);
+  return cloudPriority(u?.plan);
 }

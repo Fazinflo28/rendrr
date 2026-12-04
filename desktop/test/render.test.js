@@ -39,7 +39,7 @@ before(async () => {
     }
     if (req.method === "PUT" && u.pathname.startsWith("/up/")) {
       const chunks = []; req.on("data", (c) => chunks.push(c));
-      req.on("end", () => { got.puts[u.pathname] = { body: Buffer.concat(chunks), type: req.headers["content-type"], length: Number(req.headers["content-length"]) }; res.end(); });
+      req.on("end", () => { got.puts[u.pathname] = { body: Buffer.concat(chunks), type: req.headers["content-type"], length: Number(req.headers["content-length"]) }; res.setHeader("etag", `"e${u.pathname.split("/").pop()}"`); res.end(); });
       return;
     }
     if (req.method === "POST" && u.pathname.startsWith("/desktop/tasks/")) {
@@ -48,7 +48,7 @@ before(async () => {
         const what = u.pathname.split("/").pop(), body = JSON.parse(b || "{}");
         got.reports.push({ what, body, token: req.headers["x-rendrr-task-token"] });
         res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify(what === "progress" ? { stop: stopAfter && body.phase === "render" ? stopAfter : null } : what === "link" ? { url: `${base}/drive/${body.name === "source" ? "clip.mp4" : "none"}`, headers: { authorization: "Bearer fresh" } } : { ok: true }));
+        res.end(JSON.stringify(what === "progress" ? { stop: stopAfter && body.phase === "render" ? stopAfter : null } : what === "parts" ? { uploadId: "up1", partBytes: 100000, urls: Array.from({ length: Math.ceil(body.size / 100000) }, (_, k) => `${base}/up/part/${k + 1}`) } : what === "link" ? { url: `${base}/drive/${body.name === "source" ? "clip.mp4" : "none"}`, headers: { authorization: "Bearer fresh" } } : { ok: true }));
       });
       return;
     }
@@ -247,4 +247,92 @@ test("a final Downloads will not take (the user said no to the Mac's question) g
   assert.equal(r2.savedPath, null);
   assert.deepEqual(got.reports.filter((x) => x.what === "done").at(-1).body.saved, null);
   assert.equal(await keepCopy(path.join(tmp, "clip.mp4"), "c.mp4", [null, refused]), null);
+});
+
+test("a long export's pieces (one stage) are made at the same time, the progress says their seconds together, and they join", async () => {
+  const piece = (n, a) => ({ args: ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-ss", String(a), "-t", "1", "-i", "source", "-an", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-progress", "pipe:1", "-nostats", `piece-${n}.mov`], seconds: 1, stage: 1 });
+  const list = "file 'piece-0.mov'\nfile 'piece-1.mov'\nfile 'piece-2.mov'\n";
+  const t = task({
+    id: "22222222-2222-3333-4444-555555555555", parallel: 3,
+    inputs: [{ name: "source", url: `${base}/files/clip.mp4`, size: size("clip.mp4"), cache: "proxies/u/v.mp4#etag1" }, { name: "pieces.txt", data: Buffer.from(list).toString("base64") }],
+    fonts: [],
+    commands: [
+      { args: ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-i", "source", "-vn", "-c:a", "pcm_s16le", "-ar", "48000", "-progress", "pipe:1", "-nostats", "sound.wav"], stage: 1 },
+      piece(0, 0), piece(1, 1), piece(2, 2),
+      { args: ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-f", "concat", "-i", "pieces.txt", "-i", "sound.wav", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", "out.mp4"] },
+    ],
+    outputs: [{ name: "out.mp4", url: `${base}/up/finals/u/p/r2.mp4`, type: "video/mp4" }],
+  });
+  const before = got.reports.length;
+  const r = await runTask(t, opts());
+  assert.equal(r.ok, true, r.error);
+  const put = got.puts["/up/finals/u/p/r2.mp4"];
+  fs.writeFileSync(path.join(tmp, "joined.mp4"), put.body);
+  const probe = (() => { try { execFileSync(FFMPEG, ["-hide_banner", "-i", path.join(tmp, "joined.mp4")], { stdio: "pipe" }); } catch (e) { return String(e.stderr); } return ""; })();
+  assert.match(probe, /Duration: 00:00:0(2\.9|3\.0)/, "three 1 s pieces joined");
+  assert.match(probe, /Audio: aac/);
+  const sums = got.reports.slice(before).filter((x) => x.what === "progress" && x.body.sum != null).map((x) => x.body.sum);
+  assert.ok(sums.length > 0 && Math.max(...sums) <= 3.0001, "the stage's seconds together, never past its pieces");
+});
+
+test("stages: runs next to each other with the same stage go together; the rest alone", () => {
+  const { stages } = require("../render");
+  const g = stages([{ args: [] }, { args: [], stage: 1 }, { args: [], stage: 1 }, { args: [] }, { args: [], stage: 1 }]);
+  assert.deepEqual(g.map((x) => x.map(([k]) => k)), [[0], [1, 2], [3], [4]]);
+});
+
+test("a final measured here: its stderr kept as a log and uploaded with its check frame; a failing optional run leaves only its file out", async () => {
+  const t = task({
+    id: "33333333-2222-3333-4444-555555555555",
+    inputs: [{ name: "source", url: `${base}/files/clip.mp4`, size: size("clip.mp4") }],
+    fonts: [],
+    commands: [
+      { args: ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-t", "1", "-i", "source", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "out.mp4"] },
+      { args: ["-hide_banner", "-nostdin", "-nostats", "-i", "out.mp4", "-vn", "-af", "silencedetect=noise=-45dB:d=0.15,ebur128=peak=true", "-f", "null", "-"], log: "measure.log", optional: true },
+      { args: ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5", "-i", "out.mp4", "-frames:v", "1", "-vf", "scale=320:-2", "mf0.jpg"], optional: true },
+      { args: ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", "nothing-here.mp4", "mf1.jpg"], optional: true },
+    ],
+    outputs: [
+      { name: "out.mp4", url: `${base}/up/finals/u/p/r3.mp4`, type: "video/mp4" },
+      { name: "measure.log", url: `${base}/up/finals/u/p/r3-measure.log`, type: "text/plain", optional: true },
+      { name: "mf0.jpg", url: `${base}/up/finals/u/p/r3-f0.jpg`, type: "image/jpeg", optional: true },
+      { name: "mf1.jpg", url: `${base}/up/finals/u/p/r3-f1.jpg`, type: "image/jpeg", optional: true },
+    ],
+  });
+  const r = await runTask(t, opts());
+  assert.equal(r.ok, true, r.error);
+  assert.match(String(got.puts["/up/finals/u/p/r3-measure.log"].body), /Summary:[\s\S]*I:\s+-?[\d.]+ LUFS/);
+  assert.ok(got.puts["/up/finals/u/p/r3-f0.jpg"].body.length > 100);
+  assert.equal(got.puts["/up/finals/u/p/r3-f1.jpg"], undefined);
+  assert.equal(r.outputs["mf1.jpg"], undefined);
+});
+
+test("a big output goes up in parts at the same time, put together by their ETags in order", async () => {
+  const { uploadInParts } = require("../render");
+  const file = path.join(tmp, "big.bin");
+  fs.writeFileSync(file, Buffer.alloc(350000, 7));
+  let bytes = 0;
+  const n = await uploadInParts({ api: base, id: "44444444-2222-3333-4444-555555555555", token: "tok" }, { name: "out.mp4", url: `${base}/up/finals/u/p/big.mp4` }, file, (b) => { bytes += b; }, undefined, 1);
+  assert.equal(n, 350000);
+  assert.equal(bytes, 350000);
+  assert.deepEqual([1, 2, 3, 4].map((k) => got.puts[`/up/part/${k}`].body.length), [100000, 100000, 100000, 50000]);
+  const done = got.reports.filter((x) => x.what === "done" && x.body.uploadId === "up1").pop();
+  assert.deepEqual(done.body.etags, ['"e1"', '"e2"', '"e3"', '"e4"']);
+  // Parts signed for anywhere else: not sent there (one stream instead).
+  const other = await uploadInParts({ api: base, id: "44444444-2222-3333-4444-555555555555", token: "tok" }, { name: "out.mp4", url: "https://elsewhere.example/x.mp4" }, file, null, undefined, 1);
+  assert.equal(other, null);
+});
+
+test("an edit's footage fetched ahead into the cache: once, and a render after finds it there; links that are not plain files are skipped", async () => {
+  const { prefetch } = require("../render");
+  const cacheDir = path.join(tmp, "cache-pre");
+  const item = { url: `${base}/files/clip.mp4`, size: size("clip.mp4"), cache: "proxies/u/pre.mp4#e1" };
+  const before = got.gets["/files/clip.mp4"] || 0;
+  assert.equal(await prefetch([item, { url: "file:///etc/passwd", size: 10, cache: "x" }, { ...item, size: 0 }], cacheDir, { allowHttp: true }), 1);
+  assert.equal(got.gets["/files/clip.mp4"], before + 1);
+  assert.equal(await prefetch([item], cacheDir, { allowHttp: true }), 1);
+  assert.equal(got.gets["/files/clip.mp4"], before + 1, "already in the cache: not fetched again");
+  const r = await runTask(task({ id: "55555555-2222-3333-4444-555555555555", inputs: [{ name: "source", ...item }, task().inputs[1]] }), { ...opts(), cacheDir });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(got.gets["/files/clip.mp4"], before + 1, "the render took it from the cache");
 });

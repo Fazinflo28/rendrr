@@ -1,5 +1,5 @@
 import { chapterProblems, chaptersText, macOriginalOf, type Chapter } from "@rendrr/shared";
-import { AppError, enqueue, macForRender, publishRender, queue, readRender, redis, RENDER_QUEUES, renderAhead, renderQueueOf, sealLatestVersion, signGet, type RenderJob } from "@rendrr/core";
+import { AppError, enqueue, renderPriority, macForRender, publishRender, queue, readRender, redis, RENDER_QUEUES, renderAhead, renderQueueOf, sealLatestVersion, signGet, type RenderJob } from "@rendrr/core";
 import { prisma, type Render } from "@rendrr/db";
 import { bestResolution, FINAL_DRIVE_STEPS, FINAL_RENDER_STEPS, fmtSize, isFourKQuality, isSoundFormat, PREVIEW_STEPS, qualityLabel, SOUND_QUALITY, type ExportFormat } from "@rendrr/shared";
 import { getOwnedProject } from "./projects";
@@ -92,7 +92,7 @@ export async function startRender(userId: string, projectId: string, kind: "prev
   const reviewState = ["In review", "Changes requested", "Approved"].includes(p.status);
   if (version === p.currentVersion && !reviewState) await prisma.project.update({ where: { id: projectId }, data: { status: "Rendering" } });
   await publishRender(r.id, { status: "queued", step: 0, steps, percent: 0 });
-  await enqueue<RenderJob>(renderQueueOf(kind), { renderId: r.id }, { jobId: r.id });
+  await enqueue<RenderJob>(renderQueueOf(kind), { renderId: r.id }, { jobId: r.id, priority: await renderPriority(userId) });
   return r;
 }
 

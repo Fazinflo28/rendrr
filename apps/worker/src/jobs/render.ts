@@ -4,19 +4,19 @@ import { prisma, type Prisma } from "@rendrr/db";
 import { bestResolution, desktopAppName, pieceCachePrefix, fmtClock, formatFile, isBestQuality, isSoundFormat, lengthTolerance, SOUND_QUALITY, withExportFormat, type ExportFormat, machineWord, macOriginalOf, renderLimitMs, sampleWindow, type MacOriginal, type SampleDone, type SamplePlan } from "@rendrr/shared";
 import { audioSettings, audioText, boardStyle, lookText, onScreenAt, settlePanels, storyboardAutoPanels, type Board, type BoardPanel } from "@rendrr/shared";
 import { gifArgs, joinPieces, makeGif, mergeOverlay, mergeOverlayArgs, writeSideFiles } from "../lib/deliver";
-import { macPieceRuns, macPiecesFirst, macRanOutOfRoom } from "../lib/macPieces";
+import { hwOptsFor, macParallel, macPieceRuns, macPiecesFirst, macRanOutOfRoom } from "../lib/macPieces";
 import { ffmpegVersion, pieceKey, previewPieceCache } from "../lib/pieceCache";
 import { dropTemps, fetchEtaSec, macTaskFor, NotForMac, runOnMac, type MacDone, type MacOut, type MacRun } from "../lib/macTask";
-import { exportMultiplier, isFourKQuality, isHeavyPlan, allWords, asSequence, boxCover, reverbIr, wavStereo, faceOnScreenAt, isSequence, layoutTimeline, libraryVideoIds, mainVideoOf, parseCube, PREFIX, qualityLabel, sequenceView, soundJoins, sourceVideoIds, StyleRulesSchema, type ClipLook, type FileMeasure, type FileSound, type HdrTransfer, type HeardTranscript, type Lut, type SeqClip, type Snapshot, type Transcript, type V3Clip, type VisionDetails, type VisionSummary } from "@rendrr/shared";
-import { ffmpegArgs, lookFileData, pickHwEncoder, pieceRanges, planRender, RenderPlanError, windowPlan, zoomAt, type PlanFiles, type RenderPlan, type SourceInfo } from "@rendrr/shared/renderPlan";
+import { cloudSpeed, cloudThreads, exportMultiplier, isFourKQuality, isHeavyPlan, allWords, asSequence, boxCover, reverbIr, wavStereo, faceOnScreenAt, isSequence, layoutTimeline, libraryVideoIds, mainVideoOf, parseCube, PREFIX, qualityLabel, sequenceView, soundJoins, sourceVideoIds, StyleRulesSchema, type ClipLook, type FileMeasure, type FileSound, type HdrTransfer, type HeardTranscript, type Lut, type SeqClip, type Snapshot, type Transcript, type V3Clip, type VisionDetails, type VisionSummary } from "@rendrr/shared";
+import { ffmpegArgs, lookFileData, pieceRanges, planRender, RenderPlanError, windowPlan, zoomAt, type PlanFiles, type RenderPlan, type SourceInfo } from "@rendrr/shared/renderPlan";
 import { createWriteStream } from "node:fs";
-import { mkdir, stat, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { COVER_SIZE, cpuBudget, filterThreads, frameArgs, frameAt, graphicCover, JobError, measureFile, outOfThreads, probe, run, stalled, windowBudget } from "../lib/ffmpeg";
+import { COVER_SIZE, cpuBudget, filterThreads, frameArgs, frameAt, graphicCover, JobError, measureArgs, measureFile, measureFromLog, outOfThreads, probe, run, stalled, windowBudget, type Probe } from "../lib/ffmpeg";
 import { cachedAsset, cachedCopy, eachLimit } from "../lib/assets";
 import { matchFacing } from "../lib/orient";
 import { closeIdleBrowsers, renderGraphicClip } from "../lib/graphics";
@@ -33,6 +33,8 @@ import { previewFix } from "../lib/fixMoments";
 // The caption and text fonts (Phase 4): the same files the web app serves, so libass and the editor draw alike.
 // The worker image copies them to the same place in the repo layout; system fonts are the fallback (fontconfig).
 const FONTS_DIR = process.env.FONTS_DIR || fileURLToPath(new URL("../../../web/public/fonts", import.meta.url));
+/** Where a render's four check frames are taken (shares of its length). */
+const CHECK_AT = [0.15, 0.4, 0.65, 0.9];
 
 /** How long FFmpeg may sit frozen (no progress, CPU idle) before it is stopped and that part made another way. */
 export const STALL_MS = Number(process.env.RENDER_STALL_MS || 60_000);
@@ -135,7 +137,16 @@ export async function renderJob(ctx: Ctx) {
     const src = join(ctx.dir, "source");
     let tempOriginalIds: string[] = [];
     // The original read from the user's Drive: a render on their Mac fetches it there itself.
-    let driveSource: { path: string; fileId: string; version?: string } | null = null;
+    let driveSource: { path: string; fileId: string; version?: string; size?: number } | null = null;
+    // A Drive original not fetched yet (the computer fetches it): its header's facts, and how to fetch it here.
+    let driveInfo: Probe | null = null, driveLater = false, fetchDrive: (() => Promise<void>) | null = null;
+    /** The original here before this server reads its pixels (it makes the render, or measures the shake). */
+    const wanted = async () => {
+      if (!driveLater || !fetchDrive) return;
+      console.log(`[render] ${r.id}: the Drive original is fetched here after all`);
+      await fetchDrive();
+      driveLater = false;
+    };
     // Originals that stay on the user's Mac (footage added in the Rendrr Mac app, never uploaded): the plan is made from
     // their preview copies at the originals' size, and only that Mac can make the final (it reads the files itself).
     const macSources = new Map<string, { videoId: string; size: number }>();
@@ -155,15 +166,34 @@ export async function renderJob(ctx: Ctx) {
         await prisma.video.update({ where: { id: video.id }, data: { status: "missing", error: "Moved or deleted in Drive" } });
         throw new JobError("We could not reach your Drive file. Reconnect it and try again.", "drive", false);
       }
-      const m = await drive.mediaRequest(video.userId, video.driveFileId!);
-      const res = await fetch(m.url, { headers: m.headers, signal });
-      if (!res.ok || !res.body) throw new JobError("We could not reach your Drive file. Reconnect it and try again.", "drive", false);
-      const total = Number(res.headers.get("content-length") || f.sizeBytes || 0);
-      let got = 0;
-      const body = Readable.fromWeb(res.body as never);
-      body.on("data", (c: Buffer) => { got += c.length; if (total) sendThrottled(0, got / total); });
-      await pipeline(body, createWriteStream(src));
-      driveSource = { path: src, fileId: video.driveFileId!, ...(f.date ? { version: String(f.date) } : {}) };
+      const version = f.date ? { version: String(f.date) } : {};
+      fetchDrive = async () => {
+        const m = await drive.mediaRequest(video.userId, video.driveFileId!);
+        const res = await fetch(m.url, { headers: m.headers, signal });
+        if (!res.ok || !res.body) throw new JobError("We could not reach your Drive file. Reconnect it and try again.", "drive", false);
+        const total = Number(res.headers.get("content-length") || f.sizeBytes || 0);
+        let got = 0;
+        const body = Readable.fromWeb(res.body as never);
+        body.on("data", (c: Buffer) => { got += c.length; if (total) sendThrottled(i, got / total); });
+        await rm(src, { force: true }); // a stand-in there may be the shared cache's file (a link): never written over
+        await pipeline(body, createWriteStream(src));
+      };
+      // The user's computer will make it, and fetches the original from Drive itself: this server reads only its
+      // header (what it is) and works from the preview copy, at the original's size, until the computer has it.
+      // Should the cloud make it after all, the original comes here then (wanted()).
+      const soonMac = !!(soon?.info && !soon.why) && !!video.proxyKey && Number(f.sizeBytes) > 0;
+      if (soonMac) {
+        const m = await drive.mediaRequest(video.userId, video.driveFileId!).catch(() => null);
+        driveInfo = m ? await probe(m.url, { headers: `Authorization: ${m.headers.authorization}\r\n`, signal }).catch((e) => { if (signal.aborted) throw e; return null; }) : null;
+      }
+      if (driveInfo) {
+        await cachedCopy(video.proxyKey!, src);
+        driveSource = { path: src, fileId: video.driveFileId!, size: Number(f.sizeBytes), ...version };
+        driveLater = true;
+      } else {
+        await fetchDrive();
+        driveSource = { path: src, fileId: video.driveFileId!, ...version };
+      }
       i = 1;
     } else {
       const orig = await prisma.tempOriginal.findFirst({ where: { projectId: project.id, videoId: video.id, completed: true, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } });
@@ -176,7 +206,7 @@ export async function renderJob(ctx: Ctx) {
         macMain = mo;
       }
     }
-    let info = await probe(src, { signal });
+    let info = driveInfo ?? (await probe(src, { signal }));
     // Kept on the Mac: the picture, rate and sound of the original (what the Mac will read), not of its preview copy.
     if (macMain) info = { ...info, width: macMain.width, height: macMain.height, fps: macMain.fps || info.fps, seconds: macMain.seconds || info.seconds, hasAudio: macMain.hasAudio, hdr: !!macMain.transfer, transfer: macMain.transfer ?? undefined };
     if (!info.hasVideo) throw new JobError("The footage file looks damaged. Try adding it again.", "damaged", false);
@@ -358,6 +388,7 @@ export async function renderJob(ctx: Ctx) {
     for (const [key, st] of Object.entries(plan.stabilize ?? {})) {
       const src = st.videoId === video.id ? files.source : files.videos?.[st.videoId];
       if (!src) continue;
+      if (src === files.source) await wanted();
       const p = join(ctx.dir, st.file);
       // From an original on the Mac: measured there, on the original's own pixels.
       if (macSources.has(src)) macPre.push({ args: detectShakeArgs(src, st, plan.rate || String(plan.fps || 30), p) });
@@ -368,6 +399,7 @@ export async function renderJob(ctx: Ctx) {
     for (const [clipId, st] of Object.entries(plan.stabilized ?? {})) {
       const src = st.broll ? (files.broll?.[clipId] ?? files.under?.[clipId]) : st.videoId === video.id ? files.source : files.videos?.[st.videoId];
       if (!src) continue;
+      if (src === files.source) await wanted();
       const trf = join(ctx.dir, st.file), copy = join(ctx.dir, st.copy);
       if (macSources.has(src)) macPre.push({ args: detectShakeArgs(src, st, plan.rate || String(plan.fps || 30), trf) }, { args: stableCopyArgs(src, st, plan.rate || String(plan.fps || 30), trf, copy, !!plan.hdr) });
       else {
@@ -494,11 +526,11 @@ export async function renderJob(ctx: Ctx) {
       if (previewHeld) { previewHeld = false; pt = armPreview(Math.max(60_000, previewLimit - (est.dl.start - t0))); }
       est.dl = null;
     };
-    const onMac = async (mac: { have: string[]; platform?: "mac" | "windows"; id?: string }, runs: MacRun[], outputs: MacOut[], onRender: (cmd: number, seconds: number) => void): Promise<MacDone | null> => {
+    const onMac = async (mac: { have: string[]; platform?: "mac" | "windows"; id?: string }, runs: MacRun[], outputs: MacOut[], onRender: (cmd: number, seconds: number, sum?: number) => void, parallel?: number): Promise<MacDone | null> => {
       const W = machineWord(mac.platform); // "Mac" or "PC"
       let task: Awaited<ReturnType<typeof macTaskFor>>;
       where.next = null; // from here, the export says where it is: on the computer once it takes it, else the cloud
-      try { task = await macTaskFor({ deviceId: mac.id ?? null, renderId: r.id, userId: video.userId, kind, label, dir: ctx.dir, fontsDir: FONTS_DIR, runs, outputs, driveSource, macSources }); }
+      try { task = await macTaskFor({ deviceId: mac.id ?? null, renderId: r.id, userId: video.userId, kind, label, dir: ctx.dir, fontsDir: FONTS_DIR, runs, outputs, parallel, driveSource, macSources }); }
       catch (e) {
         // Whatever stops the hand-off (a render the Mac cannot be given, storage refusing a file): the cloud makes it.
         if (signal.aborted) throw e;
@@ -520,7 +552,7 @@ export async function renderJob(ctx: Ctx) {
             ctx.extend?.(now - dlHeld); dlHeld = now;
             est.dl.frac = f; sendThrottled(at, 0.98 * f);
           },
-          onRender: (cmd, sec) => { if (est.dl) { fetched(); est.encStart = Date.now(); } if (steps[at] !== was) steps[at] = was; onRender(cmd, sec); },
+          onRender: (cmd, sec, sum) => { if (est.dl) { fetched(); est.encStart = Date.now(); } if (steps[at] !== was) steps[at] = was; onRender(cmd, sec, sum); },
           onUpload: () => { if (steps[at] !== was) steps[at] = was; },
         }).catch((e) => { if (signal.aborted) throw e; return { ok: false as const, why: `the hand-off to your ${W} broke (${(e as Error).message.slice(0, 120)})` }; });
         steps[at] = was;
@@ -546,7 +578,12 @@ export async function renderJob(ctx: Ctx) {
     if (measuring) { await send(i, 1); i++; }
     // Threads: the encoder as many as the container's CPUs (x264 left alone takes 1.5 times the host's 48), the decoders
     // twice that between them; once more after running out, one filter thread and one per decoder.
-    const cpus = cpuBudget();
+    // Rendrr's cloud speed by plan (Free and Editor 1x, Agency 2x, Studio 4x): the threads this render gets here, and
+    // how many of its pieces are made at once.
+    const owner = await prisma.user.findUnique({ where: { id: video.userId }, select: { plan: true } }).catch(() => null);
+    const speed = cloudSpeed(owner?.plan);
+    const cpus = cloudThreads(owner?.plan, cpuBudget(), Number(process.env.CLOUD_BASE_THREADS) || 4);
+    const par = Math.max(1, Math.min(4, Math.round(speed)));
     // ---- Samples: each frame or clip rendered on its own from the plan cut down to it (windowPlan): a frame as a
     // JPEG, a clip as an MP4 with its first frame as its still. No check runs (render_preview's check is for the whole).
     if (samples) {
@@ -703,10 +740,10 @@ export async function renderJob(ctx: Ctx) {
     // one thread per decoder; frozen again, as two halves (down to 2 s), each the same way.
     // A cloud preview (audit #13) passes `cache`: each piece is looked up in storage by its key (lib/pieceCache) and taken
     // back when this edit's last preview made the same piece; the rest are made and stored for the next preview.
-    const renderInPieces = async (why = "FFmpeg was killed (out of memory)", cache?: { prefix: string }) => {
+    const renderInPieces = async (why = "FFmpeg was killed (out of memory)", cache?: { prefix: string }, par = 1) => {
       const FPS = plan.fps || 30, onGrid = (t: number) => Math.round(t * FPS) / FPS;
       const queue: { a: number; b: number; simple?: boolean; froze?: boolean }[] = pieceRanges(plan);
-      const made: string[] = [];
+      const made: { a: number; out: string }[] = [];
       const used = new Set<string>(), uploads: Promise<void>[] = [], seen = new Map<string, string>();
       let reused = 0;
       console.error(`[render] ${r.id}: ${why}: making it in ${queue.length} pieces`);
@@ -724,12 +761,19 @@ export async function renderJob(ctx: Ctx) {
         try { await soundRun(one); }
         catch (e2) { if (stalled(e2)) throw frozenAt(e2.at, "sound"); throw e2; }
       }
-      for (let n = 0; queue.length; n++) {
-        const pc = queue.shift()!;
+      // A faster plan's pieces are made several at a time (par), the server's threads shared between them.
+      const pc0 = par > 1 ? Math.max(2, Math.floor(cpus / par)) : cpus;
+      const stopAll = new AbortController();
+      const sig = AbortSignal.any([signal, stopAll.signal]);
+      const doneSec = new Map<number, number>();
+      const tell = (n: number, a: number, sec: number) => { if (par === 1) { onProgress(a + sec); return; } doneSec.set(n, sec); let t = 0; for (const v of doneSec.values()) t += v; onProgress(Math.min(t, plan.outputSeconds)); };
+      let seq = 0;
+      const piece = async (pc: (typeof queue)[number]): Promise<void> => {
+        const n = seq++;
         const out = join(ctx.dir, `piece-${n}.mov`), gp = join(ctx.dir, `graph-piece-${n}.txt`);
         const sub = windowPlan(plan, pc.a, pc.b);
-        const argsOf = (ft: number, decode = cpus * 2, enc = Number(process.env.FFMPEG_THREADS || 0) || cpus) => ffmpegArgs(sub, { ...files, output: out }, sourceInfo, { threads: enc, filterThreads: ft, inputThreads: decode, windowBudget: budgets, sound: "none" });
-        const go = async (a: ReturnType<typeof argsOf>) => { await writeFile(gp, a.filterGraph); await run("ffmpeg", a.args.map((x) => (x === "__FILTER_SCRIPT__" ? gp : x)), { signal, stallMs: STALL_MS, onProgress: (sec) => onProgress(pc.a + Math.min(sec, pc.b - pc.a)) }); };
+        const argsOf = (ft: number, decode = pc0 * 2, enc = Number(process.env.FFMPEG_THREADS || 0) || pc0) => ffmpegArgs(sub, { ...files, output: out }, sourceInfo, { threads: enc, filterThreads: ft, inputThreads: decode, windowBudget: budgets, sound: "none" });
+        const go = async (a: ReturnType<typeof argsOf>) => { await writeFile(gp, a.filterGraph); await run("ffmpeg", a.args.map((x) => (x === "__FILTER_SCRIPT__" ? gp : x)), { signal: sig, stallMs: STALL_MS, onProgress: (sec) => tell(n, pc.a, Math.min(sec, pc.b - pc.a)) }); };
         let key: string | null = null;
         if (cache) {
           try {
@@ -737,8 +781,8 @@ export async function renderJob(ctx: Ctx) {
             key = `${cache.prefix}${await pieceKey({ args: a4.args, graph: a4.filterGraph, files, output: out, dir: ctx.dir, win: { a: pc.a, b: pc.b }, version: await ffmpegVersion(), seen })}.mov`;
             if (await headObject(key)) {
               await downloadFile(key, out);
-              used.add(key); reused++; made.push(out); onProgress(pc.b);
-              continue;
+              used.add(key); reused++; made.push({ a: pc.a, out }); tell(n, pc.a, pc.b - pc.a);
+              return;
             }
           } catch (e) {
             if (signal.aborted) throw e;
@@ -754,32 +798,38 @@ export async function renderJob(ctx: Ctx) {
             catch (e) { if (signal.aborted || !outOfThreads(e)) throw e; await waitForThreads(150, 60_000, signal); await go(argsOf(1, 1)); }
           }
         } catch (e) {
+          doneSec.delete(n); // made again (or not at all): its seconds no longer count
           const span = `${pc.a.toFixed(2)}-${pc.b.toFixed(2)} s`;
           if (stalled(e)) {
             console.error(`[render] ${r.id}: piece ${span} froze at ${(pc.a + e.at).toFixed(2)} s${pc.simple ? " (one thread each)" : ""}. Threads: ${e.threads}${e.stderr ? ` | stderr: ${e.stderr.slice(-600)}` : ""}`);
-            if (!pc.simple) { queue.unshift({ ...pc, simple: true, froze: true }); continue; }
+            if (!pc.simple) { queue.unshift({ ...pc, simple: true, froze: true }); return; }
           }
           // Killed (out of memory): first the same piece light. A shorter piece barely needs less memory (what
           // runs out is the frames held at once, not the length), so halving alone failed down to 2 s every time.
           if (killed(e) && !pc.simple) {
             console.error(`[render] ${r.id}: piece ${span} killed (out of memory): once more with one thread each`);
             queue.unshift({ ...pc, simple: true });
-            continue;
+            return;
           }
           if ((killed(e) || stalled(e)) && pc.b - pc.a > 2 + 1e-6) {
             const mid = onGrid((pc.a + pc.b) / 2);
             console.error(`[render] ${r.id}: piece ${span} ${stalled(e) ? "froze" : "killed"} again: making it as two halves`);
             queue.unshift({ a: pc.a, b: mid, simple: pc.simple }, { a: mid, b: pc.b, simple: pc.simple });
-            continue;
+            return;
           }
           if (stalled(e)) throw frozenAt(pc.a + e.at);
           throw e;
         }
         if (pc.froze) console.log(`[render] ${r.id}: piece ${pc.a.toFixed(2)}-${pc.b.toFixed(2)} s made with one thread each after freezing`);
-        made.push(out);
+        made.push({ a: pc.a, out });
         if (key) { const k = key; uploads.push(uploadFile(k, out, "video/quicktime").then(() => { used.add(k); }, () => {})); }
-      }
-      await joinPieces(ctx.dir, made, files.output, kind === "preview" ? "96k" : best ? "320k" : "192k", signal, soundPath);
+      };
+      // Each worker takes the next piece (a piece made again, light or in halves, goes back to the front of the line).
+      // One that fails stops the others.
+      const worker = async () => { while (queue.length && !sig.aborted) await piece(queue.shift()!); };
+      await Promise.all(Array.from({ length: Math.max(1, Math.min(par, queue.length)) }, () => worker().catch((e) => { stopAll.abort(); throw e; })));
+      made.sort((x, y) => x.a - y.a);
+      await joinPieces(ctx.dir, made.map((m) => m.out), files.output, kind === "preview" ? "96k" : best ? "320k" : "192k", signal, soundPath);
       console.log(`[render] ${r.id}: made in ${made.length} pieces and joined${cache ? ` (${reused} taken back unchanged from the last preview)` : ""}`);
       if (cache) {
         await Promise.all(uploads);
@@ -792,22 +842,30 @@ export async function renderJob(ctx: Ctx) {
     // overlay's second pass and merge, or the GIF, made there too. The file comes back here to be checked. ----
     const finalPath = fmt === "overlay" ? join(ctx.dir, "out.mov") : fmt === "gif" ? join(ctx.dir, "out.gif") : files.output;
     let macDone: MacDone | null = null;
+    let macLog: string | null = null, macUrl: string | null = null;
     const mac = await macCpus();
     // Made from originals that stay on the user's Mac: only that Mac can make it; otherwise the original is asked for.
     const needMac = () => new JobError(`This final is made from your original, which stays on your ${machineWord(macMain?.platform)}${macMain?.device ? ` ("${macMain.device}")` : ""}. Open the ${desktopAppName(macMain?.platform)} there and export again, or give the original file once${where.why ? ` (${where.why})` : ""}.`, "need-original", false);
     if (macSources.size && !mac) throw needMac();
+    // The computer's graphics chip encodes when its app reported one that works (audit #11): H.264, and HEVC / HDR on
+    // its HEVC encoder (10-bit only when it made a 10-bit test picture). Older apps report none: the software encoders.
+    const macHw = mac && (fmt === "mp4" || !fmt) ? hwOptsFor(mac.have) : {};
     if (mac) {
       const mArgs = (output: string, pictureAs?: "black" | "white") => {
         // The computer's graphics chip encodes when its app reported one that works (audit #11); older apps report none.
-        const hwEncoder = fmt === "mp4" || !fmt ? pickHwEncoder(mac.have) ?? undefined : undefined;
-        const o = { threads: mac.cpus, inputThreads: mac.cpus * 2, loudnessGainDb: mixLoudness?.gainDb, windowBudget: budgets, ...(hwEncoder ? { hwEncoder } : {}), ...(fmt === "overlay" ? { pictureAs: pictureAs ?? "black" } : {}) };
+        const o = { threads: mac.cpus, inputThreads: mac.cpus * 2, loudnessGainDb: mixLoudness?.gainDb, windowBudget: budgets, ...macHw, ...(fmt === "overlay" ? { pictureAs: pictureAs ?? "black" } : {}) };
         const f = { ...files, output };
         return ffmpegArgs(plan, f, sourceInfo, { ...o, filterThreads: filterThreads(ffmpegArgs(plan, f, sourceInfo, { ...o, filterThreads: 4 }).filterGraph) });
       };
       const a0 = mArgs(files.output);
       const runs: MacRun[] = [...macPre];
       // A heavy final: in pieces there too (lib/macPieces), its progress each piece's own stretch of the edit.
-      const inPieces = canPiece && fmt !== "gif" && macPiecesFirst(kind, fit) ? await macPieceRuns({ plan, files, source: sourceInfo, dir: ctx.dir, cpus: mac.cpus, budgets, gainDb: mixLoudness?.gainDb, audioBitrate: best ? "320k" : "192k" }) : null;
+      // A long export on an app that makes runs at the same time: in pieces made together on its cores (2 to 4 at once),
+      // joined under the one sound. A heavy edit: in pieces for its memory, at most 2 at once.
+      const pieceable = canPiece && fmt !== "gif";
+      const heavyMac = pieceable && macPiecesFirst(kind, fit);
+      const par = pieceable ? macParallel({ have: mac.have, cpus: mac.cpus, seconds: plan.outputSeconds, width: plan.width, height: plan.height }) : 1;
+      const inPieces = heavyMac || par > 1 ? await macPieceRuns({ plan, files, source: sourceInfo, dir: ctx.dir, cpus: mac.cpus, budgets, gainDb: mixLoudness?.gainDb, audioBitrate: best ? "320k" : "192k", hw: macHw, parallel: heavyMac ? Math.min(par, 2) : par }) : null;
       const pieceAt = inPieces?.at ?? new Map<number, { a: number; b: number }>();
       if (inPieces) runs.push(...inPieces.runs);
       else runs.push({ args: a0.args, graph: a0.filterGraph, seconds: plan.outputSeconds });
@@ -817,43 +875,61 @@ export async function renderJob(ctx: Ctx) {
       } else if (fmt === "gif") runs.push({ args: gifArgs(files.output, finalPath, plan.width, plan.height, plan.outputSeconds) });
       est.encStart = Date.now();
       const macOuts: MacOut[] = [{ path: finalPath, key: outKey, type: ff.type, ...(kind === "final" ? { save: `${stem}.${ff.ext}` } : {}) }];
+      // A final the computer measures itself (loudness, silences) and takes its check frames from: this server never
+      // downloads the finished file back. Each is optional: one that fails there is made here from the uploaded file.
+      const measureLog = join(ctx.dir, "measure.log");
+      if (kind === "final" && (fmt === "mp4" || !fmt) && mac.have.includes("stderr-log")) {
+        runs.push({ args: measureArgs(finalPath), log: measureLog, optional: true });
+        macOuts.push({ path: measureLog, key: `${base}-measure.log`, type: "text/plain", optional: true });
+        if (!plan.hdr) CHECK_AT.forEach((f, k) => {
+          const fp = join(ctx.dir, `mf${k}.jpg`);
+          runs.push({ args: frameArgs(finalPath, plan.outputSeconds * f, fp, 960), optional: true });
+          macOuts.push({ path: fp, key: `${base}-f${k}.jpg`, type: "image/jpeg", optional: true });
+        });
+      }
       const macT0 = Date.now();
-      macDone = await onMac(mac, runs, macOuts, (cmd, sec) => { const pc = pieceAt.get(cmd); if (pc) onProgress(pc.a + Math.min(sec, pc.b - pc.a)); else if (!pieceAt.size && cmd === macPre.length) onProgress(sec); });
+      macDone = await onMac(mac, runs, macOuts, (cmd, sec, sum) => { if (sum != null && inPieces && inPieces.parallel > 1) { onProgress(Math.min(sum, plan.outputSeconds)); return; } const pc = pieceAt.get(cmd); if (pc) onProgress(pc.a + Math.min(sec, pc.b - pc.a)); else if (!pieceAt.size && cmd === macPre.length) onProgress(sec); }, inPieces?.parallel);
       // Out of memory there in one pass (the system stopped FFmpeg, or it froze): a final is made on the Mac once more,
       // in pieces (each draws only its own stretch), before the cloud, which has less memory than most Macs. The time it
       // spent is given back to the job's limit.
       let again: Awaited<ReturnType<typeof macPieceRuns>> = null;
       if (!macDone && !inPieces && canPiece && fmt !== "gif" && kind === "final" && macRanOutOfRoom(where.why)) {
-        again = await macPieceRuns({ plan, files, source: sourceInfo, dir: ctx.dir, cpus: mac.cpus, budgets, gainDb: mixLoudness?.gainDb, audioBitrate: best ? "320k" : "192k" });
+        again = await macPieceRuns({ plan, files, source: sourceInfo, dir: ctx.dir, cpus: mac.cpus, budgets, gainDb: mixLoudness?.gainDb, audioBitrate: best ? "320k" : "192k", hw: macHw });
         if (again) {
           const was = where.why;
           console.error(`[render] ${r.id}: the Mac ran out of memory in one pass (${was}): making it there again in ${again.count} pieces`);
           if (plan.operations[plan.operations.length - 1]?.startsWith("Made on Rendrr's cloud server")) plan.operations.pop();
           ctx.extend?.(Date.now() - macT0);
           const at = again.at;
-          macDone = await onMac(mac, [...macPre, ...again.runs], macOuts, (cmd, sec) => { const pc = at.get(cmd); if (pc) onProgress(pc.a + Math.min(sec, pc.b - pc.a)); });
+          macDone = await onMac(mac, [...macPre, ...again.runs], macOuts.slice(0, 1), (cmd, sec) => { const pc = at.get(cmd); if (pc) onProgress(pc.a + Math.min(sec, pc.b - pc.a)); });
           if (macDone) plan.operations.push(`Made on your ${machineWord(mac.platform)} in ${again.count} pieces: in one pass it ran out of memory there (${was})`);
         }
       }
       if (macDone) {
-        await downloadFile(outKey, finalPath); files.output = finalPath;
-        if (inPieces) plan.operations.push(`Made on your ${machineWord(mac.platform)} in ${inPieces.count} pieces (a heavy edit: ${fit.inputs} inputs, ${fit.scalers} scalers), joined under one sound`);
+        // Measured there: the log, and the file is read where it is (its header only). Else it comes back here.
+        macLog = macDone.outputs["measure.log"] ? await getText(`${base}-measure.log`).catch(() => null) : null;
+        if (macLog) { macUrl = await signGet(outKey, 3 * 3600); files.output = finalPath; deleteObject(`${base}-measure.log`).catch(() => {}); }
+        else { await downloadFile(outKey, finalPath); files.output = finalPath; }
+        if (inPieces) plan.operations.push(`Made on your ${machineWord(mac.platform)} in ${inPieces.count} pieces${inPieces.parallel > 1 ? `, ${inPieces.parallel} at a time` : ""}${heavyMac ? ` (a heavy edit: ${fit.inputs} inputs, ${fit.scalers} scalers)` : ""}, joined under one sound`);
       }
       else if (macSources.size) throw needMac();
     }
     if (!macDone && computerOnly) throw notOnCloud();
     if (!macDone) {
+      await wanted();
       await cloudMayRender(Math.max(0.05, (plan.outputSeconds || video.seconds || 60) / 60));
       est.encStart = Date.now();
       try {
         // A very heavy final (dozens of sources at once) is made in pieces from the start: in one pass it fills the
         // container's memory slowly and is killed only after many minutes (then made in pieces anyway).
         const heavy = canPiece && piecesFirst(kind, fit);
+        // A faster plan's longer render: in pieces from the start, several at once.
+        const fast = !heavy && par > 1 && canPiece && fmt !== "gif" && plan.outputSeconds >= 40 && pieceRanges(plan).length > 1;
         // A cloud preview long enough for pieces is made in them, so the next preview makes only the pieces that changed
         // (audit #13). Should that fail for any reason, it is made in one pass as before.
         const cacheable = !heavy && kind === "preview" && canPiece && fmt !== "gif" && previewPieceCache() && pieceRanges(plan).length > 1;
         const inCachedPieces = async () => {
-          try { await renderInPieces("a preview: only the pieces that changed since the last one are made", { prefix: pieceCachePrefix(video.userId, project.id) }); return true; }
+          try { await renderInPieces("a preview: only the pieces that changed since the last one are made", { prefix: pieceCachePrefix(video.userId, project.id) }, par); return true; }
           catch (e) {
             if (signal.aborted) throw e;
             console.error(`[render] ${r.id}: the preview in pieces failed (${(e as Error).message.slice(0, 300)}); making it in one pass`);
@@ -863,7 +939,8 @@ export async function renderJob(ctx: Ctx) {
         // A nearly full container (other jobs hold its threads): wait up to a minute for room; still full, start small.
         const room = heavy || (await waitForThreads(fit.need, 60_000, signal));
         try {
-          if (heavy) await renderInPieces(`a heavy final (${fit.inputs} inputs, ${fit.scalers} scalers)`);
+          if (heavy) await renderInPieces(`a heavy final (${fit.inputs} inputs, ${fit.scalers} scalers)`, undefined, Math.min(par, 2));
+          else if (fast) await renderInPieces(`a ${speed}x plan: ${par} pieces at a time`, undefined, par);
           else if (cacheable && (await inCachedPieces())) { /* made in pieces */ }
           else await run("ffmpeg", withGraph(room ? args : argsFor(1, 1).args), { signal, onProgress, stallMs: STALL_MS });
         } catch (e) {
@@ -923,12 +1000,14 @@ export async function renderJob(ctx: Ctx) {
     await send(i, 0.1);
 
     // ---- Packing: upload, check frames, clean up ----
-    const outInfo = await probe(files.output, { signal });
+    // The file to read: here, or (made and measured on the computer) where it was uploaded.
+    const readFrom = macLog && macUrl ? macUrl : files.output;
+    const outInfo = await probe(readFrom, { signal });
     // The rendered file, measured once here so the AI's after-render check compares the file with the edit.
     // A failed measurement is reported in the check (never silently left out).
     let measured: FileMeasure;
     // The upload and the check frames go while the file is measured (they only read it).
-    const uploaded = macDone ? stat(files.output).then((x) => x.size) : uploadFile(outKey, files.output, ff.type);
+    const uploaded = macDone ? (macLog ? Promise.resolve(macDone.outputs[basename(files.output)] || 0) : stat(files.output).then((x) => x.size)) : uploadFile(outKey, files.output, ff.type);
     // Phase 12: captions (SRT, WebVTT) and YouTube chapters next to a final.
     const sideKeys: Record<string, string> = {};
     if (kind === "final") {
@@ -936,9 +1015,10 @@ export async function renderJob(ctx: Ctx) {
       for (const [k, p] of Object.entries(side)) if (p) { const key = `${base}-${k === "chapters" ? "chapters.txt" : `captions.${k}`}`; await uploadFile(key, p, k === "vtt" ? "text/vtt" : "text/plain").then(() => { sideKeys[k] = key; }).catch(() => {}); }
     }
     uploaded.catch(() => {});
-    const frames = Promise.all([0.15, 0.4, 0.65, 0.9].map(async (f, k) => {
+    const frames = Promise.all(CHECK_AT.map(async (f, k) => {
+      if (macLog && macDone?.outputs[`mf${k}.jpg`]) return `${base}-f${k}.jpg`; // the computer made it
       const fp = join(ctx.dir, `f${k}.jpg`);
-      await frameAt(files.output, outInfo.seconds * f, fp, kind === "final" ? 960 : 540, signal, !!plan.hdr).catch(() => {});
+      await frameAt(readFrom, outInfo.seconds * f, fp, kind === "final" ? 960 : 540, signal, !!plan.hdr).catch(() => {});
       if (!(await stat(fp).then(() => true).catch(() => false))) return null;
       await uploadFile(`${base}-f${k}.jpg`, fp, "image/jpeg");
       return `${base}-f${k}.jpg`;
@@ -951,7 +1031,7 @@ export async function renderJob(ctx: Ctx) {
       // much of it each graphic covers (previews with graphics). The three at once.
       await send(i, 0.1);
       const [base0, sound, faceAt] = await Promise.all([
-        measureFile(files.output, { signal, timeoutMs: Math.max(60_000, plan.outputSeconds * 1000), picture: kind === "preview" }),
+        macLog ? measureFromLog(readFrom, macLog, signal) : measureFile(files.output, { signal, timeoutMs: Math.max(60_000, plan.outputSeconds * 1000), picture: kind === "preview" }),
         kind === "preview" && outInfo.hasAudio
           ? measureSound(files.output, soundJoins(plan.sound).map((j) => j.at), { dir: ctx.dir, seconds: plan.outputSeconds, signal, onProgress: (f) => sendThrottled(i, 0.1 + 0.3 * f) })
             .then((x) => { if (x.error) console.error("[render] preview sound not measured:", x.error); return x as FileSound | undefined; })
