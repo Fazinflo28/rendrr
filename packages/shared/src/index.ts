@@ -44,6 +44,7 @@ export * from "./clipRefs";
 export * from "./motionTemplate";
 export * from "./lookMatch";
 export * from "./recreate";
+export * from "./matchRules";
 export * from "./linkVideo";
 export * from "./marketplace";
 export * from "./community";

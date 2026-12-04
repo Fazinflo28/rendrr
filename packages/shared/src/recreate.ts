@@ -4,6 +4,7 @@
 // against it: the same rows read from the edit's plan (nothing rendered), matched by time, each with its timing error
 // and a verdict. The visual side (the render's frames against the reference's, frame by frame) is the worker's
 // (python/recreate.py); this file is the spec and the plan check. Pure functions, no I/O.
+import { MATCHING_RULES } from "./matchRules";
 import { ANIM_IN, ANIM_OUT } from "./captions";
 import type { Key } from "./motion";
 import type { RenderPlan } from "./renderPlan";
@@ -282,6 +283,7 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
     : "CAPTIONS: none found.");
   if (s.captionFont) L.push(`CAPTION FONT: ${s.captionFont.family}${s.captionFont.weight ? ` ${s.captionFont.weight}` : ""} (${s.captionFont.sure ? "confirmed in the notes" : "the font analyzer's nearest caption font: confirm it from the frames"}${s.copy.fonts.on ? "; set_caption_style font and weight, checked" : "; fonts are not copied"}).`);
   L.push(`NOT IN THE SPEC: read them from the reference's frames (get_filmstrip, every sheet) and write them in yourself before building: ${s.notMeasured.join("; ")}.`);
+  L.push("", MATCHING_RULES);
   return L.join("\n");
 }
 function hint(r: SpecRow): string {
@@ -710,7 +712,7 @@ export function matchText(m: MatchScore, fidelity: Fidelity): string[] {
     L.push("Worst moments (pictures attached first: reference | render, the worst cell boxed, then that cell of each at full size):");
     for (const w of m.worst) L.push(`  ${w.t}s: whole frame ${f(w.ssim)}, ${cellWords(w.cell.row, w.cell.col)} ${f(w.cell.ssim)} (x ${w.cell.roi[0]}, y ${w.cell.roi[1]}, ${w.cell.roi[2]}x${w.cell.roi[3]} in the reference's pixels)`);
   }
-  L.push(`Verdict: ${m.pass ? "the render matches the reference" : "not a match yet"}. Fix what the pictures show (a missing cut or element, a wrong time, size, weight or colour), one apply_edits, render, compare once more, then stop.`);
+  L.push(`Verdict: ${m.pass ? "the render matches the reference" : "not a match yet"}. Fix what the pictures show (a missing cut or element, a wrong time, size, weight or colour) in one apply_edits; check graphics with get_preview_frames at the worst moments (no render), and the next preview shows the rest.`);
   return L;
 }
 export type MotionWindow = { first: number; last: number; peak: number; durationS: number };

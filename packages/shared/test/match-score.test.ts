@@ -30,3 +30,11 @@ describe("match score text", () => {
     expect(matchText(base, "timing")[0]).toContain("other footage differs anyway");
   });
 });
+
+describe("matching rules", () => {
+  it("carry the frame-exact rules and the skill points to them", async () => {
+    const { MATCHING_RULES, EDITING_SKILL } = await import("../src");
+    for (const part of ["frame ÷ fps, rounded down", "Size text from its ink", "feGaussianBlur", "Never play the reference's own frames"]) expect(MATCHING_RULES).toContain(part);
+    expect(EDITING_SKILL).toContain("frame-exact rules at the end of `get_style` `spec: true`");
+  });
+});
