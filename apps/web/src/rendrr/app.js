@@ -97,6 +97,9 @@ const NOT_FOUND = [/^/, () => html`<${NotFound} />`, { pub: true }];
 // Log the Mac app in through the browser (api.startBrowserLogin). Two halves on one page:
 //  ?c=<challenge>  in the browser: the logged-in person allows it, and the page hands a grant to the app (rendrr://).
 //  ?grant=<grant>  in the app (it opens this page with the grant): trade it for a login, then go to Projects.
+// While a login or a connection finishes: only a spinner in the middle of the screen, no card.
+const Waiting = ({ label }) => html`<div class="dl-wrap" role="status" aria-live="polite"><span class="dl-spin" aria-hidden="true" /><span class="sr-only">${label}</span></div>`;
+
 function DesktopLogin() {
   const { user, setUser, auth, openLogin } = useApp(); const { go } = useNav();
   const q = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
@@ -120,12 +123,12 @@ function DesktopLogin() {
     } catch (e) { setState("error"); setMsg(e.message); }
   };
   const card = (body) => html`<div class="dl-wrap"><div class="dl-card" id="desktop-login"><${AppIcon} size=${56} />${body}</div></div>`;
-  if (grant) return card(state === "error"
-    ? html`<h1>Not logged in</h1><p>${msg}</p><div class="dl-row"><${Btn} id="dl-again" onClick=${() => go("/login")}>Try again<//></div>`
-    : html`<h1>Logging you in…</h1><p>One moment.</p>`);
+  if (grant) return state === "error"
+    ? card(html`<h1>Not logged in</h1><p>${msg}</p><div class="dl-row"><${Btn} id="dl-again" onClick=${() => go("/login")}>Try again<//></div>`)
+    : html`<${Waiting} label="Logging you in" />`;
   if (!isChallenge(c)) return card(html`<h1>This link is not right</h1><p>Open the Rendrr app and click <b>Log in with your browser</b> again.</p>`);
-  if (!user) return card(auth === "checking" ? html`<h1>One moment…</h1>`
-    : html`<h1>Log in to the Rendrr app</h1><p>First log in to Rendrr in this browser. Then you can allow the app.</p><div class="dl-row"><${Btn} id="dl-login" onClick=${() => openLogin()}>Log in<//></div>`);
+  if (!user) return auth === "checking" ? html`<${Waiting} label="One moment" />`
+    : card(html`<h1>Log in to the Rendrr app</h1><p>First log in to Rendrr in this browser. Then you can allow the app.</p><div class="dl-row"><${Btn} id="dl-login" onClick=${() => openLogin()}>Log in<//></div>`);
   if (state === "done") return card(html`<h1>You're logged in</h1><p>Go back to the Rendrr app. If it did not open, click below.</p><div class="dl-row"><a class="btn" id="dl-open" href=${openLink}>Open Rendrr<//></div><p class="dl-note">You can close this tab.</p>`);
   if (state === "cancelled") return card(html`<h1>Cancelled</h1><p>The app was not logged in. You can close this tab.</p>`);
   if (state === "error") return card(html`<h1>That did not work</h1><p>${msg}</p><p class="dl-note">Open the Rendrr app and click <b>Log in with your browser</b> again.</p>`);
@@ -156,9 +159,8 @@ function AuthCallback() {
       } catch (e) { setMsg(e.message || "We could not log you in. Try again."); }
     })();
   }, []);
-  return html`<div class="dl-wrap"><div class="dl-card" id="auth-callback"><${AppIcon} size=${56} />${msg
-    ? html`<h1>Not logged in</h1><p>${msg}</p><div class="dl-row"><${Btn} onClick=${() => go("/login")}>Try again<//></div>`
-    : html`<h1>Logging you in…</h1><p>One moment.</p>`}</div></div>`;
+  if (!msg) return html`<${Waiting} label="Logging you in" />`;
+  return html`<div class="dl-wrap"><div class="dl-card" id="auth-callback"><${AppIcon} size=${56} /><h1>Not logged in</h1><p>${msg}</p><div class="dl-row"><${Btn} onClick=${() => go("/login")}>Try again<//></div></div></div>`;
 }
 
 // The reset link from the email lands here (it logs this browser in for the change): pick a new password.
@@ -192,9 +194,9 @@ function OAuthConsent() {
   const decide = async (allow) => { setBusy(true); try { const r = await api.oauthDecide(id, allow); goRedirect(r.redirect_url); } catch (e) { setErr(e.message); setBusy(false); } };
   const card = (body) => html`<div class="dl-wrap"><div class="dl-card" id="oauth-consent"><${AppIcon} size=${56} />${body}</div></div>`;
   if (!id) return card(html`<h1>This link is not right</h1><p>Start again from Claude or ChatGPT: add the Rendrr connector, then Connect.</p>`);
-  if (!user) return card(auth === "checking" ? html`<h1>One moment…</h1>` : html`<h1>Log in to connect</h1><p>Log in to Rendrr, then allow the connection.</p><div class="dl-row"><${Btn} id="oauth-login" onClick=${() => openLogin()}>Log in<//></div>`);
+  if (!user) return auth === "checking" ? html`<${Waiting} label="One moment" />` : card( html`<h1>Log in to connect</h1><p>Log in to Rendrr, then allow the connection.</p><div class="dl-row"><${Btn} id="oauth-login" onClick=${() => openLogin()}>Log in<//></div>`);
   if (err) return card(html`<h1>That did not work</h1><p>${err}</p>`);
-  if (!d) return card(html`<h1>One moment…</h1>`);
+  if (!d) return html`<${Waiting} label="One moment" />`;
   const app = d.client?.client_name || d.client?.name || "This app";
   const host = redirectHost(d.redirect_uri || d.redirect_url || "");
   const known = !!host && (KNOWN_AI_HOSTS.test(host) || host === "localhost" || host === "127.0.0.1");
@@ -237,7 +239,7 @@ function DriveDone() {
   if (st.state === "err") return card(html`<h1>That did not work</h1><p>${st.msg}</p>
     <div class="dl-row"><${Btn} id="dd-again" onClick=${() => window.location.assign("/connect-media")}>Try again<//><${Btn} kind="secondary" onClick=${() => window.location.assign("/explore")}>Back to Rendrr<//></div>
     <p class="dl-note">Use the same Google account your footage is in.</p>`);
-  if (st.state !== "ok") return card(html`<h1>Connecting Google Drive…</h1><p>One moment.</p>`);
+  if (st.state !== "ok") return html`<${Waiting} label="Connecting Google Drive" />`;
   return card(html`<h1>${what} connected to Rendrr</h1>
     <p>Rendrr can now pick videos${st.photos ? " and pictures" : ""} from <b>${st.email || "your Google account"}</b> and save finals ${st.write ? "into any Drive folder" : "to a Rendrr folder in your Drive"}.</p>
     <div class="dl-row"><${Btn} id="dd-open" onClick=${() => window.location.assign("/library")}>Open your library<//><${Btn} kind="secondary" onClick=${() => window.location.assign("/connect-media")}>Connect more<//></div>

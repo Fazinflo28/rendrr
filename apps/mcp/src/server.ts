@@ -49,6 +49,8 @@ app.get("/.well-known/oauth-protected-resource/mcp", protectedResource);
 app.get("/.well-known/oauth-authorization-server", authServerMetadata);
 app.get("/health", (_req, res) => { res.json({ ok: true, service: "rendrr-mcp", api: API.replace(/\/\/.*@/, "//") }); });
 app.get("/", (req, res) => {
+  // An MCP client opening a stream on the root gets the same answer as on /mcp, not the web page.
+  if (String(req.headers.accept || "").includes("text/event-stream")) { res.status(405).set("Allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "Use POST." }, id: null }); return; }
   // Security: the Host header is the caller's to write, so only a plain host name goes into the page.
   const host = req.get("host") || "";
   if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) { res.status(400).type("text/plain").send("Bad host"); return; }
@@ -102,7 +104,8 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
 
 const newerVersions = new Set<string>();
 
-app.post("/mcp", requireAuth, rateLimit, async (req, res) => {
+// Also at the root: a connector added as plain https://mcp.rendrr.live (no /mcp) works the same.
+app.post(["/mcp", "/"], requireAuth, rateLimit, async (req, res) => {
   try {
     const w = await who(req);
     if (!w.clerkId) { res.status(401).json({ error: "Unauthorized" }); return; }
