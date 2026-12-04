@@ -40,9 +40,12 @@ export type MacRenderInfo = { protocol: number; ready: boolean; enabled: boolean
  *  checks it is the same size). */
 export type MacInput = { name: string; key?: string; size?: number; etag?: string; data?: string; drive?: { fileId: string; version?: string }; local?: { videoId: string; size: number }; cache?: string };
 /** One FFmpeg run: its arguments ("__FILTER_SCRIPT__" stands for the graph's file) with paths relative to the job's folder. */
-export type MacCommand = { args: string[]; graph?: string; seconds?: number };
+/** stage: runs that share one (next to each other) may run at the same time (an app reporting "parallel-runs"). */
+/** log: its stderr goes to this file of the job; optional: should it fail, the render goes on without it. */
+export type MacCommand = { args: string[]; graph?: string; seconds?: number; stage?: number; log?: string; optional?: boolean };
 /** A file the Mac uploads when done (to key); save: also kept in the Mac's Downloads under this name. */
-export type MacOutput = { name: string; key: string; type: string; save?: string };
+/** optional: made by an optional run; missing, the render is still done. */
+export type MacOutput = { name: string; key: string; type: string; save?: string; optional?: boolean };
 export type MacTaskSpec = {
   renderId: string; userId: string; kind: string; label: string;
   /** The only computer that may take it (its id); none: any of the user's computers. */
@@ -52,6 +55,8 @@ export type MacTaskSpec = {
   /** FFmpeg features this task uses (the Mac must have them all, or the cloud makes it). */
   needs: string[];
   stallSec?: number;
+  /** Runs of one stage at the same time (at most). */
+  parallel?: number;
   /** After the runs: the speech in one of the task's files written out as timed words, by the app's own speech model
    *  (whisper.cpp; only a computer whose app reports "whisper" is given one). input: a 16 kHz mono WAV a run made;
    *  output: the JSON file it writes ({ words: [{ text, start, end }] }, seconds), which must also be an output. */
@@ -65,6 +70,8 @@ export type MacRun = {
   /** The computer that took it: a Mac or a Windows PC (for the words). */
   platform?: "mac" | "windows";
   phase?: "download" | "render" | "upload"; frac?: number; cmd?: number; seconds?: number;
+  /** Runs at the same time: the seconds made so far by all the stage's runs together. */
+  sum?: number;
   outputs?: Record<string, number>; saved?: string | null; error?: string | null;
 };
 /** What the worker sees of a task: who has it, how far it is, and whether it was told to stop. */
@@ -270,7 +277,7 @@ async function runFor(id: string, token: string): Promise<MacRun | null> {
   return a.length === b.length && timingSafeEqual(a, b) ? run : null;
 }
 
-export type MacReport = { phase?: "download" | "render" | "upload"; frac?: number; cmd?: number; seconds?: number };
+export type MacReport = { phase?: "download" | "render" | "upload"; frac?: number; cmd?: number; seconds?: number; sum?: number | null };
 /** The Mac's progress (null: not its task); stop: why it must stop now, if it must. */
 export async function reportMacTask(id: string, token: string, p: MacReport): Promise<{ stop: string | null } | null> {
   const run = await runFor(id, token);
@@ -281,7 +288,8 @@ export async function reportMacTask(id: string, token: string, p: MacReport): Pr
     ...(p.phase && ["download", "render", "upload"].includes(p.phase) ? { phase: p.phase } : {}),
     ...(Number.isFinite(p.frac) ? { frac: Math.max(0, Math.min(1, Number(p.frac))) } : {}),
     ...(Number.isInteger(p.cmd) && p.cmd! >= 0 ? { cmd: p.cmd } : {}),
-    ...(Number.isFinite(p.seconds) && p.seconds! >= 0 ? { seconds: Number(p.seconds) } : {}) };
+    ...(Number.isFinite(p.seconds) && p.seconds! >= 0 ? { seconds: Number(p.seconds) } : {}),
+    sum: Number.isFinite(p.sum) && p.sum! >= 0 ? Number(p.sum) : undefined };
   await redis().set(k.run(id), JSON.stringify(next), "EX", MAC_TASK_TTL_S);
   return { stop: stop || null };
 }
@@ -300,7 +308,7 @@ export async function finishMacTask(id: string, token: string, outputs: Record<s
   if (!run || !task || run.state !== "running") return false;
   // Every output the task asked for, with its size.
   const sizes: Record<string, number> = {};
-  for (const o of task.outputs) { const n = Number(outputs?.[o.name]); if (!(n > 0)) return false; sizes[o.name] = n; }
+  for (const o of task.outputs) { const n = Number(outputs?.[o.name]); if (!(n > 0)) { if (o.optional) continue; return false; } sizes[o.name] = n; }
   await redis().set(k.run(id), JSON.stringify({ ...run, state: "done", at: Date.now(), outputs: sizes, saved: saved ? String(saved).slice(0, 200) : null } satisfies MacRun), "EX", MAC_TASK_TTL_S);
   return true;
 }
@@ -345,6 +353,6 @@ export async function macManifest(task: MacTask, token: string, api: string) {
     return { name: i.name, url: await signGet(i.key!, life), size: i.size, cache: i.cache ?? `${i.key}#${i.etag || i.size || ""}` };
   }));
   const fonts = await Promise.all((task.fonts ?? []).map(async (f) => ({ name: f.name, url: await signGet(f.key, life), size: f.size })));
-  const outputs = await Promise.all(task.outputs.map(async (o) => ({ name: o.name, url: await signPut(o.key, o.type, life), type: o.type, ...(o.save ? { save: o.save } : {}) })));
-  return { v: MAC_RENDER_PROTOCOL, id: task.id, token, api: api.replace(/\/$/, ""), renderId: task.renderId, kind: task.kind, label: task.label, inputs, fonts, commands: task.commands, outputs, stallSec: task.stallSec ?? 120, ...(task.transcribe ? { transcribe: task.transcribe } : {}) };
+  const outputs = await Promise.all(task.outputs.map(async (o) => ({ name: o.name, url: await signPut(o.key, o.type, life), type: o.type, ...(o.save ? { save: o.save } : {}), ...(o.optional ? { optional: true } : {}) })));
+  return { v: MAC_RENDER_PROTOCOL, id: task.id, token, api: api.replace(/\/$/, ""), renderId: task.renderId, kind: task.kind, label: task.label, inputs, fonts, commands: task.commands, outputs, stallSec: task.stallSec ?? 120, ...(task.parallel ? { parallel: task.parallel } : {}), ...(task.transcribe ? { transcribe: task.transcribe } : {}) };
 }

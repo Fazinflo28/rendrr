@@ -43,14 +43,25 @@ async function probeFfmpeg(ffmpeg) {
   // an NVIDIA card). Rendrr encodes this computer's H.264 previews and finals with the first one (audit #11).
   const hw = [];
   for (const enc of HW_ENCODERS) if (await hwWorks(ffmpeg, enc)) hw.push(enc);
-  return { ok: true, version, have: [...FEATURES.filter((f) => have.includes(f)), ...hw], why: null };
+  // HEVC on the chip too (HEVC exports), and whether it makes 10-bit (HDR exports): "hevc10".
+  for (const enc of HW_HEVC) {
+    if (!(await hwWorks(ffmpeg, enc))) continue;
+    hw.push(enc);
+    if (!hw.includes("hevc10") && (await hwWorks(ffmpeg, enc, true))) hw.push("hevc10");
+    break;
+  }
+  // This app makes a render's pieces at the same time (runs that share a stage): Rendrr splits long exports for it.
+  return { ok: true, version, have: [...FEATURES.filter((f) => have.includes(f)), ...hw, "parallel-runs", "stderr-log"], why: null };
 }
 
 /** Hardware H.264 encoders to try on this kind of computer (the same names as the worker's MAC_FEATURES). */
 const HW_ENCODERS = IS_WIN ? ["h264_nvenc", "h264_qsv", "h264_amf"] : process.platform === "darwin" ? ["h264_videotoolbox"] : [];
-/** True when a quarter second of grey encodes with this encoder, within 15 s. */
-function hwWorks(ffmpeg, enc) {
-  const args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", "color=c=gray:s=256x256:r=30:d=0.25", "-c:v", enc, "-b:v", "1M", "-pix_fmt", "yuv420p", "-f", "null", "-"];
+/** Hardware HEVC encoders to try (HEVC exports; HDR when one also makes 10-bit: reported as "hevc10"). */
+const HW_HEVC = IS_WIN ? ["hevc_nvenc", "hevc_qsv", "hevc_amf"] : process.platform === "darwin" ? ["hevc_videotoolbox"] : [];
+/** True when a quarter second of grey encodes with this encoder, within 15 s (tenBit: as 10-bit Main 10). */
+function hwWorks(ffmpeg, enc, tenBit = false) {
+  const fmt = tenBit ? ["-profile:v", "main10", "-pix_fmt", "p010le"] : ["-pix_fmt", "yuv420p"];
+  const args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", "color=c=gray:s=256x256:r=30:d=0.25", "-c:v", enc, "-b:v", "1M", ...fmt, "-f", "null", "-"];
   return new Promise((resolve) => execFile(ffmpeg, args, { timeout: 15000, maxBuffer: 1 << 20 }, (e) => resolve(!e)));
 }
 
@@ -120,8 +131,12 @@ function checkTask(t, { allowHttp = false } = {}) {
   const localNames = new Set((t.inputs || []).filter((i) => i.local != null).map((i) => i.name));
   for (const f of t.fonts || []) if (!/^(?!\.{1,2}$)[A-Za-z0-9._-]+$/.test(f.name) || !linkOk(f.url, allowHttp)) throw bad(`bad font ${f.name}`);
   if (!Array.isArray(t.commands) || !t.commands.length || t.commands.length > 200) throw bad("no runs");
+  if (t.parallel != null && !(Number.isInteger(t.parallel) && t.parallel >= 1 && t.parallel <= 16)) throw bad("bad parallel");
   for (const c of t.commands) {
     if (!Array.isArray(c.args) || c.args.some((a) => typeof a !== "string")) throw bad("bad arguments");
+    if (c.stage != null && !Number.isInteger(c.stage)) throw bad("bad stage");
+    if (c.log != null && (typeof c.log !== "string" || !NAME.test(c.log) || names.has(c.log) || c.log === "fonts" || c.log.startsWith("fonts/"))) throw bad("bad log");
+    if (c.optional != null && typeof c.optional !== "boolean") throw bad("bad optional");
     for (const [k, a] of c.args.entries()) {
       if (a.startsWith("/") || a.startsWith("\\") || a.startsWith("~") || a.includes("\0") || a.split(/[\\/]/).includes("..") || outsidePath(a)) throw bad(`an argument names a path outside the render: ${a.slice(0, 60)}`);
       // A protocol (concat:, subfile,,..:, http:, file:...) could reach outside the render's folder; only FFmpeg's progress pipe.
@@ -140,6 +155,7 @@ function checkTask(t, { allowHttp = false } = {}) {
     if (!NAME.test(o.name) || !linkOk(o.url, allowHttp) || typeof o.type !== "string") throw bad(`bad output ${o.name}`);
     if (names.has(o.name) || o.name === "fonts" || o.name.startsWith("fonts/")) throw bad(`output ${o.name} would overwrite an input`);
     if (o.save != null && !FILE.test(o.save)) throw bad("bad file name");
+    if (o.optional != null && typeof o.optional !== "boolean") throw bad("bad optional");
   }
   if (!(t.outputs || []).length) throw bad("nothing to make");
 }
@@ -321,9 +337,13 @@ async function trimCache(cacheDir, capBytes) {
 }
 
 /** One FFmpeg run in the render's folder; onSeconds: its output time (from -progress). Frozen too long: stopped. */
-function runFfmpeg(ffmpeg, args, { cwd, onSeconds, signal, stallSec = 120 }) {
+function runFfmpeg(ffmpeg, args, { cwd, onSeconds, signal, stallSec = 120, log }) {
   return new Promise((resolve, reject) => {
     const p = spawn(ffmpeg, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    // log: the whole stderr kept in this file of the render (a measuring run's findings), up to 64 MB.
+    const out = log ? fs.createWriteStream(path.join(cwd, log)) : null;
+    let logged = 0;
+    if (out) { out.on("error", () => {}); p.stderr.on("data", (d) => { if (logged < 64 << 20) { logged += d.length; out.write(d); } }); }
     let err = "", moved = Date.now(), at = -1, froze = false;
     const kill = () => { try { p.kill("SIGKILL"); } catch { /* gone */ } };
     if (signal) signal.addEventListener("abort", kill, { once: true });
@@ -332,8 +352,9 @@ function runFfmpeg(ffmpeg, args, { cwd, onSeconds, signal, stallSec = 120 }) {
     p.stdout.on("data", (d) => { for (const m of String(d).matchAll(/out_time_(?:us|ms)=(\d+)/g)) { const s = Number(m[1]) / 1e6; if (s > at) { at = s; moved = Date.now(); } if (onSeconds) onSeconds(s); } });
     p.stderr.on("data", (d) => { if (err.length < 60000) err += d; });
     p.on("error", (e) => { if (watch) clearInterval(watch); reject(e); });
-    p.on("close", (code, sig) => {
+    p.on("close", async (code, sig) => {
       if (watch) clearInterval(watch);
+      if (out) await new Promise((r) => out.end(r));
       if (signal) signal.removeEventListener("abort", kill);
       if (signal && signal.aborted) return reject(Object.assign(new Error("stopped"), { stopped: true }));
       if (froze) return reject(new Error(`FFmpeg froze at ${Math.max(0, at).toFixed(1)} s`));
@@ -419,6 +440,19 @@ function freeName(dir, name) {
   for (let n = 1; ; n++) { const p = path.join(dir, n === 1 ? name : `${stem} (${n})${ext}`); if (!fs.existsSync(p)) return p; }
 }
 
+/** The most runs of one stage at the same time (the worker asks for 2 to 4 from the computer's threads). */
+const PARALLEL_MAX = 4;
+/** A task's runs in order, as groups: runs next to each other with the same stage together, every other run alone. */
+function stages(commands) {
+  const out = [];
+  commands.forEach((c, k) => {
+    const last = out[out.length - 1];
+    if (c.stage != null && last && last[0][1].stage === c.stage) last.push([k, c]);
+    else out.push([[k, c]]);
+  });
+  return out;
+}
+
 /**
  * Runs a task to the end and tells Rendrr how it went. o: ffmpeg (its path), cacheDir, workDir (the render's folder
  * goes in it), saveDir (where a final is kept: Downloads), allowHttp (tests), cacheBytes, onState ({phase, frac}),
@@ -502,21 +536,56 @@ async function runTask(t, o) {
       if (st && st.size <= 4 << 20) checkText(i.name, await fsp.readFile(p));
     }
     // ---- The runs ----
+    // One after another, except runs next to each other that share a stage (a long export's pieces): those run at the
+    // same time, up to PARALLEL_MAX at once, and the progress says the seconds they made together (sum).
     const major = await ffmpegMajor(o.ffmpeg);
-    for (const [k, c] of t.commands.entries()) {
-      if (stop) break;
+    const argsOf = async (k, c) => {
       let args = c.args;
       if (c.graph != null) { const g = `graph-${k}.txt`; await fsp.writeFile(path.join(job, g), c.graph); args = args.map((a) => (a === "__FILTER_SCRIPT__" ? g : a)); }
-      args = adaptArgs(args, major).map((a) => direct[a] || a);
-      state = { phase: "render", frac: 0, cmd: k, seconds: 0 }; say(true);
-      const onSeconds = (s) => { state = { ...state, seconds: s, frac: c.seconds ? Math.min(1, s / c.seconds) : 0 }; say(); };
-      try { await runFfmpeg(o.ffmpeg, args, { cwd: job, signal: ac.signal, stallSec: t.stallSec || 120, onSeconds }); }
+      return adaptArgs(args, major).map((a) => direct[a] || a);
+    };
+    const runOne = async (args, onSeconds, log) => {
+      try { await runFfmpeg(o.ffmpeg, args, { cwd: job, signal: ac.signal, stallSec: t.stallSec || 120, onSeconds, log }); }
       catch (e) {
         // Stopped for memory: once more, light, before Rendrr's cloud takes it over (it ran out the same way there).
         if (!e || !e.killed || stop) throw e;
-        state = { phase: "render", frac: 0, cmd: k, seconds: 0 }; say(true);
-        await runFfmpeg(o.ffmpeg, lightArgs(args), { cwd: job, signal: ac.signal, stallSec: t.stallSec || 120, onSeconds });
+        onSeconds(0);
+        await runFfmpeg(o.ffmpeg, lightArgs(args), { cwd: job, signal: ac.signal, stallSec: t.stallSec || 120, onSeconds, log });
       }
+    };
+    for (const group of stages(t.commands)) {
+      if (stop) break;
+      if (group.length === 1) {
+        const [k, c] = group[0];
+        const args = await argsOf(k, c);
+        state = { phase: "render", frac: 0, cmd: k, seconds: 0 }; say(true);
+        // An optional run (measuring the output, its check frames): a failure leaves its file out, never the render.
+        if (c.optional) {
+          try { await runFfmpeg(o.ffmpeg, args, { cwd: job, signal: ac.signal, stallSec: t.stallSec || 120, log: c.log }); }
+          catch (e) { if (stop || (e && e.stopped)) throw e; if (c.log) await fsp.rm(path.join(job, c.log), { force: true }).catch(() => {}); }
+          continue;
+        }
+        await runOne(args, (s) => { state = { ...state, seconds: s, frac: c.seconds ? Math.min(1, s / c.seconds) : 0 }; say(); }, c.log);
+        continue;
+      }
+      const made = new Map(), total = group.reduce((a, [, c]) => a + (c.seconds || 0), 0);
+      const tell = (force) => {
+        const sum = group.reduce((a, [k, c]) => a + Math.min(c.seconds || 0, made.get(k) || 0), 0);
+        state = { phase: "render", frac: total ? Math.min(1, sum / total) : 0, cmd: group[0][0], seconds: sum, sum };
+        say(force);
+      };
+      tell(true);
+      let next = 0;
+      const at = Math.max(1, Math.min(PARALLEL_MAX, Number(t.parallel) || PARALLEL_MAX, group.length));
+      await Promise.all(Array.from({ length: at }, async () => {
+        while (next < group.length && !stop) {
+          const [k, c] = group[next++];
+          const args = await argsOf(k, c);
+          try { await runOne(args, (s) => { made.set(k, s); tell(); }); }
+          catch (e) { ac.abort(); throw e; }
+          made.set(k, c.seconds || 0); tell();
+        }
+      }));
     }
     if (stop) throw Object.assign(new Error("stopped"), { stopped: true });
     // ---- What they made ----
@@ -526,7 +595,7 @@ async function runTask(t, o) {
     let savedPath = null;
     for (const x of t.outputs) {
       const file = path.join(job, x.name);
-      if (!fs.existsSync(file)) throw new Error(`FFmpeg made no ${x.name}`);
+      if (!fs.existsSync(file) || (x.optional && !fs.statSync(file).size)) { if (x.optional) continue; throw new Error(`FFmpeg made no ${x.name}`); }
       outputs[x.name] = await upload(x.url, file, x.type, (n) => { up += n; state = { ...state, frac: upTotal ? up / upTotal : 1 }; say(); }, ac.signal);
       // A final is kept on this computer: in Downloads, under its name. A copy that cannot be made there never fails
       // the render (it is already uploaded): macOS refuses Downloads to an app the user did not allow, so it goes to
@@ -582,4 +651,4 @@ async function makePreview(ffmpeg, file, dir, { hw = null, onPct, signal } = {})
   return { proxy, audio, info, proxySize: (await fsp.stat(proxy)).size, audioSize: (await fsp.stat(audio)).size };
 }
 
-module.exports = { PROTOCOL, FEATURES, HW_ENCODERS, probeFfmpeg, probeFile, checkTask, runTask, stopOnRendrr, trimCache, adaptArgs, lightArgs, keepCopy, linkInto, download, makePreview, upload, linkOk };
+module.exports = { PROTOCOL, FEATURES, HW_ENCODERS, HW_HEVC, stages, probeFfmpeg, probeFile, checkTask, runTask, stopOnRendrr, trimCache, adaptArgs, lightArgs, keepCopy, linkInto, download, makePreview, upload, linkOk };

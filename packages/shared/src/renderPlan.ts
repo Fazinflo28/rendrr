@@ -1320,8 +1320,13 @@ export type FfmpegOpts = {
    *  takes the alpha from their difference); b-roll, zooms, adjustment layers and the person matte left out. */
   pictureAs?: "black" | "white";
   /** The user's own computer only: its graphics chip's video encoder (the desktop app reports one only after a test
-   *  encode worked there). Used for H.264 previews and standard finals; best quality, HEVC and HDR keep x264/x265. */
+   *  encode worked there). Used for every H.264 export there, best quality too (at a higher bitrate). */
   hwEncoder?: HwEncoder;
+  /** The user's own computer only: its graphics chip's HEVC encoder (reported after a test encode). Used for HEVC
+   *  exports, and for HDR (10-bit) on the chips that make 10-bit HEVC (Apple, NVIDIA). None: x265 as before. */
+  hwHevc?: HwHevc;
+  /** That HEVC encoder made a 10-bit (Main 10) test picture there: HDR may use it. */
+  hwHevc10?: boolean;
 };
 
 /** Hardware H.264 encoders a user's computer may have: Apple's VideoToolbox, NVIDIA NVENC, Intel Quick Sync, AMD AMF. */
@@ -1331,13 +1336,36 @@ export const HW_ENCODERS: HwEncoder[] = ["h264_videotoolbox", "h264_nvenc", "h26
 export function pickHwEncoder(have: readonly string[] | null | undefined): HwEncoder | null {
   return HW_ENCODERS.find((e) => (have ?? []).includes(e)) ?? null;
 }
+/** Hardware HEVC encoders, in the same order. Only Apple's and NVIDIA's are trusted with 10-bit (HDR). */
+export type HwHevc = "hevc_videotoolbox" | "hevc_nvenc" | "hevc_qsv" | "hevc_amf";
+export const HW_HEVC: HwHevc[] = ["hevc_videotoolbox", "hevc_nvenc", "hevc_qsv", "hevc_amf"];
+export const HW_HEVC_10BIT: HwHevc[] = ["hevc_videotoolbox", "hevc_nvenc"];
+export function pickHwHevc(have: readonly string[] | null | undefined): HwHevc | null {
+  return HW_HEVC.find((e) => (have ?? []).includes(e)) ?? null;
+}
+/**
+ * The video settings for a hardware HEVC encoder: about 0.12 bits a pixel for a final (0.2 at best quality; HEVC needs
+ * about 60% of H.264's bitrate for the same picture), or the export's own bitrate; 10-bit Main 10 for HDR. The caller
+ * adds the colour tags (BT.709, or BT.2020 with the footage's transfer).
+ */
+export function hwHevcArgs(enc: HwHevc, o: { width: number; height: number; fps?: number; best?: boolean; tenBit?: boolean; bitrateMbps?: number | null; rate: string; gop: string }): string[] {
+  const bps = o.bitrateMbps ? o.bitrateMbps * 1e6 : Math.round(o.width * o.height * (o.fps || 30) * (o.best ? 0.2 : 0.12) * (o.tenBit ? 1.25 : 1));
+  const kb = (x: number) => `${Math.max(500, Math.round(x / 1000))}k`;
+  const rate = ["-b:v", kb(bps), "-maxrate", kb(bps * 1.5), "-bufsize", kb(bps * 2)];
+  const own = enc === "hevc_videotoolbox" ? ["-allow_sw", "1", "-realtime", "0"]
+    : enc === "hevc_nvenc" ? ["-preset", o.best ? "p6" : "p5", "-rc", "vbr"]
+      : enc === "hevc_qsv" ? ["-preset", o.best ? "slow" : "medium"]
+        : ["-quality", o.best ? "quality" : "balanced", "-rc", "vbr_peak"];
+  return ["-c:v", enc, ...own, ...(o.tenBit ? ["-profile:v", "main10"] : []), ...rate, "-pix_fmt", o.tenBit ? "p010le" : "yuv420p", "-tag:v", "hvc1", "-r", o.rate, "-g", o.gop];
+}
 /**
  * The video settings for a hardware encoder: a bitrate from the picture's size and frame rate (about 0.2 bits a pixel
  * for a final, 0.15 for a preview: 12 Mb/s at 1080p30, 2.3 Mb/s at 540p30), or the export's own bitrate, with peaks
  * to 1.5x. Bitrate works the same on every chip (Intel Macs have no constant-quality mode).
  */
-export function hwVideoArgs(enc: HwEncoder, o: { width: number; height: number; fps?: number; preview: boolean; bitrateMbps?: number | null; rate: string; gop: string }): string[] {
-  const bps = o.bitrateMbps ? o.bitrateMbps * 1e6 : Math.round(o.width * o.height * (o.fps || 30) * (o.preview ? 0.15 : 0.2));
+export function hwVideoArgs(enc: HwEncoder, o: { width: number; height: number; fps?: number; preview: boolean; best?: boolean; bitrateMbps?: number | null; rate: string; gop: string }): string[] {
+  // Best quality: about 0.32 bits a pixel (20 Mb/s at 1080p30), finer than x264 medium at CRF 16 looks.
+  const bps = o.bitrateMbps ? o.bitrateMbps * 1e6 : Math.round(o.width * o.height * (o.fps || 30) * (o.preview ? 0.15 : o.best ? 0.32 : 0.2));
   const kb = (x: number) => `${Math.max(500, Math.round(x / 1000))}k`;
   const rate = ["-b:v", kb(bps), "-maxrate", kb(bps * 1.5), "-bufsize", kb(bps * 2)];
   const own = enc === "h264_videotoolbox" ? ["-allow_sw", "1", "-realtime", "0"]
@@ -2563,11 +2591,17 @@ function encodeArgs(plan: RenderPlan, inputs: string[], files: PlanFiles, opts: 
     : plan.codec === "hevc"
       ? ["-c:v", "libx265", "-preset", x265Preset, "-crf", best ? "18" : "22", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-x265-params", `log-level=error${big ? ":rc-lookahead=10" : ""}:colorprim=bt709:transfer=bt709:colormatrix=bt709:range=limited`, "-r", R, "-g", gop, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
       : ["-c:v", "libx264", "-preset", preview ? "ultrafast" : best ? "medium" : "veryfast", "-crf", preview ? "28" : best ? "16" : "20", ...(big ? ["-rc-lookahead", "10"] : []), "-pix_fmt", "yuv420p", "-r", R, "-g", gop, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
-  // On the user's own computer, its graphics chip encodes H.264 previews and standard finals (audit #11); best
-  // quality, HEVC and HDR keep the software encoders.
-  const hw = opts.hwEncoder && !best && !plan.hdr && plan.codec !== "hevc" ? opts.hwEncoder : null;
-  if (hw) {
-    const v = hwVideoArgs(hw, { width: plan.width, height: plan.height, fps: plan.fps, preview, bitrateMbps: plan.bitrate ?? null, rate: R, gop });
+  // On the user's own computer, its graphics chip encodes (audit #11, then every export): H.264 (best quality at a
+  // higher bitrate), HEVC on its HEVC encoder, and HDR as 10-bit HEVC on the chips that make it (Apple, NVIDIA). A chip
+  // that cannot: the software encoders, as before.
+  const hevcOut = !!plan.hdr || plan.codec === "hevc";
+  const hevcHw = hevcOut && opts.hwHevc && (!plan.hdr || (opts.hwHevc10 && HW_HEVC_10BIT.includes(opts.hwHevc))) ? opts.hwHevc : null;
+  const hw = !hevcOut && opts.hwEncoder ? opts.hwEncoder : null;
+  if (hevcHw) {
+    const tags = plan.hdr ? ["-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", trc] : ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
+    video0.splice(0, video0.length, ...hwHevcArgs(hevcHw, { width: plan.width, height: plan.height, fps: plan.fps, best, tenBit: !!plan.hdr, bitrateMbps: plan.bitrate ?? null, rate: R, gop }), ...tags);
+  } else if (hw) {
+    const v = hwVideoArgs(hw, { width: plan.width, height: plan.height, fps: plan.fps, preview, best, bitrateMbps: plan.bitrate ?? null, rate: R, gop });
     video0.splice(0, video0.length, ...v);
   }
   // Phase 12: a bitrate the export asks for, in place of constant quality (peaks allowed to 1.5x).

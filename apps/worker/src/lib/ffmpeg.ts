@@ -205,6 +205,21 @@ export async function silences(input: string, signal?: AbortSignal): Promise<{ s
  * integrated loudness and true peak. The after-render check compares this with the edit. Times out after
  * `timeoutMs` and then throws, so a stuck measurement never holds the render.
  */
+/** A file's measurement from a log its computer wrote (the measuring run's stderr) and its stream lengths, read where
+ *  it is (a link: only its header is fetched). A final made on the user's computer is never downloaded for it. */
+export async function measureFromLog(input: string, log: string, signal?: AbortSignal): Promise<Omit<FileMeasure, "graphics">> {
+  const { stdout } = await run("ffprobe", ["-v", "error", "-print_format", "json", "-show_entries", "stream=codec_type,duration:format=duration", input], { signal });
+  const j = JSON.parse(stdout) as { streams?: { codec_type?: string; duration?: string }[]; format?: { duration?: string } };
+  const len = (type: string) => { const st = (j.streams || []).find((x) => x.codec_type === type); const n = Number(st?.duration ?? (st ? j.format?.duration : NaN)); return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : null; };
+  const videoSeconds = len("video"), audioSeconds = len("audio");
+  return { videoSeconds, audioSeconds, ...parseMeasureLog(log, audioSeconds ?? videoSeconds ?? 0) };
+}
+
+/** The measuring run a computer makes of its own output (audio only, as for a final): its stderr is the log. */
+export function measureArgs(input: string): string[] {
+  return ["-hide_banner", "-nostdin", "-nostats", "-i", input, "-vn", "-af", "silencedetect=noise=-45dB:d=0.15,ebur128=peak=true", "-f", "null", "-"];
+}
+
 export async function measureFile(input: string, o: { signal?: AbortSignal; timeoutMs: number; picture?: boolean }): Promise<Omit<FileMeasure, "graphics">> {
   const { stdout } = await run("ffprobe", ["-v", "error", "-print_format", "json", "-show_entries", "stream=codec_type,duration:format=duration", input], { signal: o.signal });
   const j = JSON.parse(stdout) as { streams?: { codec_type?: string; duration?: string }[]; format?: { duration?: string } };

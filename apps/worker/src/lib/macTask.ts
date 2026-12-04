@@ -20,8 +20,11 @@ export const MAC_FEATURES = ["ass", "lut3d", "zscale", "tonemap", "vidstabtransf
 /** A render that cannot be handed to the Mac as it is (the cloud makes it); the message says why, for the log. */
 export class NotForMac extends Error {}
 
-export type MacRun = { args: string[]; graph?: string; seconds?: number };
-export type MacOut = { path: string; key: string; type: string; save?: string };
+/** stage: runs that share one (next to each other) may run at the same time, on an app that can ("parallel-runs"). */
+/** log: its stderr is written to this file (an output); optional: a failure is not the render's (an app reporting
+ *  "stderr-log" knows both). */
+export type MacRun = { args: string[]; graph?: string; seconds?: number; stage?: number; log?: string; optional?: boolean };
+export type MacOut = { path: string; key: string; type: string; save?: string; optional?: boolean };
 
 const words = (s: string) => new Set(s.match(/[A-Za-z0-9._/-]+/g) ?? []);
 const isText = (b: Buffer) => !b.subarray(0, 8192).includes(0) && !/�/.test(b.subarray(0, 8192).toString("utf8"));
@@ -70,7 +73,7 @@ export async function macTaskFor(o: {
   /** The only computer that may take it (its id). */
   deviceId?: string | null;
   renderId: string; userId: string; kind: string; label: string; dir: string; fontsDir?: string;
-  runs: MacRun[]; outputs: MacOut[]; driveSource?: { path: string; fileId: string; version?: string } | null;
+  runs: MacRun[]; outputs: MacOut[]; parallel?: number; driveSource?: { path: string; fileId: string; version?: string; size?: number } | null;
   /** Files here that stand for originals kept on the user's Mac (their preview copies): the Mac reads the original. */
   macSources?: Map<string, { videoId: string; size: number }>;
 }): Promise<{ spec: MacTaskSpec; temps: string[] }> {
@@ -86,9 +89,10 @@ export async function macTaskFor(o: {
   // Longest first, so a path is never cut by a shorter one inside it.
   const swaps: [string, string][] = [...ext.entries(), [dir + "/", ""] as [string, string], ...(o.fontsDir ? [[o.fontsDir.replace(/\/+$/, ""), "fonts"] as [string, string]] : [])].sort((a, b) => b[0].length - a[0].length);
   const rewrite = (s: string) => swaps.reduce((acc, [from, to]) => acc.split(from).join(to), s);
-  const runs = o.runs.map((r) => ({ args: r.args.map(rewrite), ...(r.graph != null ? { graph: rewrite(r.graph) } : {}), ...(r.seconds != null ? { seconds: r.seconds } : {}) }));
+  const runs = o.runs.map((r) => ({ args: r.args.map(rewrite), ...(r.graph != null ? { graph: rewrite(r.graph) } : {}), ...(r.seconds != null ? { seconds: r.seconds } : {}), ...(r.stage != null ? { stage: r.stage } : {}), ...(r.log ? { log: rewrite(r.log) } : {}), ...(r.optional ? { optional: true } : {}) }));
   // Nothing may still point into this machine.
   for (const r of runs) {
+    if (r.log && !NAME_OK.test(r.log)) throw new NotForMac("a run's log is outside the render");
     for (const a of r.args) if (a.startsWith("/") || a.startsWith("~") || a.split("/").includes("..")) throw new NotForMac(`an argument still names a path here (${a.slice(0, 80)})`);
     if (r.graph && (r.graph.includes(dir) || r.graph.includes("/tmp/") || (o.fontsDir && r.graph.includes(o.fontsDir)))) throw new NotForMac("the filter graph still names a path here");
   }
@@ -124,7 +128,7 @@ export async function macTaskFor(o: {
     const origin = originOf(path);
     const local = o.macSources?.get(path);
     if (local) inputs.set(name, { name, local: { videoId: local.videoId, size: local.size } });
-    else if (o.driveSource && o.driveSource.path === path) inputs.set(name, { name, drive: { fileId: o.driveSource.fileId, ...(o.driveSource.version ? { version: o.driveSource.version } : {}) }, size });
+    else if (o.driveSource && o.driveSource.path === path) inputs.set(name, { name, drive: { fileId: o.driveSource.fileId, ...(o.driveSource.version ? { version: o.driveSource.version } : {}) }, size: o.driveSource.size ?? size });
     // A graphic's recording is the task's own copy (made inside storage: nothing goes up): its recordings are dropped
     // the moment its code changes, and a Mac that fetched the old one after that got a 404 and lost the render.
     else if (!body && origin && (origin.size == null || origin.size === size) && origin.key.startsWith(PREFIX.graphics)) {
@@ -146,13 +150,13 @@ export async function macTaskFor(o: {
   // What the runs make: in the job's folder, named in a run, uploaded by the Mac to the render's own key.
   const outputs = o.outputs.map((x) => {
     const name = relative(dir, x.path);
-    if (!NAME_OK.test(name) || !runs.some((r) => r.args.includes(name))) throw new NotForMac(`the output ${basename(x.path)} is not made by a run`);
-    return { name, key: x.key, type: x.type, ...(x.save ? { save: x.save } : {}) };
+    if (!NAME_OK.test(name) || !runs.some((r) => r.args.includes(name) || r.log === name)) throw new NotForMac(`the output ${basename(x.path)} is not made by a run`);
+    return { name, key: x.key, type: x.type, ...(x.save ? { save: x.save } : {}), ...(x.optional ? { optional: true } : {}) };
   });
   const spec: MacTaskSpec = {
     renderId: o.renderId, userId: o.userId, kind: o.kind, label: o.label, ...(o.deviceId ? { deviceId: o.deviceId } : {}),
     inputs: Array.from(inputs.values()), ...(usesFonts && o.fontsDir ? { fonts: await fontsFor(o.fontsDir) } : {}),
-    commands: runs, outputs, needs: needsOf(o.runs), stallSec: 120,
+    commands: runs, outputs, needs: needsOf(o.runs), stallSec: 120, ...(o.parallel && o.parallel > 1 ? { parallel: o.parallel } : {}),
   };
   return { spec, temps };
 }
@@ -166,7 +170,7 @@ export type MacNot = { ok: false; why: string };
  */
 export async function runOnMac(spec: MacTaskSpec, o: {
   signal: AbortSignal; onClaim: (device: string | null, platform: "mac" | "windows") => void; onDownload: (frac: number) => void;
-  onRender: (cmd: number, seconds: number) => void; onUpload: (frac: number) => void; pollMs?: number;
+  onRender: (cmd: number, seconds: number, sum?: number) => void; onUpload: (frac: number) => void; pollMs?: number;
   /** "Mac" or "PC", for the reasons it gives. */
   machine?: string;
 }): Promise<MacDone | MacNot> {
@@ -189,7 +193,7 @@ export async function runOnMac(spec: MacTaskSpec, o: {
       if (Date.now() - v.run.at > MAC_QUIET_MS) { await stopMacTask(id, "quiet"); return { ok: false, why: `${your} stopped answering` }; }
       if (v.run.phase === "download") o.onDownload(v.run.frac ?? 0);
       else if (v.run.phase === "upload") o.onUpload(v.run.frac ?? 0);
-      else o.onRender(v.run.cmd ?? 0, v.run.seconds ?? 0);
+      else o.onRender(v.run.cmd ?? 0, v.run.seconds ?? 0, v.run.sum);
     }
     await new Promise((r) => setTimeout(r, o.pollMs ?? 500));
   }

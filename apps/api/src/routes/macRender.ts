@@ -22,7 +22,7 @@ export default async function macRender(app: FastifyInstance) {
   app.post("/desktop/tasks/:id/progress", { config: { rateLimit: { max: 300, timeWindow: "1 minute" } } }, async (req, reply) => {
     const id = idOf(req);
     const b = (req.body ?? {}) as MacReport;
-    const r = id ? await reportMacTask(id, tokenOf(req), { phase: b.phase, frac: Number(b.frac), cmd: Number(b.cmd), seconds: Number(b.seconds) }) : null;
+    const r = id ? await reportMacTask(id, tokenOf(req), { phase: b.phase, frac: Number(b.frac), cmd: Number(b.cmd), seconds: Number(b.seconds), sum: b.sum == null ? null : Number(b.sum) }) : null;
     return r ?? gone(reply);
   });
   app.post("/desktop/tasks/:id/done", async (req, reply) => {

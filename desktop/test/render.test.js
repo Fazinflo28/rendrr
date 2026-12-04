@@ -248,3 +248,61 @@ test("a final Downloads will not take (the user said no to the Mac's question) g
   assert.deepEqual(got.reports.filter((x) => x.what === "done").at(-1).body.saved, null);
   assert.equal(await keepCopy(path.join(tmp, "clip.mp4"), "c.mp4", [null, refused]), null);
 });
+
+test("a long export's pieces (one stage) are made at the same time, the progress says their seconds together, and they join", async () => {
+  const piece = (n, a) => ({ args: ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-ss", String(a), "-t", "1", "-i", "source", "-an", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-progress", "pipe:1", "-nostats", `piece-${n}.mov`], seconds: 1, stage: 1 });
+  const list = "file 'piece-0.mov'\nfile 'piece-1.mov'\nfile 'piece-2.mov'\n";
+  const t = task({
+    id: "22222222-2222-3333-4444-555555555555", parallel: 3,
+    inputs: [{ name: "source", url: `${base}/files/clip.mp4`, size: size("clip.mp4"), cache: "proxies/u/v.mp4#etag1" }, { name: "pieces.txt", data: Buffer.from(list).toString("base64") }],
+    fonts: [],
+    commands: [
+      { args: ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-i", "source", "-vn", "-c:a", "pcm_s16le", "-ar", "48000", "-progress", "pipe:1", "-nostats", "sound.wav"], stage: 1 },
+      piece(0, 0), piece(1, 1), piece(2, 2),
+      { args: ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-f", "concat", "-i", "pieces.txt", "-i", "sound.wav", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", "out.mp4"] },
+    ],
+    outputs: [{ name: "out.mp4", url: `${base}/up/finals/u/p/r2.mp4`, type: "video/mp4" }],
+  });
+  const before = got.reports.length;
+  const r = await runTask(t, opts());
+  assert.equal(r.ok, true, r.error);
+  const put = got.puts["/up/finals/u/p/r2.mp4"];
+  fs.writeFileSync(path.join(tmp, "joined.mp4"), put.body);
+  const probe = (() => { try { execFileSync(FFMPEG, ["-hide_banner", "-i", path.join(tmp, "joined.mp4")], { stdio: "pipe" }); } catch (e) { return String(e.stderr); } return ""; })();
+  assert.match(probe, /Duration: 00:00:0(2\.9|3\.0)/, "three 1 s pieces joined");
+  assert.match(probe, /Audio: aac/);
+  const sums = got.reports.slice(before).filter((x) => x.what === "progress" && x.body.sum != null).map((x) => x.body.sum);
+  assert.ok(sums.length > 0 && Math.max(...sums) <= 3.0001, "the stage's seconds together, never past its pieces");
+});
+
+test("stages: runs next to each other with the same stage go together; the rest alone", () => {
+  const { stages } = require("../render");
+  const g = stages([{ args: [] }, { args: [], stage: 1 }, { args: [], stage: 1 }, { args: [] }, { args: [], stage: 1 }]);
+  assert.deepEqual(g.map((x) => x.map(([k]) => k)), [[0], [1, 2], [3], [4]]);
+});
+
+test("a final measured here: its stderr kept as a log and uploaded with its check frame; a failing optional run leaves only its file out", async () => {
+  const t = task({
+    id: "33333333-2222-3333-4444-555555555555",
+    inputs: [{ name: "source", url: `${base}/files/clip.mp4`, size: size("clip.mp4") }],
+    fonts: [],
+    commands: [
+      { args: ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-t", "1", "-i", "source", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "out.mp4"] },
+      { args: ["-hide_banner", "-nostdin", "-nostats", "-i", "out.mp4", "-vn", "-af", "silencedetect=noise=-45dB:d=0.15,ebur128=peak=true", "-f", "null", "-"], log: "measure.log", optional: true },
+      { args: ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5", "-i", "out.mp4", "-frames:v", "1", "-vf", "scale=320:-2", "mf0.jpg"], optional: true },
+      { args: ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", "nothing-here.mp4", "mf1.jpg"], optional: true },
+    ],
+    outputs: [
+      { name: "out.mp4", url: `${base}/up/finals/u/p/r3.mp4`, type: "video/mp4" },
+      { name: "measure.log", url: `${base}/up/finals/u/p/r3-measure.log`, type: "text/plain", optional: true },
+      { name: "mf0.jpg", url: `${base}/up/finals/u/p/r3-f0.jpg`, type: "image/jpeg", optional: true },
+      { name: "mf1.jpg", url: `${base}/up/finals/u/p/r3-f1.jpg`, type: "image/jpeg", optional: true },
+    ],
+  });
+  const r = await runTask(t, opts());
+  assert.equal(r.ok, true, r.error);
+  assert.match(String(got.puts["/up/finals/u/p/r3-measure.log"].body), /Summary:[\s\S]*I:\s+-?[\d.]+ LUFS/);
+  assert.ok(got.puts["/up/finals/u/p/r3-f0.jpg"].body.length > 100);
+  assert.equal(got.puts["/up/finals/u/p/r3-f1.jpg"], undefined);
+  assert.equal(r.outputs["mf1.jpg"], undefined);
+});
