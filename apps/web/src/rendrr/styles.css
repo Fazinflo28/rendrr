@@ -173,8 +173,8 @@ button.chip.neutral:hover { color: var(--ink); background: var(--raised-strong);
 .nav.on { background: transparent; color: var(--accent); }
 .side .spacer { flex: 1; }
 .side .plan { padding: var(--s4); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-card); display: flex; flex-direction: column; align-items: flex-start; }
-.top { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s8) 0 20px; background: var(--panel); border-bottom: 1px solid var(--hair); min-width: 0; }
-.top .logo { margin: 0; padding: 0 4px 0 2px; flex: none; margin-right: 6px; color: var(--ink); }
+.top { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s8) 0 16px; background: var(--panel); border-bottom: 1px solid var(--hair); min-width: 0; }
+.top .logo { margin: 0; padding: 0; flex: none; margin-right: 2px; color: var(--ink); }
 /* The app icon (logo.js AppIcon): the lime mark on the dark rounded square, a hairline so it reads on dark panels. */
 .appicon { display: block; flex: none; border-radius: 20%; box-shadow: 0 0 0 1px var(--hair-strong); }
 .top .logo { border-radius: 9px; }
@@ -1632,7 +1632,10 @@ input.swatch { width: 32px; height: 28px; padding: 0; border: none; background: 
 /* Mac app (desktop/): the window has no title bar, so its three window buttons sit in the top-left of the top bar.
    The app adds html.desktop; the top bars leave room for the buttons and drag the window, their buttons stay clickable.
    #root is at full size on a wide window, so 108px is 108 screen pixels (86 at the narrowest 80%): the buttons end at 70. */
-html.desktop .top, html.desktop .editor .ed-top { padding-left: 108px; -webkit-app-region: drag; }
+html.desktop .top, html.desktop .editor .ed-top { padding-left: 92px; -webkit-app-region: drag; }
+/* With the launch strip on top, the window buttons sit in the strip, so the logo goes to the very left. */
+html.desktop:not(.desktop-win):has(.pstrip:not(.gone)) .top { padding-left: 16px; }
+html.desktop .pstrip { -webkit-app-region: drag; } html.desktop .pstrip button { -webkit-app-region: no-drag; }
 html.desktop .top *, html.desktop .editor .ed-top * { -webkit-app-region: no-drag; }
 html.desktop .top > .grow, html.desktop .editor .ed-top > .grow { -webkit-app-region: drag; }
 html.desktop.desktop-full .top, html.desktop.desktop-full .editor .ed-top { padding-left: 20px; }
@@ -2570,3 +2573,23 @@ html:has(#render-pop-show) .runs { bottom: 66px; }
 @keyframes cc-pulse { 0%, 100% { box-shadow: 0 0 8px rgba(189,232,21,.2); } 50% { box-shadow: 0 0 20px rgba(189,232,21,.55); } }
 @media (prefers-reduced-motion: reduce) { .cc, .cc *, .cc-in { animation-duration: .01s !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; } }
 @media (max-width: 480px) { .cc { padding: 28px 20px 20px; } }
+
+/* Assets: denser tiles (more per row), and the Videos tab laid out like the other tabs (same header, spacing). */
+.mkp .ax-main .ax-sub { margin-bottom: 18px; }
+.mkp .ax-main .ax-sub + .ax-lbl { margin-top: 6px; }
+.mkp .ax-main .axa-g { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.mkp .ax-main .axf-g { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.mkp .ax-main .as-pane.lib { display: flex; flex-direction: column; gap: 0; }
+.as-pane.lib .lib-crumbs { margin-bottom: 6px; }
+.as-pane.lib .lib-head h2 { min-width: 0; }
+.as-pane.lib .lib-head .lib-name { font-size: 26px; color: var(--ink); font-weight: 600; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.as-pane.lib .lib-fico { width: 36px; height: 36px; align-self: center; }
+.mkp .ax-main .as-pane.lib .ax-lbl { margin: 0 0 10px; display: block; }
+.as-pane.lib #lib-folders { margin-bottom: 22px; }
+.as-pane.lib .grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.as-pane.lib .vcard .meta, .as-pane.lib .vcard .row { min-width: 0; }
+.as-pane.lib .lfgrid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.as-pane.lib #folder-actions { margin: 16px 0 18px; }
+.as-pane.lib > .ax-h + .bulk, .as-pane.lib > .ax-h + .ax-sub { margin-top: 6px; }
+.as-pane.lib .pickbar { margin-bottom: 14px; }
+@media (max-width: 900px) { .mkp .ax-main .axa-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } .as-pane.lib .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -20,7 +20,7 @@ html, body { background: #08090a; }
 .px:hover { background: rgba(0,0,0,.08); }
 
 /* ---------- header ---------- */
-.top { padding: 0 20px; gap: 6px; background: var(--panel); border-bottom: 1px solid rgba(255,255,255,.06); }
+.top { padding: 0 20px 0 16px; gap: 6px; background: var(--panel); border-bottom: 1px solid rgba(255,255,255,.06); }
 .top .logo { margin: 0 4px 0 0; padding: 0; border-radius: 9px; }
 .top .logo .appicon { display: block; }
 header.top > .grow { flex: 1 1 auto; }
