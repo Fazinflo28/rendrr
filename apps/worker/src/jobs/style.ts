@@ -36,8 +36,10 @@ export async function styleJob(ctx: Ctx) {
   const a = v.analysis;
   const words = allWords((a?.transcript as unknown as Transcript) || []).map((w) => ({ t: w.t, end: w.end ?? w.t + 0.3, w: w.text }));
   const breakdown = (a?.breakdown as unknown as Breakdown | null) ?? null;
-  // The cuts: the breakdown's shots (one per scene), else the scene cuts measured at upload.
-  const cuts = breakdown?.shots?.length ? breakdown.shots.slice(1).map((s) => s.start) : ((a?.sceneCuts as unknown as number[]) || []);
+  // The cuts: the breakdown's shots (one per scene), else the scene cuts measured at upload, put on their frames by
+  // python/frame_match.py (HyperFrames' cuts: every frame, punch-ins and jump cuts too, flashes and whips told apart).
+  const found = breakdown?.shots?.length ? breakdown.shots.slice(1).map((s) => s.start) : ((a?.sceneCuts as unknown as number[]) || []);
+  const cuts = await exactCuts(ctx, proxy, found);
   const audio = (a?.audio as unknown as DeepAudio | null) ?? null;
   const speech = audio?.speech?.length ? audio.speech : words.map((w) => [w.t, w.end]);
   await writeFile(join(ctx.dir, "cuts.json"), JSON.stringify(cuts));
@@ -94,4 +96,23 @@ export async function styleJob(ctx: Ctx) {
 /** The job failed for good: get_style says why. */
 export async function styleFailed(styleFileId: string, message: string) {
   await prisma.styleFile.update({ where: { id: styleFileId }, data: { status: "failed", error: message.slice(0, 500) }, select: { id: true } }).catch(() => {});
+}
+
+/** The cuts on their frames: frame_match.py's every cut, and each earlier-found cut it has none near (a slow
+ *  dissolve, which changes too little a frame to read as a cut) kept as it was. Its flashes and whips are not cuts.
+ *  Best effort: without it, the cuts as found. */
+async function exactCuts(ctx: Ctx, proxy: string, found: number[]): Promise<number[]> {
+  const out = join(ctx.dir, "exact-cuts.json");
+  try {
+    await run(PYTHON, [join(HERE, "../../python/frame_match.py"), "cuts", "--video", proxy, "--out", out], { signal: ctx.signal });
+  } catch (e) {
+    if (ctx.signal.aborted) throw e;
+    console.warn(`[style] frame-exact cuts failed, keeping the cuts as found: ${(e as Error).message.slice(0, 200)}`);
+    return found;
+  }
+  const r = JSON.parse(await readFile(out, "utf8")) as { fps: number; cuts: { t: number }[]; notCuts: { t: number }[] };
+  const exact = r.cuts.map((c) => c.t);
+  const near = (t: number, xs: number[], s: number) => xs.some((x) => Math.abs(x - t) <= s);
+  const kept = found.filter((t) => !near(t, exact, 0.25) && !near(t, r.notCuts.map((n) => n.t), 2 / r.fps));
+  return [...exact, ...kept].sort((x, y) => x - y);
 }

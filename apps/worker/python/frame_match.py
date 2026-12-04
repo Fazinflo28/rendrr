@@ -1,0 +1,528 @@
+"""Frame-exact cuts and a frame-by-frame match score: Rendrr's port of HyperFrames' measuring tools.
+
+Ported from HyperFrames (github.com/heygen-com/hyperframes, Apache License 2.0, Copyright HeyGen):
+packages/cli/src/measure/cuts.ts (cuts from the frame-to-frame difference, each told apart from a light flash, a
+whip or a fast move) and packages/cli/src/measure/diff.ts (SSIM for the whole frame and each cell of a 4x4 grid,
+the worst moments with their worst cell, cells the original fills that the other leaves flat, the sound's offset).
+Changed for Rendrr: numpy in place of ffmpeg's ssim filter (luma SSIM on 8x8 windows), streamed pair by pair.
+
+Usage:
+  frame_match.py cuts --video <file|url> [--from A --to B] --out <cuts.json>
+      Every cut on its frame (the video's own rate), and the changes that are not new shots (flash, fast).
+  frame_match.py score --ref <file|url> --clone <file|url> --ref-from A --ref-to B --clone-from C --fps F --out <dir>
+      The clone against the reference over the window, frame by frame: writes match.json and worst-N.jpg.
+"""
+import argparse, json, os, subprocess, sys
+import numpy as np
+
+# ---------------------------------------------------------------------------------------------
+# Reading frames
+# ---------------------------------------------------------------------------------------------
+def probe(src):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate:stream_side_data=rotation:format=duration", "-of", "json", src],
+                         capture_output=True, text=True, check=True).stdout
+    j = json.loads(out)
+    v = next((s for s in j.get("streams", []) if s.get("codec_type") == "video"), {})
+    w, h = int(v.get("width") or 0), int(v.get("height") or 0)
+    for sd in v.get("side_data_list") or []:
+        if abs(int(sd.get("rotation", 0))) % 180 == 90:
+            w, h = h, w
+    num, _, den = (v.get("r_frame_rate") or "30/1").partition("/")
+    fps = float(num) / float(den or 1) if float(den or 1) else 30.0
+    audio = any(s.get("codec_type") == "audio" for s in j.get("streams", []))
+    return {"w": w, "h": h, "fps": fps if 1 <= fps <= 240 else 30.0, "seconds": float((j.get("format") or {}).get("duration") or 0), "audio": audio}
+
+
+def reader(src, start, seconds, vf, w, h, gray=True):
+    """A generator of frames (w x h, grey or RGB) of src from start for seconds, after the filters vf."""
+    cmd = ["ffmpeg", "-v", "error", "-ss", f"{max(0.0, start):.3f}", "-i", src, "-t", f"{max(0.04, seconds):.3f}",
+           "-an", "-vf", f"{vf},format={'gray' if gray else 'rgb24'}", "-f", "rawvideo", "-"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    size = w * h * (1 if gray else 3)
+    try:
+        while True:
+            buf = p.stdout.read(size)
+            if len(buf) < size:
+                break
+            a = np.frombuffer(buf, np.uint8)
+            yield a.reshape(h, w) if gray else a.reshape(h, w, 3)
+    finally:
+        p.stdout.close()
+        p.wait()
+
+
+# ---------------------------------------------------------------------------------------------
+# Cuts (cuts.ts)
+# ---------------------------------------------------------------------------------------------
+SIG_W, SIG_H = 64, 36
+CUT_LEVEL, CUT_RATIO = 12, 4
+SOFT_LEVEL, SOFT_RATIO, SOFT_ALONE = 10, 8, 4
+CONFIRM_LEVEL, CONFIRM_SHARE = 6, 0.5
+NEIGHBOURS = 12
+HELD_CHANGE, MIN_MOVING_BURSTS, HELD_SHARE, HELD_RATIO = 0.5, 4, 0.6, 3
+MAX_CUT_FRAMES, FLASH_FRAMES, RETURNED, SAME_TONES, IN_MOTION = 3, 4, 0.4, 0.8, 0.3
+EXIT_LOOKBACK, EXIT_PIXEL_CHANGE, EXIT_EDGE_MARGIN, EXIT_SIDE_TOLERANCE = 5, 16, 1, 2
+
+
+def signatures(src, start, seconds, fps=None):
+    """Every frame as SIG_W x SIG_H grey levels (at fps when given, else the video's own rate)."""
+    vf = (f"fps={fps}," if fps else "") + f"scale={SIG_W}:{SIG_H}:flags=area"
+    return [f.astype(np.int16).ravel() for f in reader(src, start, seconds, vf, SIG_W, SIG_H)]
+
+
+def mad(a, b):
+    return float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean())
+
+
+def frame_changes(frames):
+    return [0.0] + [mad(frames[i - 1], frames[i]) for i in range(1, len(frames))]
+
+
+def _median(v):
+    s = sorted(v)
+    return s[len(s) // 2] if s else 0.0
+
+
+def _neighbours(d, i, end=None):
+    end = i + 1 if end is None else end
+    return d[max(1, i - NEIGHBOURS):i] + d[end:end + NEIGHBOURS]
+
+
+def _moving(around):
+    return [x for x in around if x >= HELD_CHANGE]
+
+
+def _is_held(around):
+    """Animation on twos: the picture moves and holds in turn, so the median reads as no motion at all."""
+    bursts = [x for k, x in enumerate(around) if x >= HELD_CHANGE and (around[k - 1] if k else 0) < HELD_CHANGE]
+    return len(bursts) >= MIN_MOVING_BURSTS and len(_moving(around)) <= HELD_SHARE * len(around)
+
+
+def _typical(around):
+    return max(1.0, _median(_moving(around) if _is_held(around) else around))
+
+
+def cuts_in(d):
+    hits = []
+    for i in range(1, len(d)):
+        around = _neighbours(d, i)
+        ratio = HELD_RATIO if _is_held(around) else CUT_RATIO
+        if d[i] >= CUT_LEVEL and d[i] >= ratio * _typical(around):
+            hits.append({"frame": i, "change": d[i]})
+            continue
+        alone = d[i] >= SOFT_ALONE * max([0.0] + around)
+        if d[i] >= SOFT_LEVEL and d[i] >= SOFT_RATIO * max(1.0, _median(around)) and alone:
+            hits.append({"frame": i, "change": d[i], "soft": True})
+    out = []
+    for h in hits:
+        last = out[-1] if out else None
+        if last and h["frame"] == last["frame"] + last["frames"]:
+            last["frames"] += 1
+            last["change"] = max(last["change"], h["change"])
+            if not h.get("soft"):
+                last.pop("soft", None)
+        else:
+            c = {"frame": h["frame"], "frames": 1, "change": h["change"]}
+            if h.get("soft"):
+                c["soft"] = True
+            out.append(c)
+    return out
+
+
+def _tones(f):
+    return np.bincount((f >> 4).astype(np.int64), minlength=16)[:16] / len(f)
+
+
+def _shared_tones(a, b):
+    return float(np.minimum(_tones(a), _tones(b)).sum())
+
+
+_CX, _CY = (SIG_W - 1) / 2, (SIG_H - 1) / 2
+_XS, _YS = np.arange(SIG_W), np.arange(SIG_H)
+
+
+def _moved(f, s, dx, dy):
+    sx = np.clip(np.round((_XS - _CX - dx) / s + _CX), 0, SIG_W - 1).astype(int)
+    sy = np.clip(np.round((_YS - _CY - dy) / s + _CY), 0, SIG_H - 1).astype(int)
+    return f.reshape(SIG_H, SIG_W)[sy][:, sx].ravel()
+
+
+def _moved_change(before, after):
+    least = mad(before, after)
+    s = 0.8
+    while s <= 1.25 + 1e-9:
+        for dx in range(-6, 7):
+            for dy in range(-4, 5):
+                least = min(least, mad(_moved(before, s, dx, dy), after))
+        s += 0.025
+    return least
+
+
+def _is_move(frames, d, c, end):
+    """A camera move peaking past a cut's level: the frames on both sides move too, and the frame before, zoomed or
+    shifted, nearly gives the one after."""
+    in_motion = min(d[c["frame"] - 1] if c["frame"] - 1 < len(d) else 0, d[end] if end < len(d) else 0) >= IN_MOTION * c["change"]
+    return in_motion and _moved_change(frames[c["frame"] - 1], frames[end - 1]) < RETURNED * c["change"]
+
+
+def _margins(frame, settled):
+    ys, xs = np.nonzero((np.abs(frame - settled) >= EXIT_PIXEL_CHANGE).reshape(SIG_H, SIG_W))
+    if not len(xs):
+        return None
+    return [int(ys.min()), SIG_W - 1 - int(xs.max()), SIG_H - 1 - int(ys.max()), int(xs.min())]
+
+
+def _is_edge_exit(frames, d, cut):
+    """Something leaving the frame across an edge, not a new shot."""
+    end = cut["frame"] + cut["frames"]
+    if cut["frame"] < EXIT_LOOKBACK or end + 1 >= len(frames) or (d[end + 2] if end + 2 < len(d) else float("inf")) > HELD_CHANGE:
+        return False
+    settled = frames[end + 1]
+    approach, before, first, nxt = (_margins(frames[k], settled) for k in (cut["frame"] - EXIT_LOOKBACK, cut["frame"] - 1, cut["frame"], cut["frame"] + 1))
+    if not (approach and before and first and nxt):
+        return False
+    for edge in range(4):
+        opp = (edge + 2) % 4
+        clipped = approach[edge] > EXIT_EDGE_MARGIN and before[edge] <= EXIT_EDGE_MARGIN and first[edge] <= EXIT_EDGE_MARGIN and nxt[edge] <= EXIT_EDGE_MARGIN
+        receding = approach[opp] < before[opp] < first[opp] < nxt[opp]
+        stable = all(before[s] > EXIT_EDGE_MARGIN and all(abs(r[s] - before[s]) <= EXIT_SIDE_TOLERANCE for r in (approach, first, nxt)) for s in ((edge + 1) % 4, (edge + 3) % 4))
+        if clipped and receding and stable:
+            return True
+    return False
+
+
+def _kind(frames, d, cut):
+    end = cut["frame"] + cut["frames"]
+    if cut["frames"] > MAX_CUT_FRAMES:
+        before = frames[cut["frame"] - 1]
+        keeps = all(_shared_tones(before, f) >= SAME_TONES for f in frames[cut["frame"]:end + 1])
+        return "fast" if _is_held(_neighbours(d, cut["frame"], end)) or keeps else None
+
+    def back(a, b):
+        return 0 <= a < len(frames) and 0 <= b < len(frames) and mad(frames[a], frames[b]) < RETURNED * cut["change"]
+    if any(back(cut["frame"] - 1, end - 1 + k) or back(cut["frame"] - k, end) for k in range(1, FLASH_FRAMES + 1)):
+        return "flash"
+    return "fast" if end < len(frames) and _is_move(frames, d, cut, end) else None
+
+
+def classified_cuts(frames):
+    """Every change that reads as a cut, each marked a flash or a fast move when it is not a new shot."""
+    d = frame_changes(frames)
+    out = []
+    for cut in cuts_in(d):
+        kind = _kind(frames, d, cut)
+        if kind:
+            out.append({**cut, "kind": kind})
+        elif _is_edge_exit(frames, d, cut):
+            prev = out[-1] if out else None
+            if prev and prev.get("kind") == "fast" and prev["frame"] + prev["frames"] >= cut["frame"] - 1:
+                prev["frames"] = cut["frame"] + cut["frames"] - prev["frame"]
+                prev["change"] = max(prev["change"], cut["change"])
+            else:
+                out.append({**cut, "kind": "fast"})
+        else:
+            out.append(cut)
+    return out, d
+
+
+def confirms_cut(d, cut):
+    """A clear change within a frame of the cut, though maybe under a cut's thresholds (a soft cut is near the line)."""
+    for i in (cut["frame"] - 1, cut["frame"], cut["frame"] + 1):
+        if 1 <= i < len(d) and d[i] >= max(CONFIRM_LEVEL, CONFIRM_SHARE * cut["change"]) and d[i] >= CUT_RATIO * _typical(_neighbours(d, i)):
+            return True
+    return False
+
+
+def frame_time(k, fps):
+    """A frame's start on the clock, rounded down to the millisecond (frame 83 at 30 fps is 2.766, not 2.767)."""
+    return int(k / fps * 1000) / 1000
+
+
+def cmd_cuts(a):
+    info = probe(a.video)
+    to = min(a.to, info["seconds"]) if a.to and info["seconds"] else (a.to or info["seconds"])
+    fps = info["fps"]
+    frames = signatures(a.video, a.frm, max(0.04, to - a.frm))
+    found, _ = classified_cuts(frames)
+    t = lambda k: round(a.frm + frame_time(k, fps), 3)
+    res = {"fps": round(fps, 3), "frames": len(frames), "from": a.frm, "to": round(to, 3),
+           "cuts": [{"t": t(c["frame"]), "frame": c["frame"], "frames": c["frames"], "change": round(c["change"], 1), **({"soft": True} if c.get("soft") else {})} for c in found if not c.get("kind")],
+           "notCuts": [{"t": t(c["frame"]), "kind": c["kind"], "frames": c["frames"]} for c in found if c.get("kind")]}
+    json.dump(res, open(a.out, "w"))
+
+
+# ---------------------------------------------------------------------------------------------
+# The match score (diff.ts)
+# ---------------------------------------------------------------------------------------------
+GRID = 4
+MIN_MEAN, MIN_P05, MIN_CELL = 0.92, 0.85, 0.75
+WORST_GAP_S = 0.5
+MISSING_DETAIL, MISSING_KEEP, MISSING_FLAT, MISSING_MAX_SHARE = 8, 0.35, 4, 0.02
+SCORE_SHORT = 360  # the compared picture's short side
+C1, C2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
+
+
+def _box(x, k=8):
+    """The mean of every k x k window (valid positions), by summed-area table."""
+    s = np.pad(x, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+    return (s[k:, k:] - s[:-k, k:] - s[k:, :-k] + s[:-k, :-k]) / (k * k)
+
+
+def ssim_map(a, b):
+    a, b = a.astype(np.float64), b.astype(np.float64)  # summed areas need the precision
+    ma, mb = _box(a), _box(b)
+    va, vb, cov = _box(a * a) - ma * ma, _box(b * b) - mb * mb, _box(a * b) - ma * mb
+    return ((2 * ma * mb + C1) * (2 * cov + C2)) / ((ma * ma + mb * mb + C1) * (va + vb + C2))
+
+
+def cell_bounds(w, h):
+    cw, ch = w // GRID, h // GRID
+    return [((c % GRID) * cw, (c // GRID) * ch, cw, ch) for c in range(GRID * GRID)]
+
+
+def frame_scores(a, b, cells):
+    """Whole-frame SSIM and each cell's (row by row), from one SSIM map (each window counted in the cell it starts in)."""
+    m = ssim_map(a, b)
+    mh, mw = m.shape
+    per = [float(m[y:min(mh, y + ch), x:min(mw, x + cw)].mean()) for x, y, cw, ch in cells]
+    return float(m.mean()), per
+
+
+def spreads(f, cells):
+    return [float(f[y:y + ch, x:x + cw].std()) for x, y, cw, ch in cells]
+
+
+def coarse(f, k=8):
+    h, w = (f.shape[0] // k) * k, (f.shape[1] // k) * k
+    return f[:h, :w].reshape(h // k, k, w // k, k).mean((1, 3))
+
+
+def onset_curve(src, start):
+    """How the sound rises, every 10 ms over 20 s from start: where sounds begin."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, start):.3f}", "-i", src, "-vn", "-af", "aresample=async=1:first_pts=0",
+                          "-t", "20", "-ac", "1", "-ar", "8000", "-f", "f32le", "-"], capture_output=True).stdout
+    x = np.frombuffer(raw[:len(raw) // 4 * 4], np.float32)
+    n = len(x) // 80
+    if n < 2:
+        return np.zeros(0)
+    rms = np.sqrt((x[:n * 80].reshape(n, 80) ** 2).mean(1))
+    return np.maximum(0, rms - np.concatenate([[rms[0]], rms[:-1]]))
+
+
+def pearson(a, b):
+    if len(a) < 2 or a.std() == 0 or b.std() == 0:
+        return None
+    return float(np.corrcoef(a, b)[0, 1])
+
+
+def sound_offset(ref, ref_from, clone, clone_from, fps):
+    a, b = onset_curve(ref, ref_from), onset_curve(clone, clone_from)
+    if not len(a) or not len(b):
+        return {"offsetMs": None, "pass": True, "note": "one side has no sound to align"}
+    best = (-2.0, 0)
+    for lag in range(-50, 51):
+        n = min(len(a), len(b)) - abs(lag)
+        if n < 50:
+            continue
+        i, j = max(0, -lag), max(0, lag)
+        r = pearson(a[i:i + n], b[j:j + n])
+        if r is not None and r > best[0]:
+            best = (r, lag)
+    if best[0] <= 0.3:
+        return {"offsetMs": None, "match": round(best[0], 2), "pass": True, "note": "too few distinct sounds to align"}
+    off = best[1] * 10
+    return {"offsetMs": off, "match": round(best[0], 2), "pass": abs(off) <= 1000 / fps}
+
+
+def cut_report(ref, ref_from, seconds, clone, clone_from, fps):
+    """Both sides' cuts at the reference's frame rate, matched within a frame (diff.ts cutReport)."""
+    fa = signatures(ref, ref_from, seconds, fps)
+    fb = signatures(clone, clone_from, seconds, fps)
+    ca, da = classified_cuts(fa)
+    cb, db = classified_cuts(fb)
+    a = [c for c in ca if not c.get("kind")]
+    b = [c for c in cb if not c.get("kind")]
+    used, pairs = set(), []
+    t = lambda f: round(ref_from + frame_time(f, fps), 3)
+    for cut in a:
+        hit = next((g for g in b if g["frame"] not in used and abs(g["frame"] - cut["frame"]) <= 1), None)
+        if hit:
+            used.add(hit["frame"])
+            pairs.append({"ref": t(cut["frame"]), "render": t(hit["frame"]), "frames": hit["frame"] - cut["frame"]})
+        elif cut.get("soft") and confirms_cut(db, cut):
+            pairs.append({"ref": t(cut["frame"]), "render": t(cut["frame"]), "frames": 0})
+        else:
+            pairs.append({"ref": t(cut["frame"]), "render": None, "frames": None})
+    unmatched = [g for g in b if g["frame"] not in used and not (g.get("soft") and confirms_cut(da, g))]
+    # Yours' unmatched cuts that stand out from the original's own motion around them.
+    radius = max(1, round(fps / 4))
+    at_cut = lambda i: any(c["frame"] - 1 <= i <= c["frame"] + c["frames"] for c in a)
+    def motion(f):
+        lo = max(1, f - radius)
+        return max([0.0] + [x for k, x in enumerate(da[lo:f + radius + 1]) if not at_cut(lo + k)])
+    extra_cuts = [c for c in unmatched if c["change"] > 1.5 * motion(c["frame"])]
+    # A missing cut with an extra one within half a second: the same cut, early or late by some frames.
+    half = max(1, round(fps / 2))
+    for pr in pairs:
+        if pr["render"] is not None:
+            continue
+        f = round((pr["ref"] - ref_from) * fps)
+        near = min((c for c in extra_cuts if abs(c["frame"] - f) <= half), key=lambda c: abs(c["frame"] - f), default=None)
+        if near:
+            extra_cuts.remove(near)
+            pr.update({"render": t(near["frame"]), "frames": near["frame"] - f, "off": True})
+    missing = [pr["ref"] for pr in pairs if pr["render"] is None]
+    off = [pr for pr in pairs if pr.get("off")]
+    extra = [t(c["frame"]) for c in extra_cuts]
+    not_cuts = [{"t": t(c["frame"]), "kind": c["kind"]} for c in ca if c.get("kind")]
+    return {"reference": [t(c["frame"]) for c in a], "render": [t(c["frame"]) for c in b], "pairs": pairs,
+            "missing": missing, "extra": extra, "notCuts": not_cuts, "pass": not missing and not extra and not off}
+
+
+def _even(x):
+    return max(2, int(round(x / 2)) * 2)
+
+
+def worst_picture(ref, ref_from, clone, clone_from, i, fps, seconds, cell, ssim, path):
+    """The reference's frame and the clone's side by side, the worst cell boxed in red, and that cell of each at
+    full size below: frame i of each, read through the same fps filter as the score, so it is the frame scored."""
+    from PIL import Image, ImageDraw
+    info = probe(ref)
+    W, H = info["w"], info["h"]
+    def grab(src, start):
+        g = reader(src, start, seconds, f"fps={fps},select=eq(n\\,{i}),scale={W}:{H}:flags=bicubic", W, H, gray=False)
+        f = next(g, None)
+        g.close()
+        return f
+    A, B = grab(ref, ref_from), grab(clone, clone_from)
+    t_ref = round(ref_from + i / fps, 3)
+    if A is None or B is None:
+        return False
+    k = SCORE_SHORT / min(W, H)
+    x, y, cw, ch = (int(round(v / k)) for v in cell)
+    tw = 480
+    th = _even(tw * H / W)
+    top = Image.new("RGB", (tw * 2 + 12, th + 8), (24, 24, 24))
+    for n, f in enumerate((A, B)):
+        im = Image.fromarray(f).resize((tw, th))
+        d = ImageDraw.Draw(im)
+        s = tw / W
+        d.rectangle([x * s, y * s, (x + cw) * s - 1, (y + ch) * s - 1], outline=(255, 40, 40), width=3)
+        top.paste(im, (4 + n * (tw + 4), 4))
+    zw = tw
+    zh = _even(zw * ch / max(1, cw))
+    zoom = Image.new("RGB", (tw * 2 + 12, zh + 8), (24, 24, 24))
+    for n, f in enumerate((A, B)):
+        zoom.paste(Image.fromarray(np.ascontiguousarray(f[y:y + ch, x:x + cw])).resize((zw, zh)), (4 + n * (zw + 4), 4))
+    out = Image.new("RGB", (top.width, top.height + zoom.height + 24), (24, 24, 24))
+    out.paste(top, (0, 0))
+    out.paste(zoom, (0, top.height + 24))
+    d = ImageDraw.Draw(out)
+    d.text((6, top.height + 4), f"{t_ref:.3f}s reference | render   worst cell {ssim:.3f}", fill=(255, 255, 255))
+    out.save(path, quality=85)
+    return True
+
+
+def cmd_score(a):
+    ri, ci = probe(a.ref), probe(a.clone)
+    fps = a.fps
+    seconds = max(0.04, a.ref_to - a.ref_from)
+    k = SCORE_SHORT / max(1, min(ri["w"], ri["h"]))
+    w, h = _even(ri["w"] * k), _even(ri["h"] * k)
+    vf = f"fps={fps},scale={w}:{h}:flags=area"
+    cells = cell_bounds(w, h)
+    cw8, ch8 = max(1, w // 8), max(1, h // 8)
+    cells8 = cell_bounds(cw8, ch8)
+    whole, worst_cell, worst_at, cell_rows, struct, texture = [], [], [], [], [], []
+    for n, (A, B) in enumerate(zip(reader(a.ref, a.ref_from, seconds, vf, w, h), reader(a.clone, a.clone_from, seconds, vf, w, h))):
+        s, per = frame_scores(A, B, cells)
+        whole.append(s)
+        c = int(np.argmin(per))
+        worst_cell.append(per[c])
+        worst_at.append(c)
+        cell_rows.append(per)
+        # Cells the reference fills and the clone leaves flat (SSIM scores near-blank patches alike).
+        sa, sb = spreads(A, cells), spreads(B, cells)
+        empty = [q for q in range(GRID * GRID) if sa[q] >= MISSING_DETAIL and sb[q] < min(MISSING_FLAT, MISSING_KEEP * sa[q])]
+        big = spreads(coarse(A), cells8) if empty else []
+        struct.append(any(big[q] >= MISSING_DETAIL for q in empty))
+        texture.append(bool(empty) and not struct[-1])
+    n = len(whole)
+    t = lambda i: round(a.ref_from + i / fps, 3)
+
+    def pct(v, p):
+        s = sorted(v)
+        return s[min(len(s) - 1, int(p * len(s)))] if s else 0.0
+
+    def spans(on):
+        out = []
+        for i, e in enumerate(on):
+            if not e:
+                continue
+            if out and on[i - 1]:
+                out[-1][1] = t(i + 1)
+            else:
+                out.append([t(i), t(i + 1)])
+        return sorted(sorted(out, key=lambda s: s[0] - s[1])[:8])
+
+    scores = {"frames": n, "mean": round(float(np.mean(whole)) if n else 0, 4), "p05": round(pct(whole, 0.05), 4),
+              "min": round(min(whole) if n else 0, 4), "cellP05": round(pct(worst_cell, 0.05), 4)}
+    cell_mean = [round(float(np.mean([r[q] for r in cell_rows])), 4) for q in range(GRID * GRID)] if n else []
+    # The worst moments: the lowest worst cell, half a second apart, skipping near-perfect frames.
+    order = sorted([i for i in range(n) if worst_cell[i] < 0.98], key=lambda i: worst_cell[i])
+    picked = []
+    for i in order:
+        if len(picked) >= a.worst:
+            break
+        if all(abs(i - j) / fps >= WORST_GAP_S for j in picked):
+            picked.append(i)
+    picked.sort()
+    worst = []
+    for i in picked:
+        x, y, cw, ch = cells[worst_at[i]]
+        k_full = 1 / k
+        roi = [int(round(x * k_full)), int(round(y * k_full)), int(round(cw * k_full)), int(round(ch * k_full))]
+        name = f"worst-{len(worst) + 1}.jpg"
+        ok = False
+        try:
+            ok = worst_picture(a.ref, a.ref_from, a.clone, a.clone_from, i, fps, seconds, (x, y, cw, ch), worst_cell[i], os.path.join(a.out, name))
+        except Exception as e:  # a picture is a help, not the result
+            print(f"worst picture {name}: {e}", file=sys.stderr)
+        row, col = divmod(worst_at[i], GRID)
+        worst.append({"t": t(i), "ssim": round(whole[i], 4), "cell": {"index": worst_at[i], "row": row, "col": col, "roi": roi, "ssim": round(worst_cell[i], 4)}, **({"file": name} if ok else {})})
+    share = sum(struct) / n if n else 0.0
+    missing = {"share": round(share, 4), "spans": spans(struct), "pass": share <= MISSING_MAX_SHARE,
+               "texture": {"share": round(sum(texture) / n if n else 0, 4), "spans": spans(texture)}}
+    cuts = cut_report(a.ref, a.ref_from, seconds, a.clone, a.clone_from, ri["fps"])
+    sound = sound_offset(a.ref, a.ref_from, a.clone, a.clone_from, ri["fps"]) if ri["audio"] and ci["audio"] else {"offsetMs": None, "pass": ri["audio"] == ci["audio"], "note": "the reference has sound and the render has none" if ri["audio"] else ("the render has sound and the reference has none" if ci["audio"] else "neither has sound")}
+    ref_len, clone_len = round(min(seconds, ri["seconds"] - a.ref_from), 3), round(max(0.0, ci["seconds"] - a.clone_from), 3)
+    duration = {"reference": ref_len, "render": clone_len, "pass": abs(ref_len - clone_len) <= 1 / ri["fps"] + 1e-6}
+    passes = n > 0 and scores["mean"] >= MIN_MEAN and scores["p05"] >= MIN_P05 and scores["cellP05"] >= MIN_CELL
+    res = {"fps": fps, "size": [w, h], "refFrom": a.ref_from, "refTo": round(a.ref_from + seconds, 3), "cloneFrom": a.clone_from,
+           "thresholds": {"mean": MIN_MEAN, "p05": MIN_P05, "cell": MIN_CELL}, "ssim": scores, "cells": cell_mean,
+           "pass": bool(passes and missing["pass"] and cuts["pass"]), "pixelsPass": bool(passes), "worst": worst,
+           "missingContent": missing, "cuts": cuts, "sound": sound, "duration": duration,
+           "perFrame": [round(v, 4) for v in whole]}
+    json.dump(res, open(os.path.join(a.out, "match.json"), "w"))
+
+
+def main():
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("cuts")
+    c.add_argument("--video", required=True); c.add_argument("--from", dest="frm", type=float, default=0); c.add_argument("--to", type=float, default=0)
+    c.add_argument("--out", required=True)
+    s = sub.add_parser("score")
+    s.add_argument("--ref", required=True); s.add_argument("--clone", required=True)
+    s.add_argument("--ref-from", type=float, default=0); s.add_argument("--ref-to", type=float, required=True); s.add_argument("--clone-from", type=float, default=0)
+    s.add_argument("--fps", type=float, default=25); s.add_argument("--worst", type=int, default=4); s.add_argument("--out", required=True)
+    a = p.parse_args()
+    if a.cmd == "cuts":
+        cmd_cuts(a)
+    else:
+        os.makedirs(a.out, exist_ok=True)
+        cmd_score(a)
+
+
+if __name__ == "__main__":
+    main()

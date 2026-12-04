@@ -4,7 +4,7 @@
 // asking again reads it back and a slow one is picked up on the next call.
 import { headObject, putObject, signGet, uploadFile, type CompareJob, type FilmstripJob } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { JobError, run } from "../lib/ffmpeg";
@@ -13,6 +13,7 @@ import type { Ctx } from "../lib/job";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PYTHON = process.env.PYTHON_BIN || "python3";
 const SCRIPT = join(HERE, "../../python/recreate.py");
+const MATCH = join(HERE, "../../python/frame_match.py");
 
 type Saved = { file: string; key?: string; times: number[] };
 async function save(ctx: Ctx, key: string, out: string, json: string): Promise<{ key: string }> {
@@ -56,6 +57,27 @@ export async function compareJob(ctx: Ctx, c: CompareJob, renderId: string): Pro
   const started = Date.now();
   await run(PYTHON, [SCRIPT, "compare", "--ref", refUrl, "--clone", renderUrl, "--ref-from", String(c.refFrom), "--ref-to", String(c.refTo), "--fps", String(c.fps),
     ...(c.offset != null ? ["--offset", String(c.offset)] : []), ...(c.refCuts ? ["--ref-cuts", c.refCuts.join(",")] : []), "--out", out], { signal: ctx.signal });
+  // The match score (HyperFrames' diff, python/frame_match.py): SSIM for the whole frame and each cell of a 4x4 grid,
+  // frame-exact cuts, cells left empty, the sound's offset and the worst moments as pictures. Read at the alignment
+  // the compare found, so both say the same frame.
+  const rep = JSON.parse(await readFile(join(out, "report.json"), "utf8")) as { offsetS: number; refFrom: number; refTo: number; match?: unknown; warnings: string[] };
+  const shift = rep.offsetS;
+  const m = join(ctx.dir, "match");
+  try {
+    await run(PYTHON, [MATCH, "score", "--ref", refUrl, "--clone", renderUrl, "--ref-from", String(rep.refFrom + Math.max(0, -shift)), "--ref-to", String(rep.refTo),
+      "--clone-from", String(Math.max(0, shift)), "--fps", String(c.fps), "--out", m], { signal: ctx.signal });
+    const match = JSON.parse(await readFile(join(m, "match.json"), "utf8")) as { worst: { file?: string; key?: string }[] };
+    for (const [n, w] of match.worst.entries()) {
+      if (!w.file) continue;
+      w.key = `${c.key}-worst-${n + 1}.jpg`;
+      await uploadFile(w.key, join(m, w.file), "image/jpeg");
+    }
+    rep.match = match;
+  } catch (e) {
+    if (ctx.signal.aborted) throw e;
+    rep.warnings.push(`the match score could not be made (${(e as Error).message.slice(0, 160)}), so only the pixel difference below was measured`);
+  }
+  await writeFile(join(out, "report.json"), JSON.stringify(rep));
   const saved = await save(ctx, c.key, out, "report.json");
   console.log(`[recreate] ${renderId} against ${c.refVideoId} ${c.refFrom}-${c.refTo}s compared in ${Math.round((Date.now() - started) / 1000)}s`);
   return saved;

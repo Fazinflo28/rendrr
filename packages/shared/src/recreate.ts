@@ -647,8 +647,8 @@ export function checkText(name: string, c: ReferenceCheck): string {
 // ---------------------------------------------------------------------------------------------
 /** The version of python/recreate.py's output (a change there makes new files, not stale ones). r2: the reference's cuts
  *  as measured, each side's cut on its frame of most change. r3: a filmstrip's frames at or after their times, a cut
- *  timed on the nearest jump. */
-const KEY_V = "r3";
+ *  timed on the nearest jump. r4: with the match score (python/frame_match.py). */
+const KEY_V = "r4";
 const ms = (t: number) => Math.round(t * 1000);
 /** A filmstrip's files: base is a video's frames folder (ending in /) or a render's file without .mp4 plus "-". */
 export const filmstripKey = (base: string, o: { from: number; to: number; fps: number; cols: number; rows: number; tile: number }) =>
@@ -667,7 +667,52 @@ export type CompareReport = {
   activity: { reference: number[]; render: number[] };
   perFrame: (number | null)[];
   sheets: { file: string; key?: string; times: number[] }[];
+  /** The match score (python/frame_match.py, HyperFrames' diff), when it could be made. */
+  match?: MatchScore;
 };
+/** A render against a reference frame by frame: SSIM of the whole frame and each cell of a 4x4 grid (row by row),
+ *  frame-exact cuts, cells the reference fills that the render leaves flat, the sound's offset, the length. */
+export type MatchScore = {
+  fps: number; size: [number, number]; refFrom: number; refTo: number; cloneFrom: number;
+  thresholds: { mean: number; p05: number; cell: number };
+  ssim: { frames: number; mean: number; p05: number; min: number; cellP05: number };
+  cells: number[];
+  pass: boolean; pixelsPass: boolean;
+  worst: { t: number; ssim: number; cell: { index: number; row: number; col: number; roi: [number, number, number, number]; ssim: number }; file?: string; key?: string }[];
+  missingContent: { share: number; spans: [number, number][]; pass: boolean; texture: { share: number; spans: [number, number][] } };
+  cuts: { reference: number[]; render: number[]; pairs: { ref: number; render: number | null; frames: number | null; off?: boolean }[]; missing: number[]; extra: number[]; notCuts: { t: number; kind: "flash" | "fast" }[]; pass: boolean };
+  sound: { offsetMs: number | null; match?: number; pass: boolean; note?: string };
+  duration: { reference: number; render: number; pass: boolean };
+  perFrame: number[];
+};
+const ROWS = ["top", "upper middle", "lower middle", "bottom"], COLS = ["left", "centre-left", "centre-right", "right"];
+/** Where a cell of the 4x4 grid is, in words. */
+export const cellWords = (row: number, col: number) => `${ROWS[row]} ${COLS[col]}`;
+
+/** The match score as text: the verdict, each part, the worst moments (their pictures are attached first). */
+export function matchText(m: MatchScore, fidelity: Fidelity): string[] {
+  const L: string[] = [];
+  const f = (x: number) => x.toFixed(3);
+  const s = m.ssim;
+  const pixelWord = fidelity === "pixel" ? (m.pixelsPass ? "PASS" : "FAIL") : "(other footage differs anyway: read the cuts, the cells of drawn things and the worst moments)";
+  L.push(`MATCH (frame by frame, SSIM 1.000 = the same picture): ${s.frames} frames at ${m.fps} fps. Whole frame ${f(s.mean)} on average, ${f(s.p05)} at the worst 5%, lowest ${f(s.min)}; worst cell ${f(s.cellP05)} at the worst 5% (passes at ${m.thresholds.mean}, ${m.thresholds.p05} and ${m.thresholds.cell}) → ${pixelWord}.`);
+  if (m.cells.length === 16) {
+    const weak = m.cells.map((v, i) => ({ v, i })).filter((c) => c.v < m.thresholds.mean).sort((a, b) => a.v - b.v).slice(0, 5);
+    L.push(weak.length ? `Weakest parts of the frame on average: ${weak.map((c) => `${cellWords(Math.floor(c.i / 4), c.i % 4)} ${f(c.v)}`).join(", ")}.` : "Every part of the frame matches on average.");
+  }
+  const c = m.cuts;
+  const off = c.pairs.filter((p) => p.off);
+  L.push(`Cuts (frame-exact, the reference's own rate): ${c.reference.length} in the reference, ${c.render.length} in the render${c.missing.length ? `; MISSING ${c.missing.map((t) => `${t}s`).join(", ")}` : ""}${off.length ? `; OFF ${off.map((p) => `${p.ref}s by ${p.frames! > 0 ? "+" : ""}${p.frames} frame${Math.abs(p.frames!) === 1 ? "" : "s"}`).join(", ")}` : ""}${c.extra.length ? `; EXTRA ${c.extra.map((t) => `${t}s`).join(", ")}` : ""}${c.notCuts.length ? `; not cuts (keep them as they are: a ${c.notCuts.map((n) => `${n.kind === "flash" ? "flash" : "whip or fast move"} at ${n.t}s`).join(", ")})` : ""} → ${c.pass ? "PASS" : "FAIL"}.`);
+  const mc = m.missingContent;
+  L.push(`Missing content: ${mc.pass ? "none" : `${(mc.share * 100).toFixed(1)}% of frames have a part the reference fills and the render leaves flat, at ${mc.spans.map(([a, b]) => `${a}-${b}s`).join(", ")}`}${mc.texture.share ? `; fine texture missing at ${(mc.texture.share * 100).toFixed(1)}% of frames (reported, not failed)` : ""} → ${mc.pass ? "PASS" : "FAIL"}.`);
+  L.push(`Sound: ${m.sound.offsetMs == null ? m.sound.note ?? "not aligned" : `${m.sound.offsetMs >= 0 ? "+" : ""}${m.sound.offsetMs} ms against the reference (${m.sound.offsetMs > 0 ? "late" : m.sound.offsetMs < 0 ? "early" : "on time"})`} → ${m.sound.pass ? "PASS" : "FAIL"}. Length: reference ${m.duration.reference}s, render ${m.duration.render}s → ${m.duration.pass ? "PASS" : "FAIL"}.`);
+  if (m.worst.length) {
+    L.push("Worst moments (pictures attached first: reference | render, the worst cell boxed, then that cell of each at full size):");
+    for (const w of m.worst) L.push(`  ${w.t}s: whole frame ${f(w.ssim)}, ${cellWords(w.cell.row, w.cell.col)} ${f(w.cell.ssim)} (x ${w.cell.roi[0]}, y ${w.cell.roi[1]}, ${w.cell.roi[2]}x${w.cell.roi[3]} in the reference's pixels)`);
+  }
+  L.push(`Verdict: ${m.pass ? "the render matches the reference" : "not a match yet"}. Fix what the pictures show (a missing cut or element, a wrong time, size, weight or colour), one apply_edits, render, compare once more, then stop.`);
+  return L;
+}
 export type MotionWindow = { first: number; last: number; peak: number; durationS: number };
 export type FilmstripManifest = { fps: number; from: number; to: number; tile: [number, number]; cols: number; rows: number; frames: number; sheets: { file: string; key?: string; times: number[] }[] };
 
@@ -697,5 +742,6 @@ export function compareText(r: CompareReport, o: { fidelity: Fidelity; renderVer
     L.push(`${(i / r.fps + r.refFrom).toFixed(2).padStart(7)}  ${bar(a).padEnd(20)} ${bar(b)}`);
   }
   L.push(`Sheets (reference | render | difference, red = differs): ${r.sheets.length}, attached. Look at every one: the numbers say something is off, the sheets say what.`);
+  if (r.match) L.push("", ...matchText(r.match, o.fidelity));
   return L.join("\n");
 }

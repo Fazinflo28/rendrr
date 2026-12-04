@@ -156,7 +156,9 @@ export async function compareToReference(userId: string, i: { projectId: string;
       if (!have) L.push("", `FRAMES: comparing preview v${r.version} with the reference frame by frame (${Math.round((spec.to - spec.from) * COMPARE_FPS)} frames). compare_to_reference again with the same values in a minute shows it.`);
       else {
         report = await readJson<CompareReport>(have.key);
-        images = await Promise.all(report.sheets.slice(0, 4).map((s) => signGet(s.key!, 900)));
+        // The worst moments first (where it differs, at full size), then the sheets.
+        const worst = (report.match?.worst ?? []).filter((w) => w.key).slice(0, 3).map((w) => w.key!);
+        images = await Promise.all([...worst, ...report.sheets.slice(0, 6 - worst.length).map((s) => s.key!)].map((k) => signGet(k, 900)));
         // The preview is of this version: what the plan could not see is judged on its frames.
         if (check && r.version === p.currentVersion) check = withFrames(check, report, r.version);
         L.push("", compareText(report, { fidelity, renderVersion: r.version, editVersion: p.currentVersion, refName: ref.name }));
