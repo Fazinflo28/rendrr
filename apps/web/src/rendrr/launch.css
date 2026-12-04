@@ -1512,3 +1512,13 @@ header.top > .grow { flex: 1 1 auto; }
 .mkp .faq .in { animation: none; }
 .mkp .faq .acc-b { overflow: hidden; }
 .mkp .faq summary .pl { transition: rotate var(--t-slow) var(--ease-expo), background-color var(--t-base) var(--ease-core), color var(--t-base) var(--ease-core); }
+
+/* Explore › Short form, as the mock: an even grid of 9:16 cards, six to a row */
+.ex-home .sf-even { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.ex-home .sf-even > * { aspect-ratio: 9 / 16; height: auto; min-height: 0; width: 100%; }
+@media (max-width: 1100px) { .ex-home .sf-even { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .ex-home .sf-even { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Creators: Follow is the lime button and Following a grey chip, as the mock */
+.cr-page .crw .bt .cm-fol:not(.on) { background: var(--lime, #bde815); color: var(--ink-on-lime, #141414); }
+.cr-page .crw .bt .cm-fol:not(.on):hover { background: #d8f73f; }
+.cr-page .crw .bt .cm-fol.on { background: rgba(255,255,255,.07); color: var(--ink); }
