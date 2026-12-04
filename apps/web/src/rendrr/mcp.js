@@ -67,7 +67,6 @@ function Flow({ ag, i, setI }) {
     return { zIndex: 10 - a, transform: `translateX(${d * 78}%) translateZ(${-260 * a}px) rotateY(${-38 * s}deg) scale(${a === 1 ? 0.92 : 0.8})`, opacity: a === 1 ? 0.55 : 0, filter: "brightness(.55) saturate(.8)", pointerEvents: a === 1 ? undefined : "none" };
   };
   return html`<section class="mf inhero" id="mcpFlow">
-    <div class="mf-ft" role="tablist" aria-label="What to try">${FLOW.map((f, k) => html`<button key=${k} type="button" role="tab" aria-selected=${k === i} class=${k === i ? "on" : ""} onClick=${() => go(k)}><${RI} n=${f[1]} />${f[0]}</button>`)}</div>
     <div class="mf-st" onPointerDown=${(e) => { sx.current = e.clientX; }} onPointerUp=${(e) => { if (sx.current == null) return; const d = e.clientX - sx.current; sx.current = null; if (Math.abs(d) > 50) go(i + (d < 0 ? 1 : -1)); }}>
       <button class="mf-ar p" type="button" aria-label="Previous" onClick=${() => go(i - 1)}><${RI} n="chevl" /></button>
       <button class="mf-ar n" type="button" aria-label="Next" onClick=${() => go(i + 1)}><${RI} n="chev" /></button>
