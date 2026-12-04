@@ -17,7 +17,7 @@ Updating from an older Rendrr app: drag the new one into Applications and choose
 While the app is open, previews and finals are made on this Mac with its own FFmpeg; graphics, the person's cut-out and
 the checks still use Rendrr's cloud. Finals made here go straight to Downloads (and Rendrr keeps a copy to share).
 The first time, macOS asks whether Rendrr may use your Downloads folder: click **Allow**.
-To stop a render this Mac is making, choose **File > Stop Export** (or right-click Rendrr in the Dock). Every export running, on the cloud or a computer, is also listed at the bottom left of the app with **Stop**.
+This Mac makes up to 5 renders at once. To stop one, choose **File > Stop Export** (or right-click Rendrr in the Dock) and pick it, or stop them all. Every render running, on the cloud or a computer, is also listed at the bottom right of the app: each with its video, what it is (preview or final export), how far it is and **Stop**. Notifications say which video and what was made.
 If you said no, finals go to **Movies > Rendrr** instead. A big final (4K with graphics) that
 runs short of memory is made again with lighter settings before the cloud takes it over. If
 this Mac cannot take a render, or you quit the app, Rendrr's cloud makes it. Closing the window keeps Rendrr running in

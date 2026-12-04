@@ -185,7 +185,7 @@ async function download(url, dest, { headers, size, onBytes, signal, relink, par
   }
   let last;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const part = `${dest}.${process.pid}.${Date.now()}.part`;
+    const part = `${dest}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.part`;
     const was = { ...link };
     let got = 0;
     try {
@@ -216,7 +216,7 @@ async function download(url, dest, { headers, size, onBytes, signal, relink, par
  * caller fetches it in one piece). Each range is tried four times; a link refused is renewed once per refusal.
  */
 async function inRanges(link, dest, { size, onBytes, signal, renew, par }) {
-  const part = `${dest}.${process.pid}.${Date.now()}.part`;
+  const part = `${dest}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.part`;
   const fh = await fsp.open(part, "w");
   const ranges = [];
   for (let a = 0; a < size; a += par.chunk) ranges.push([a, Math.min(size, a + par.chunk) - 1]);

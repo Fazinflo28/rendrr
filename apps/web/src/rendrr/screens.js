@@ -107,7 +107,7 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
 // beside Add footage (and stay in the phone tab bar and the profile menu).
 // The header links: path, label, and the menu that opens when it is hovered (headerMenus.js).
 const NAV_ITEMS = [["/explore", "Explore"], ["/projects", "Projects", "projects"], ["/storyboard", "Storyboard"], ["/short-form", "Short form", "shortf"], ["/long-form", "Long form", "longf"],
-  ["/templates", "Templates", "templates"], ["/connect", "MCP", "mcp"], ["/connect-media", "Connect Media"], ["/feed", "Community", "community"], ["/academy", "Learn", "learn"]];
+  ["/templates", "Templates", "templates"], ["/connect", "MCP", "mcp"], ["/connect-media", "Connect Media", "media"], ["/feed", "Community", "community"], ["/academy", "Learn", "learn"]];
 const TOP = [["/explore", "Explore"], ["/projects", "Projects"], ["/storyboard", "Storyboard"], ["/short-form", "Short form"], ["/long-form", "Long form"], ["/templates", "Templates"], ["/connect", "MCP"], ["/connect-media", "Connect Media"]];
 const RIGHT_ICONS = [["/projects", "Projects", "projects"], ["/assets", "Assets", "library"]];
 const CAT_ORDER = ["talking-head", "ads", "podcast", "clipping", "motion-graphics", "ugc", "documentary", "screen-tutorials", "brainrot"];

@@ -429,7 +429,7 @@ function EditorInner({ project, reload, ai, keep }) {
     } catch (e) {
       renderingRef.current = false;
       // Stop export: the window just closes.
-      if (e.code === "stopped") { setRender(null); toast("Export stopped", { icon: "x" }); return; }
+      if (e.code === "stopped") { setRender(null); toast(`${kind === "preview" ? "Preview" : "Final export"} stopped: ${project.name}`, { icon: "x" }); return; }
       // Local footage: full quality needs the original once. Ask for it, then run the final.
       if (e.code === "need-original") { setRender({ kind, opts, status: "original", hasFile: api.hasLocalFile(project.videoId), error: null, progress: { step: 0, steps: [], percent: 0 } }); return; }
       setRender((r) => ({ ...r, status: "error", code: e.code, error: e.message }));
@@ -449,7 +449,7 @@ function EditorInner({ project, reload, ai, keep }) {
     try { await api.uploadOriginalForExport(project.id, file, (p) => setRender((r) => r && { ...r, progress: p }), upload.signal); }
     catch (e) {
       renderingRef.current = false;
-      if (e.code === "stopped") { setRender(null); toast("Export stopped", { icon: "x" }); return; }
+      if (e.code === "stopped") { setRender(null); toast(`Final export stopped: ${project.name}`, { icon: "x" }); return; }
       setRender((r) => ({ ...r, status: "original", hasFile: api.hasLocalFile(project.videoId), error: e.message })); return;
     }
     renderingRef.current = false;
