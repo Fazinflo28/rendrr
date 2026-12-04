@@ -39,6 +39,7 @@ export function AssetsPage({ section = "all" }) {
   const { go } = useNav(); const { openAdd } = useApp();
   const bq = useAsync(() => api.getBillingOverview().catch(() => null), []);
   const gb = bq.data?.storage?.totalGB;
+  const limit = bq.data ? (bq.data.meters || []).find((m) => m.metric === "storage")?.included ?? null : null;
   const sq = useAsync(() => api.assetsSummary(), []);
   const n = sq.data || {};
   useEffect(() => { const k = () => sq.reload(); window.addEventListener("rendrr:library", k); window.addEventListener("rendrr:assets", k); return () => { window.removeEventListener("rendrr:library", k); window.removeEventListener("rendrr:assets", k); }; }, []);
@@ -57,7 +58,7 @@ export function AssetsPage({ section = "all" }) {
       <div class="ax-foot" id="assets-foot">
         <div class="as-label" style="margin:0 8px">Bring in from</div>
         <div class="as-sources" style="padding:0 8px">${SOURCES.map(([b, name]) => html`<button key=${b} type="button" title=${"Add from " + name} aria-label=${"Add from " + name} data-source=${b} onClick=${() => openAdd()}><${BrandLogo} brand=${b} size=${36} /></button>`)}<button type="button" class="btn quiet sm icon" title="Add from this computer" aria-label="Add from this computer" onClick=${() => openAdd()}><${Icon} name="laptop" size="18" /></button></div>
-        ${gb != null && html`<div class="as-store" id="assets-storage"><span><b>${gb < 10 ? gb.toFixed(1) : Math.round(gb)} GB</b><span class="muted"> stored with Rendrr</span></span><span class="muted">Free has 5 GB, Editor Pro 10 GB, Agency Pro 100 GB.</span><button type="button" class="link" style="text-align:left" onClick=${() => go("/pricing")}>See plans</button></div>`}
+        ${gb != null && html`<${StorageBar} gb=${gb} limit=${limit} onPlans=${() => go("/pricing")} />`}
       </div>
     </aside>
     <section class="ax-main as-main">${section === "videos"
@@ -136,7 +137,7 @@ function AssetGrid({ section, onChange, folders = [], onFolder, onNewFolder }) {
     try { const r = await api.emptyTrash(); setEmptyAsk(false); refresh(); toast(r.kept?.length ? `${r.deleted} deleted for good. ${r.kept.length} kept: ${r.kept.length === 1 ? "an edit still uses it" : "edits still use them"}.` : `${r.deleted} deleted for good`, { icon: "trash", ms: r.kept?.length ? 6000 : 2600 }); }
     catch (e) { toast(e.message); }
   };
-  const openItem = (x) => { if (section === "trash") return; if (x.type === "video") { if (x.status === "ready") go("/library/" + x.id); return; } setOpen(x); };
+  const openItem = (x) => { if (section === "trash") return; if (x.type === "video") { if (x.status === "ready") go("/library/" + x.id); return; } if (x.type === "audio") { if (x.url) playSound(x); else toast(BUSY.includes(x.status) ? "Still getting this sound ready" : "This sound cannot be played"); return; } setOpen(x); };
 
   const s = SEC[section];
   const canUpload = section !== "trash" && section !== "favorites";
@@ -179,11 +180,29 @@ function AssetGrid({ section, onChange, folders = [], onFolder, onNewFolder }) {
   </div>`;
 }
 
+/** Storage used, as a bar (like Google Drive): "6.4 GB of 10 GB used". No limit: just what is used. */
+function StorageBar({ gb, limit, onPlans }) {
+  const fmt = (n) => (n < 10 ? (Math.round(n * 10) / 10).toString() : Math.round(n).toString()) + " GB";
+  const pct = limit ? Math.min(100, (gb / limit) * 100) : 0;
+  const tone = !limit ? "" : pct >= 100 ? " full" : pct >= 80 ? " near" : "";
+  return html`<div class=${"as-store" + tone} id="assets-storage">
+    ${limit != null && html`<div class="st-bar" role="progressbar" aria-label="Storage used" aria-valuemin="0" aria-valuemax=${limit} aria-valuenow=${gb}><i style=${{ width: Math.max(pct, gb > 0 ? 2 : 0) + "%" }} /></div>`}
+    <span class="st-txt">${limit != null ? html`<b>${fmt(gb)}</b> of ${fmt(limit)} used` : html`<b>${fmt(gb)}</b> stored with Rendrr`}</span>
+    ${limit != null && gb > limit && html`<span class="st-over">Over by ${fmt(gb - limit)}</span>`}
+    <button type="button" class="st-more" onClick=${onPlans}>Get more storage</button>
+  </div>`;
+}
+
 /** The picture of an asset, as the mock: a video's or picture's frame (black until real media), an element on a
  *  see-through checkerboard, a sound as a play button and its wave. */
 const WAVE = Array.from({ length: 28 }, (_, i) => 18 + Math.round(Math.abs(Math.sin(i * 1.7) * 70)));
+/** A sound's tile: press it to play it right here (press again to pause). */
+function AudioThumb({ x }) {
+  const on = usePlaying() === x.id;
+  return html`<div class=${"ax-au" + (on ? " on" : "")}><span class="pl">${on ? html`<${Icon} name="pause" size="16" />` : html`<${DI} n="play" />`}</span><div class="wv">${WAVE.map((h, i) => html`<i key=${i} style=${{ height: h + "%" }} />`)}</div></div>`;
+}
 function AssetThumb({ x }) {
-  if (x.type === "audio") return html`<div class="ax-au"><span class="pl"><${DI} n="play" /></span><div class="wv">${WAVE.map((h, i) => html`<i key=${i} style=${{ height: h + "%" }} />`)}</div></div>`;
+  if (x.type === "audio") return html`<${AudioThumb} x=${x} />`;
   if (x.type === "element") return html`<div class="ax-el">${isReal(x.thumb) ? html`<img src=${x.thumb} alt="" loading="lazy" />` : html`<div class="ph" />`}</div>`;
   return isReal(x.thumb) ? html`<img src=${x.thumb} alt="" loading="lazy" />` : html`<div class="ph" />`;
 }
