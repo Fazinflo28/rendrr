@@ -469,6 +469,14 @@ export async function renderJob(ctx: Ctx) {
     // they read go by link, what they make is uploaded by the Mac to this render's keys). Null: the cloud makes them
     // (the app is closed, cannot take these, did not pick them up in time, went quiet or failed: where.why says).
     const label = `${kind === "final" ? "Final" : kind === "sample" ? "Samples" : "Preview"} v${r.version} of ${project.name}`;
+    // Hard rule: a render meant for one of the user's computers (r.target: its id) is never made on Rendrr's cloud by
+    // itself. When that computer cannot make it, the render stops and says why; the cloud only with the user's yes
+    // (r.target "cloud", set by the AI's useCloud after the user said yes or by a press in Rendrr).
+    const computerOnly = !!r.target && r.target !== "cloud";
+    const notOnCloud = () => {
+      const W = machineWord(macMain?.platform);
+      return new JobError(`Your ${W} could not make this${where.why ? ` (${where.why})` : ""}, so it stopped. It was not sent to Rendrr's cloud server: that only happens when you allow it. Keep the Rendrr app open on your ${W} and render again, or allow the cloud.`, "computer-only", false);
+    };
     // Which computer: the one keeping the original (only it can read it), else the one the user picked (r.target: its
     // id, or "cloud"), else the best one free.
     const macCpus = async (): Promise<{ cpus: number; have: string[]; platform: "mac" | "windows"; id: string } | null> => {
@@ -520,7 +528,7 @@ export async function renderJob(ctx: Ctx) {
         // makes starts the count again.
         const inRow = await noteMacOutcome(video.userId, res.ok).catch(() => 0);
         if (res.ok) { console.log(`[render] ${r.id}: made on the user's Mac${res.device ? ` "${res.device}"` : ""}`); return res; }
-        console.error(`[render] ${r.id}: the Mac did not make it (${res.why}, ${inRow} in a row): making it on the cloud`);
+        console.error(`[render] ${r.id}: the Mac did not make it (${res.why}, ${inRow} in a row)${computerOnly ? "" : ": making it on the cloud"}`);
         where.on = "cloud"; where.device = null; where.platform = undefined; where.why = res.why; where.next = null;
         plan.operations.push(`Made on Rendrr's cloud server: ${res.why}`);
         await send(at, 0);
@@ -583,6 +591,7 @@ export async function renderJob(ctx: Ctx) {
           bytes = outs.reduce((acc, x) => acc + (res.outputs[relative(ctx.dir, x.path)] ?? 0), 0);
         }
       }
+      if (!macMade && computerOnly) throw notOnCloud();
       try {
       if (!macMade) await cloudMayRender(Math.max(0.05, items.reduce((acc, it) => { const w = sampleWindow(it, fps); return acc + Math.max(0.04, w.to - w.from); }, 0) / 60));
       if (!macMade) for (const [k, it] of items.entries()) {
@@ -832,6 +841,7 @@ export async function renderJob(ctx: Ctx) {
       }
       else if (macSources.size) throw needMac();
     }
+    if (!macDone && computerOnly) throw notOnCloud();
     if (!macDone) {
       await cloudMayRender(Math.max(0.05, (plan.outputSeconds || video.seconds || 60) / 60));
       est.encStart = Date.now();

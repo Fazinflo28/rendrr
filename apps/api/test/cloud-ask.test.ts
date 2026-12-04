@@ -110,25 +110,20 @@ describe("ask before Rendrr's cloud", { skip: !ready && "needs DATABASE_URL, RED
     await finish();
   });
 
-  it("the computer fails renders back to back: the next renders switch to the cloud by themselves, and the AI says so", async () => {
+  it("the computer fails renders back to back: the next renders still go to the computer, never to the cloud by themselves", async () => {
     await ping();
     assert.equal(await core.noteMacOutcome(userId, false), 1);
-    // One failure: still the computer.
-    await TOOL_HANDLERS.render_preview(c(), { projectId, newRequest: true, again: true });
-    assert.equal((await latest()).target, A);
-    await finish();
     assert.equal(await core.noteMacOutcome(userId, false), 2);
     const r = await TOOL_HANDLERS.render_preview(c(), { projectId, newRequest: true, again: true });
-    assert.match(r.text, /^Switching to Rendrr's cloud server: the user's computer \("Studio Mac" \(Mac\)\) could not make the last 2 renders back to back\. Tell the user in one line/);
-    assert.equal((await latest()).target, "cloud");
+    assert.doesNotMatch(r.text, /Switching to Rendrr's cloud server/);
+    assert.equal((await latest()).target, A, "still the computer: the cloud only with the user's yes");
     await finish();
-    // The user names the computer: it is tried again; one it makes starts the count again.
-    await TOOL_HANDLERS.render_preview(c(), { projectId, newRequest: true, again: true, device: "Studio Mac" });
-    assert.equal((await latest()).target, A);
-    await finish();
+    // Naming the cloud without the user's yes: nothing renders, the AI asks.
+    const ask = await TOOL_HANDLERS.render_preview(c(), { projectId, newRequest: true, again: true, device: "cloud" });
+    assert.match(ask.text, /nothing was rendered/);
+    assert.match(ask.text, /never renders on its cloud server without the user's yes/);
     assert.equal(await core.noteMacOutcome(userId, true), 0);
-    assert.equal(await core.macFailStreak(userId), 0);
-    await core.redis().del(`mac:choice:${userId}`);
+    await core.redis().del(`mac:choice:${userId}`, `mac:cloudask:${userId}`);
   });
 
   it("a render the computer could not make, made on the cloud instead: the answer tells the AI to tell the user", async () => {

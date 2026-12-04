@@ -260,7 +260,7 @@ ipcMain.handle("rendrr:render-run", (e, task) => {
         notify(`${head} ready: ${video}`, `Made on this ${MACHINE}. ${path.basename(r.savedPath)} is in ${folderName(r.savedPath)}.`, () => shell.showItemInFolder(r.savedPath));
       } else if (r.ok) notify(`${head} ready: ${video}`, task.kind === "final" ? `Made on this ${MACHINE}. It is in Rendrr, ready to download.` : `Made on this ${MACHINE}. Open it in Rendrr to watch it.`);
       else if (r.stopped && stopper.signal.aborted) notify(`${head} stopped: ${video}`, "It was stopped. Nothing was saved.");
-      else if (!r.ok && !r.stopped) notify(`${head} moved to the cloud: ${video}`, `This ${MACHINE} could not make it, so Rendrr's cloud server is making it.`);
+      else if (!r.ok && !r.stopped) notify(`${head} stopped: ${video}`, `This ${MACHINE} could not make it. It was not sent to Rendrr's cloud: that only happens when you allow it. Render again to retry.`);
     })
     .catch(() => { /* runTask reports its own failures */ })
     .finally(() => {

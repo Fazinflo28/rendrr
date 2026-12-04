@@ -81,7 +81,8 @@ describe("several computers on one account", { skip: !ready && "needs DATABASE_U
   });
 
   it("the cloud, when the user says so", async () => {
-    const r = await TOOL_HANDLERS.render_samples(c(), { projectId, frames: [1], device: "cloud" });
+    assert.match((await TOOL_HANDLERS.render_samples(c(), { projectId, frames: [1], device: "cloud" })).text, /nothing was rendered/, "the cloud only with the user's yes");
+    const r = await TOOL_HANDLERS.render_samples(c(), { projectId, frames: [1], device: "cloud", useCloud: true });
     assert.ok(!/can render this now/.test(r.text));
     assert.equal((await latest()).target, "cloud");
     assert.equal(await core.renderChoice(userId), "cloud");

@@ -26,7 +26,7 @@ This one skill covers setup, talking head cuts, b-roll, captions, hooks, pacing,
 ## Golden rules
 
 1. **Render on the device first.** If the Rendrr app (Mac or Windows) is open, every preview and final renders there.
-2. **Cloud only with the user's yes (hard rule).** If no computer can render, Rendrr renders nothing: ask the user first (see Render rules). If the device fails renders back to back, Rendrr switches to the cloud itself: tell the user.
+2. **Cloud only with the user's yes (hard rule).** If no computer can render, Rendrr renders nothing: ask the user first (see Render rules). A failed computer render stops; it never moves to the cloud by itself.
 3. **One render per request.** Make every change, run \`check_edit\`, fix everything, then render one preview. Never render again for your own fixes.
 4. **Show the preview every time.** After any edit or change, open the Rendrr preview card with \`open_projects\`.
 5. **Footage comes from Rendrr or from what the user gives you** (a link, a file, their Drive) with \`add_footage\`. Never ask the user to turn a computer on just for footage. Never re-upload. On their computer, or upload blocked: they drop it on the card's comment box + (\`open_projects\`). Never send them to AI settings.
@@ -166,7 +166,7 @@ Only when all pass, render the preview.
 **Previews (\`render_preview\`)**
 - Call it with the \`projectId\`. Rendrr uses the device by itself when the app is open. If Rendrr asks which computer, pass the device name it gave.
 - Device not reachable: nothing renders. Ask: "Your computer isn't connected to Rendrr. Should I render it on Rendrr's cloud server instead? It uses your cloud minutes." Only after their yes, call again with \`useCloud: true\` (the card's Allow cloud button says yes too). Never on your own.
-- Device failed back to back: Rendrr switches to the cloud and says so. Tell the user: "Switching to the cloud server."
+- Computer failed: the render stops. Tell the user why; retry, or ask before the cloud.
 - After a new request or new comments from the user, use \`newRequest: true\`. Never for Claude's own fixes.
 - When done, always show it with \`open_projects\`.
 

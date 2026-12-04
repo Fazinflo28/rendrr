@@ -5,7 +5,7 @@ import { bestResolution, FINAL_DRIVE_STEPS, FINAL_RENDER_STEPS, fmtSize, isFourK
 import { getOwnedProject } from "./projects";
 import { samplesView } from "./samples";
 import { assertMay } from "./billing";
-import { pickTarget, renderWhere } from "./macExport";
+import { macStatus, pickTarget, renderWhere } from "./macExport";
 
 export function stepsFor(kind: "preview" | "final", source: string, sample: boolean): string[] {
   if (kind === "preview") return [...PREVIEW_STEPS];
@@ -172,12 +172,16 @@ export async function stopRender(r: Render) {
  *  made: the app's "Exports running" list and Claude's stop_render. Samples and storyboards count too. */
 export async function activeRenders(userId: string, projectId?: string | null) {
   const rs = await prisma.render.findMany({ where: { userId, status: { in: ["queued", "running"] }, ...(projectId ? { projectId } : {}) }, orderBy: { createdAt: "desc" }, take: 30, include: { project: { select: { name: true } } } });
+  // A render meant for one of the user's computers shows that computer from the start (while it waits its turn and the
+  // files are readied), never "Rendrr's cloud": it is never moved to the cloud by itself.
+  const devs = rs.some((r) => r.target && r.target !== "cloud") ? ((await macStatus(userId).catch(() => null))?.devices ?? []) : [];
   return Promise.all(rs.map(async (r) => {
     const live = await readRender(r.id).catch(() => null);
     const steps = (live?.steps?.length ? live.steps : (r.steps as string[])) || [];
     const step = live?.step ?? r.step;
     const w = renderWhere(r, live);
-    return { id: r.id, projectId: r.projectId, name: r.project?.name || "Untitled edit", kind: r.kind, version: r.version, by: r.by, status: (live?.status === "running" ? "running" : r.status) as "queued" | "running", percent: Math.max(0, Math.min(100, Math.round(live?.percent ?? r.progress ?? 0))), stepName: steps[step] ?? null, on: w.renders, device: w.device ?? null, platform: w.platform ?? null, createdAt: r.createdAt.toISOString() };
+    const meant = r.target && r.target !== "cloud" && w.renders === "cloud" ? devs.find((d) => d.id === r.target) ?? { name: null, platform: undefined } : null;
+    return { id: r.id, projectId: r.projectId, name: r.project?.name || "Untitled edit", kind: r.kind, version: r.version, by: r.by, status: (live?.status === "running" ? "running" : r.status) as "queued" | "running", percent: Math.max(0, Math.min(100, Math.round(live?.percent ?? r.progress ?? 0))), stepName: steps[step] ?? null, on: meant ? "mac" : w.renders, device: meant ? meant.name ?? null : w.device ?? null, platform: meant ? meant.platform ?? null : w.platform ?? null, createdAt: r.createdAt.toISOString() };
   }));
 }
 
