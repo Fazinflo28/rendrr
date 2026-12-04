@@ -487,3 +487,9 @@ export {
   usePlayback, useLiveTime, Live, QUALITIES, drawFrame, Player, turnedVideoStyle, fitVideoStyle, Art, Thumb, OriIcon, readTheme, applyTheme, ThemeBtn, copyText,
   Masonry, Dropdown, NavCtx, useNav, AppCtx, useApp,
 };
+
+/** The favourite heart (Assets, Videos): outlined when off, filled when on. Rendrr's icon set names a thumbs-up
+ *  "heart" (the Like in Community), so favourites draw their own. */
+export function FavHeart({ on = false, size = 16 }) {
+  return html`<svg class="i fav-heart" viewBox="0 0 24 24" width=${size} height=${size} aria-hidden="true"><path d="M12 20.3s-8-4.8-8-10.4A4.6 4.6 0 0 1 12 7.3a4.6 4.6 0 0 1 8 2.6c0 5.6-8 10.4-8 10.4z" fill=${on ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" /></svg>`;
+}

@@ -2599,3 +2599,22 @@ html:has(#render-pop-show) .runs { bottom: 66px; }
 .vcard .meta > .row:nth-child(2) > .row:last-child { flex: none; overflow: visible; }
 .vcard .meta > .row:nth-child(2) > .btn:not(.icon) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vcard .meta > .row:first-child > .t-label { min-width: 0; }
+/* Assets grid: one picture shape per section, so rows line up (a square image beside a wide video left empty space
+   under the video). Images alone (the Images tab) stay square; everywhere else every tile is 16:10. */
+.mkp .ax-main .axa-g { align-items: start; }
+.mkp .ax-main .as-pane:not(#assets-images) .axa.t-image .axa-th { aspect-ratio: 16 / 10; }
+
+/* Assets: list view rows (beat the grid sizing above) */
+.mkp .ax-main .axa-g.list { grid-template-columns: minmax(0, 1fr); gap: 6px; align-items: stretch; }
+.mkp .ax-main .axa-g.list .axa { display: flex; flex-direction: row; align-items: center; gap: 14px; padding: 6px 10px 6px 6px; border-radius: 10px; background: var(--wash-1); }
+.mkp .ax-main .axa-g.list .axa-th { width: 96px; flex: 0 0 auto; aspect-ratio: 16 / 10; }
+.mkp .ax-main .axa-g.list .axa-th .dur { font-size: 10px; }
+.mkp .ax-main .axa-g.list .axa-m { padding: 0; min-width: 0; flex: 1; text-align: left; }
+/* Assets on a phone: one scrolling row of sections, nothing below it */
+@media (max-width: 900px) {
+  .mkp .ax.assets .ax-side { min-height: 0; border-right: 0; align-items: center; }
+  .mkp .ax.assets .ax-side .ax-foot, .mkp .ax.assets .ax-side .ax-hr { display: none; }
+}
+.mkp .ax-main .axa-g.list .axa.busy .dur, .mkp .ax-main .axa-g.list .axa.failed .dur { display: none; }
+.mkp .ax-main .axa-g.list .axa-th { font-size: 11px; }
+@media (max-width: 900px) { .mkp .ax.assets .ax-side .ax-si { width: auto; flex: 0 0 auto; } }

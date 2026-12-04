@@ -2,7 +2,7 @@
 // (Videos, Images, Elements, Audio). Videos is the library as it was (folders, Drive sync, references); Images are
 // pictures; Elements are logos and overlays kept transparent (placed in edits like graphics); Audio is the user's own
 // music and voice files. Deleting moves to the Trash: restored from there, gone for good TRASH_DAYS later.
-import { useState, useEffect, useRef, useMemo, html, fmtLen, fmtAgo, Icon, Btn, useToast, Modal, useAsync, useNav, useApp, Thumb, EmptyState, Async } from "./ui";
+import { useState, useEffect, useRef, useMemo, html, fmtLen, fmtAgo, Icon, Btn, useToast, Modal, useAsync, useNav, useApp, Thumb, EmptyState, Async, FavHeart } from "./ui";
 import { api } from "./api";
 import { ASSET_SECTIONS, ELEMENT_ACCEPT, TRASH_DAYS, fmtBytes } from "@rendrr/shared";
 import { LibraryPage, DeleteVideoModal } from "./screens";
@@ -193,11 +193,15 @@ function AssetCard({ x, onOpen, onFav, onTrash }) {
   const len = (x.type === "video" || x.type === "audio") && x.seconds ? fmtLen(x.seconds) : null;
   return html`<div class=${"axa as-card t-" + x.type + (busy ? " busy" : "") + (failed ? " failed" : "")} data-asset=${x.id} data-type=${x.type} role="button" tabindex="0" aria-label=${x.name} onClick=${onOpen} onKeyDown=${(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}>
     <div class="axa-th"><${AssetThumb} x=${x} />
-      <button class=${"axa-fav" + (x.favorite ? " on" : "")} type="button" data-fav=${x.id} aria-pressed=${x.favorite} aria-label=${x.favorite ? "Remove from favourites" : "Add to favourites"} onClick=${(e) => { e.stopPropagation(); onFav(); }}><${DI} n=${x.favorite ? "heartf" : "heart"} /></button>
+      <button class=${"axa-fav" + (x.favorite ? " on" : "")} type="button" data-fav=${x.id} aria-pressed=${x.favorite} aria-label=${x.favorite ? "Remove from favourites" : "Add to favourites"} onClick=${(e) => { e.stopPropagation(); onFav(); }}><${FavHeart} on=${x.favorite} size=${15} /></button>
       ${len && html`<span class="dur">${len}</span>`}</div>
     <div class="axa-m"><b>${x.name}</b><small>${TYPE_LABEL[x.type]}${x.size ? " · " + x.size : ""}</small></div>
   </div>`;
 }
+
+// One audio player for the Audio tab: the row that plays shows Pause; the others follow along (listeners).
+let player = null;
+const listeners = new Set();
 
 function playSound(x) {
   if (!x.url) return;
@@ -205,6 +209,8 @@ function playSound(x) {
   if (!player) { player = new Audio(); ["play", "pause", "ended"].forEach((ev) => player.addEventListener(ev, () => listeners.forEach((f) => f()))); }
   player.dataset.id = x.id; player.src = x.url; player.play().catch(() => {}); listeners.forEach((f) => f());
 }
+/** The sound playing now (its id), or null. */
+const playing = () => (player && !player.paused && !player.ended ? player.dataset.id || null : null);
 function usePlaying() { const [, set] = useState(0); useEffect(() => { const f = () => set((n) => n + 1); listeners.add(f); return () => listeners.delete(f); }, []); return playing(); }
 
 function AudioRow({ x, onFav, onTrash, onRename }) {
@@ -216,7 +222,7 @@ function AudioRow({ x, onFav, onTrash, onRename }) {
       ? html`<form onSubmit=${(e) => { e.preventDefault(); onRename(edit); setEdit(null); }}><input class="input sm" value=${edit} aria-label="Name" autoFocus onInput=${(e) => setEdit(e.target.value)} onBlur=${() => setEdit(null)} onKeyDown=${(e) => e.key === "Escape" && setEdit(null)} /></form>`
       : html`<b class="ell" onDblClick=${() => setEdit(x.name)} title="Double-click to rename">${x.name}</b>`}
       <span class="t-small muted">${x.status === "failed" ? x.error || "Could not be read" : busy ? "Preparing…" : `${fmtLen(x.seconds || 0)} · ${fmtAgo(x.at)}${x.size ? " · " + x.size : ""}`}</span></div>
-    <button class=${"as-act" + (x.favorite ? " on" : "")} data-fav=${x.id} aria-pressed=${x.favorite} aria-label=${x.favorite ? "Remove from favorites" : "Add to favorites"} onClick=${onFav}><${Icon} name="heart" size="14" /></button>
+    <button class=${"as-act" + (x.favorite ? " on" : "")} data-fav=${x.id} aria-pressed=${x.favorite} aria-label=${x.favorite ? "Remove from favorites" : "Add to favorites"} onClick=${onFav}><${FavHeart} on=${x.favorite} size=${14} /></button>
     <button class="as-act" data-trash=${x.id} aria-label=${"Delete " + x.name} title="Move to the Trash" onClick=${onTrash}><${Icon} name="trash" size="14" /></button>
   </div>`;
 }
@@ -239,7 +245,7 @@ function AssetViewer({ x, onClose, onFav, onTrash, onRename }) {
   return html`<${Modal} title=${TYPE_LABEL[x.type]} onClose=${onClose} wide footer=${html`
       <${Btn} kind="ghost" icon="trash" id="viewer-trash" onClick=${() => onTrash(x)}>Delete<//>
       <div class="grow" />
-      <${Btn} kind=${x.favorite ? "secondary" : "ghost"} icon="heart" id="viewer-fav" onClick=${() => onFav(x)}>${x.favorite ? "Favorite" : "Add to favorites"}<//>`}>
+      <${Btn} kind=${x.favorite ? "secondary" : "ghost"} id="viewer-fav" onClick=${() => onFav(x)}><${FavHeart} on=${x.favorite} />${x.favorite ? "Favorite" : "Add to favorites"}<//>`}>
     <div class="col" style="gap:12px">
       <div class=${"as-view" + (x.type === "element" ? " checker" : "")} id="asset-view">${x.thumb ? html`<img src=${x.type === "element" ? x.thumb : x.thumb} alt=${x.name} />` : html`<${Icon} name=${TYPE_ICON[x.type]} size="40" />`}</div>
       <form class="row" style="gap:8px" onSubmit=${(e) => { e.preventDefault(); save(); }}><input class="input grow" id="asset-name" aria-label="Name" value=${name} onInput=${(e) => setName(e.target.value)} onBlur=${save} /></form>
