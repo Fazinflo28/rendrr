@@ -36,7 +36,9 @@ export async function renderAhead(renderId: string, kind: string): Promise<numbe
   const state = await job.getState().catch(() => "unknown");
   if (state !== "waiting" && state !== "prioritized" && state !== "delayed") return null;
   const [waiting, active] = await Promise.all([q.getJobs(["waiting", "prioritized"], 0, 499).catch(() => []), q.getActiveCount().catch(() => 0)]);
-  return active + waiting.filter((j) => j && j.id !== job.id && j.timestamp <= job.timestamp).length;
+  // Ahead: a faster plan's render (a lower priority number) whenever it came, the same plan's that came first.
+  const pr = (j: { opts?: { priority?: number } }) => j.opts?.priority || 0;
+  return active + waiting.filter((j) => j && j.id !== job.id && (pr(j) < pr(job) || (pr(j) === pr(job) && j.timestamp <= job.timestamp))).length;
 }
 
 export type ProxyJob = { videoId: string };

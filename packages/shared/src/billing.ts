@@ -261,6 +261,17 @@ export const fmtCents = (c: number) => `$${(c / 100).toFixed(2)}`;
  * A render with heavy effects (counts double): a subject mask, stabilizing, a morph cut, or optical-flow slow motion.
  * Read from the render plan the worker made.
  */
+/**
+ * Rendrr's cloud speed by plan (a render on the user's own computer goes as fast as it can): Free and Editor 1x,
+ * Agency 2x, Studio 4x (comp: granted accounts, as Studio). A plan not listed goes at 1x.
+ */
+export const CLOUD_SPEED: Record<string, number> = { trial: 1, free: 1, starter: 1, editor: 1, agency: 2, studio: 4, comp: 4 };
+export const cloudSpeed = (plan: unknown): number => CLOUD_SPEED[String(plan ?? "")] ?? 1;
+/** Its place in the cloud's line (BullMQ: lower goes first): the faster the plan, the sooner it starts. */
+export const cloudPriority = (plan: unknown): number => { const x = cloudSpeed(plan); return x >= 4 ? 1 : x >= 2 ? 2 : 3; };
+/** CPU threads one cloud render gets: `base` per 1x (CLOUD_BASE_THREADS on the worker), never more than the server has. */
+export const cloudThreads = (plan: unknown, cpus: number, base = 4): number => Math.max(1, Math.min(cpus, Math.round(base * cloudSpeed(plan))));
+
 export function isHeavyPlan(plan: unknown): boolean {
   if (!plan || typeof plan !== "object") return false;
   const p = plan as { mattes?: object; stabilize?: object; stabilized?: object; transitions?: { type?: string }[] };

@@ -2,7 +2,7 @@
 // short clips drawn as the export draws them, each with its words; the worker reads the edit's style sheet as it draws
 // them. The user comments on a panel or draws on it (comments on this render at the panel's edit time), and approves
 // the board; then the whole video is rendered.
-import { AppError, enqueue, publishRender, type RenderJob } from "@rendrr/core";
+import { AppError, enqueue, renderPriority, publishRender, type RenderJob } from "@rendrr/core";
 import { prisma, type Render } from "@rendrr/db";
 import { boardPanelsText, boardStyleText, panelOf, sampleClock, SampleError, STORYBOARD_STEPS, storyboardItems, type AppComment, type AppSamples, type Board, type BoardPanel, type SamplePlan, type StoryboardRequest } from "@rendrr/shared";
 import { getOwnedProject } from "./projects";
@@ -48,7 +48,7 @@ export async function startStoryboard(userId: string, projectId: string, req: St
   if ("joined" in made && made.joined) return made.joined;
   const { made: r, steps } = made as { made: Render; steps: string[] };
   await publishRender(r.id, { status: "queued", step: 0, steps, percent: 0 });
-  await enqueue<RenderJob>("preview", { renderId: r.id }, { jobId: r.id });
+  await enqueue<RenderJob>("preview", { renderId: r.id }, { jobId: r.id, priority: await renderPriority(userId) });
   return r;
 }
 

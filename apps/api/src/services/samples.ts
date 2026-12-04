@@ -1,7 +1,7 @@
 // Samples (render_samples): a few frames and short clips of an edit, rendered on their own (the worker's sample kind)
 // and shown in the chat's Rendrr app as a storyboard. The user asks for changes on each one: those are comments on the
 // sample render at the sample's edit time, so get_comments and get_samples read them.
-import { AppError, enqueue, publishRender, signGet, type RenderJob } from "@rendrr/core";
+import { AppError, enqueue, renderPriority, publishRender, signGet, type RenderJob } from "@rendrr/core";
 import { prisma, type Render } from "@rendrr/db";
 import { SAMPLE_STEPS, SampleError, sampleClock, sampleItems, samplesText, type AppComment, type AppSamples, type SampleDone, type SamplePlan, type SampleRequest } from "@rendrr/shared";
 import { renderTimeoutMs } from "@rendrr/shared";
@@ -52,7 +52,7 @@ export async function startSamples(userId: string, projectId: string, req: Sampl
   if ("joined" in made && made.joined) return made.joined;
   const { made: r, steps } = made as { made: Render; steps: string[] };
   await publishRender(r.id, { status: "queued", step: 0, steps, percent: 0 });
-  await enqueue<RenderJob>("preview", { renderId: r.id }, { jobId: r.id });
+  await enqueue<RenderJob>("preview", { renderId: r.id }, { jobId: r.id, priority: await renderPriority(userId) });
   return r;
 }
 
