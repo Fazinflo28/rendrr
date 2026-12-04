@@ -15,6 +15,7 @@ import { AssetsPage } from "./assets";
 import { AddPickPage } from "./addPick";
 import { LoginPage, HomePage, CreatePage, FormPage, LibraryPage, FootagePage, ProjectsPage, FolderPage, StylesPage, ClientReviewPage, ConnectPage, SettingsPage, Shell } from "./screens";
 import { UsageBillingPage, LimitDialog, LockedPage } from "./billing";
+import { ConnectMediaPage } from "./connectMedia";
 import { AdminPage } from "./admin";
 import { PricingPage } from "./pricing";
 import { DownloadPage } from "./download";
@@ -37,6 +38,8 @@ const ROUTES = [
   [/^\/storyboard$/, () => html`<${StoryboardsPage} />`],
   [/^\/styles$/, () => html`<${StylesPage} />`, { pub: true }],
   [/^\/templates$/, () => html`<${TemplatesPage} />`, { pub: true }],
+  [/^\/connect-media$/, () => html`<${ConnectMediaPage} />`, { pub: true }],
+  [/^\/by-creator$/, () => html`<${TemplatesPage} key="cr" creators />`, { pub: true }],
   [/^\/templates\/([^/]+)$/, (m) => html`<${TemplatePage} key=${m[1]} id=${m[1]} />`, { pub: true }],
   [/^\/pricing$/, () => html`<${PricingPage} />`, { pub: true }],
   [/^\/download$/, () => html`<${DownloadPage} />`, { pub: true }],
@@ -63,8 +66,9 @@ const ROUTES = [
   [/^\/add\/([^/]+)$/, (m) => html`<${AddPickPage} id=${m[1]} />`],
   [/^\/connect$/, () => html`<${ConnectPage} />`],
   [/^\/stock$/, () => html`<${StockPage} />`],
-  [/^\/usage$/, () => html`<${UsageBillingPage} key="usage" />`],
-  [/^\/billing$/, () => html`<${UsageBillingPage} key="billing" initialTab="billing" />`],
+  [/^\/usage$/, () => html`<${SettingsPage} key="use" initialTab="use" />`],
+  [/^\/usage\/details$/, () => html`<${UsageBillingPage} key="usage" />`],
+  [/^\/billing$/, () => html`<${PricingPage} key="billing" focus="billing" />`],
   [/^\/admin$/, () => html`<${AdminPage} />`],
   [/^\/settings$/, () => html`<${SettingsPage} />`],
   [/^\/sso-callback$/, () => null, { bare: true }], // Clerk's old Google return address: sends you to /login (src/app/sso-callback)

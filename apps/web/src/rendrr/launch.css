@@ -1484,3 +1484,31 @@ header.top > .grow { flex: 1 1 auto; }
 .srcpick:has(#src-stock){grid-template-columns:repeat(6,minmax(0,1fr))!important}
 @media (max-width:640px){.srcpick:has(#src-stock){grid-template-columns:repeat(3,minmax(0,1fr))!important}}
 .stk.compact{font-size:14px}
+/* Short form / Long form pages, as the mock: big format pills, then the wall */
+.sfp-page { padding-top: 28px; }
+.sfp-page .exp-mq { margin: 0 0 18px; }
+.sfp-page .sfp-g { margin-top: 4px; }
+.pl-cred { margin: 28px 0 8px; font-size: 12px; color: var(--muted); }
+.pl-cred a { color: inherit; text-decoration: underline; }
+.sfp-page .sfp-g, .sfp-page .sfp-g > .jm { width: 100%; align-self: stretch; }
+/* MCP page as the mock: lime NEW tags, the feature list flat on the page */
+.tag.t-lime { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 5px; background: var(--lime, #bde815); color: var(--ink-on-lime, #141414); font-weight: 800; font-style: italic; text-transform: uppercase; letter-spacing: .02em; transform: skewX(-8deg); }
+.tag.t-lime > * { display: inline-block; transform: skewX(8deg); }
+.cn-page .fside { background: transparent; box-shadow: none; border-radius: 0; padding: 0; }
+
+/* Header links that do not fit: the row scrolls sideways and fades at the edge, so it never runs under the search
+   button or Upgrade. */
+.top .tn-links { display: contents; }
+@media (min-width: 1024px) {
+  .top .tn-links { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .top .tn-links::-webkit-scrollbar { display: none; }
+  .top .tn-links > .nav { flex: none; }
+  .top .tn-links.tn-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent); }
+  .top .tn-links.tn-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px); mask-image: linear-gradient(90deg, transparent, #000 48px); }
+  .top .tn-links.tn-l.tn-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 64px), transparent); }
+  .top .hn .topnav .search-wrap { flex: none; }
+  .top .price-link, .top .dl-link { flex: none; }
+}
+.mkp .faq .in { animation: none; }
+.mkp .faq .acc-b { overflow: hidden; }
+.mkp .faq summary .pl { transition: rotate var(--t-slow) var(--ease-expo), background-color var(--t-base) var(--ease-core), color var(--t-base) var(--ease-core); }

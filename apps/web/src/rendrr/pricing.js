@@ -7,6 +7,7 @@
 // Public: anyone can read it. It takes no payments: paid plans say "Coming soon" until Rendrr turns payments on
 // (billing overview's payments.enabled), then their buttons open Usage & billing, where checkout lives.
 import { useLayoutEffect } from "react";
+import { faqClick } from "./faq";
 import { useState, useEffect, useRef, html, useNav, useApp, useToast } from "./ui";
 import { api } from "./api";
 import { MI } from "./pricingIcons";
@@ -101,6 +102,8 @@ const LIMITS = [10, 20, 50, 100, 0];
 const ON_PLAN = { trial: "free", starter: "editor", agency: "agency", studio: "studio" };
 function YourBilling({ b, onReload, showPlans }) {
   const { go } = useNav(); const toast = useToast();
+  // Card and cancelling live on Stripe's secure page.
+  const portal = async () => { try { const r = await api.openBillingPortal(); window.location.assign(r.url); } catch (e) { toast(e.message, { icon: "alert" }); } };
   const [editing, setEditing] = useState(false);
   const m = b.meters.find((x) => x.metric === "cloud") || b.meters.find((x) => x.metric === "export") || b.meters[0];
   const used = m ? Math.round(m.used ?? 0) : 0, incl = m ? Math.round(m.included ?? m.allowance ?? 0) : 0;
@@ -114,9 +117,9 @@ function YourBilling({ b, onReload, showPlans }) {
         <div class="bl2-pl"><b>${b.planName}</b><span>${b.trial ? `${b.trial.daysLeft} of ${b.trial.days} days left` : `${usd((b.priceCents || 0) / 100)} a month · renews ${day(b.period.end)}`}</span></div>
         ${m && html`<div class="bl2-use"><div class="r"><span>Cloud minutes this ${b.trial ? "trial" : "month"}</span><b>${num(used)} ${incl ? html`<small>of ${num(incl)}</small>` : null}</b></div>
           <div class="bl2-bar"><i style=${{ width: (incl ? Math.min(100, (used / incl) * 100) : 0) + "%" }} /></div>
-          <a href="/billing" onClick=${(e) => { e.preventDefault(); go("/billing"); }}>See usage <${MI} n="chev" /></a></div>`}
-        ${b.payments.card && html`<div class="bl2-card"><span class="cc">CARD</span><span>Card on file<small>Managed on Stripe's secure page</small></span><button class="btn xs b-quiet" type="button" onClick=${() => go("/billing")}>Manage card</button></div>`}
-        <div class="bl2-acts"><button class="btn sm b-white" type="button" onClick=${showPlans}>Change plan</button>${paid && html`<button class="btn sm b-quiet" type="button" onClick=${() => go("/billing")}>Cancel plan</button>`}</div>
+          <a href="/usage" onClick=${(e) => { e.preventDefault(); go("/usage"); }}>See usage <${MI} n="chev" /></a></div>`}
+        ${b.payments.card && html`<div class="bl2-card"><span class="cc">CARD</span><span>Card on file<small>Managed on Stripe's secure page</small></span><button class="btn xs b-quiet" type="button" onClick=${portal}>Manage card</button></div>`}
+        <div class="bl2-acts"><button class="btn sm b-white" type="button" onClick=${showPlans}>Change plan</button>${paid && html`<button class="btn sm b-quiet" type="button" onClick=${portal}>Cancel plan</button>`}</div>
       </div>
       <div class="bl2-c bl2-lim"><div class="bl2-k"><span>Spending limit</span><button class="edit-chip" type="button" aria-expanded=${editing} onClick=${() => setEditing(!editing)}><${MI} n="pen" />Edit</button></div>
         <div class="bl2-big"><b>${limit ? usd(limit / 100) : "No limit"}</b>${limit ? html`<span>a month</span>` : null}</div>
@@ -244,42 +247,21 @@ function Finder({ onClose, onChoose }) {
   </div></div>`;
 }
 
-// The FAQ opens and closes smoothly, one answer at a time (as the mock).
-function accOpen(d) {
-  const b = d.querySelector(".acc-b"); const grp = d.closest(".faq2");
-  if (grp) grp.querySelectorAll("details.is-open").forEach((x) => x !== d && accClose(x));
-  if (d._a) { d._a.onfinish = null; d._a.cancel(); }
-  d.open = true; d.classList.add("is-open");
-  const h = b.scrollHeight;
-  d._a = b.animate([{ height: "0px", opacity: 0, transform: "translateY(-6px)" }, { height: h + "px", opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.16,1,.3,1)" });
-  d._a.onfinish = () => { d._a = null; };
-}
-function accClose(d) {
-  const b = d.querySelector(".acc-b");
-  if (d._a) { d._a.onfinish = null; d._a.cancel(); }
-  d.classList.remove("is-open");
-  const h = b.scrollHeight;
-  d._a = b.animate([{ height: h + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 300, easing: "cubic-bezier(.4,0,.2,1)" });
-  d._a.onfinish = () => { d.open = false; d._a = null; };
-}
-function faqClick(e) {
-  const s = e.target.closest("summary"); if (!s) return;
-  const d = s.parentElement; e.preventDefault();
-  if (!d.animate) { d.open = !d.open; return; }
-  d.classList.contains("is-open") ? accClose(d) : accOpen(d);
-}
-
-export function PricingPage() {
+export function PricingPage({ focus }) {
   const { go } = useNav(); const { user, openLogin } = useApp(); const toast = useToast();
   const [b, setB] = useState(null); const [yearly, setYearly] = useState(false); const [finder, setFinder] = useState(false);
   const load = () => api.getBillingOverview().then(setB).catch(() => {});
   useEffect(() => { if (user) load(); else setB(null); }, [user]);
+  // /billing is this page opened at Your billing (as the mock).
+  useEffect(() => { if (focus === "billing" && b) requestAnimationFrame(() => document.getElementById("plBill")?.scrollIntoView({ block: "start" })); }, [focus, !!b]);
+  const checkout = async () => { try { const r = await api.startCheckout(); window.location.assign(r.url); } catch (e) { toast(e.message, { icon: "alert" }); } };
   const payments = !!b?.payments?.enabled;
   // What each plan's button does. The cards and the plan finder both use this, so they always agree.
   const actionFor = (p) => {
     if (p.id === "free") return user ? { label: "Go to my projects", onClick: () => go("/projects") } : { label: "Start free", onClick: () => openLogin(null, "signup") };
     if (!payments) return { label: "Coming soon", onClick: () => toast("Paid plans open soon. Start free today and pick a plan later.", { icon: "info" }) };
-    return { label: "Get " + p.name, onClick: () => go("/billing") };
+    if (!p.checkout) return { label: "Coming soon", onClick: () => toast(p.name + " opens soon. Editor Pro is ready today.", { icon: "info" }) };
+    return { label: "Get " + p.name, onClick: () => (user ? checkout() : openLogin(null, "signup")) };
   };
   const showPlans = () => document.getElementById("pricing-plans")?.scrollIntoView({ behavior: "smooth", block: "start" });
   return html`<div class="page mkp" id="pricing-page"><div class="mk-page">

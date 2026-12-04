@@ -4,6 +4,7 @@
 // Creator program: post videos about Rendrr; every 5 videos is a set paid $25 ($5 a video) once every video in it has
 // 10,000 views or more and fully promotes Rendrr. Add links to the open set, send it, see each set's review.
 import { useState, useMemo, html, Icon, Btn, useToast, useAsync, Async, EmptyState, GridSkeleton } from "./ui";
+import { faqClick } from "./faq";
 import { api } from "./api";
 import { RI } from "./rendrrIcons";
 
@@ -69,7 +70,7 @@ function Rng({ s, v, set, purple }) {
     <div class=${"rng" + (purple ? " purple" : "")} style=${{ "--p": p }}><span class="fill"></span><span class="knob"><${RI} n="chevl" /><${RI} n="chev" /></span><input type="range" min=${s[1]} max=${s[2]} step=${s[3]} value=${v} aria-label=${s[0]} onInput=${(e) => set(+e.target.value)} /></div></div>`;
 }
 function ErnShow({ kind }) {
-  const E = ERN[kind]; const [a, setA] = useState(E.s1[4]); const [b, setB] = useState(E.s2[4]); const [open, setOpen] = useState(0);
+  const E = ERN[kind]; const [a, setA] = useState(E.s1[4]); const [b, setB] = useState(E.s2[4]);
   const bars = useMemo(() => Array.from({ length: 12 }, (_, i) => E.month(a, b) * (i + 1)), [a, b]);
   const max = Math.max(1, bars[11]);
   const toTools = () => document.getElementById(E.to)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -86,7 +87,7 @@ function ErnShow({ kind }) {
     <div class="ern-sec"><span class="kick">How it pays</span><h2 class="caps">What you get<br />for sharing</h2><div class="bigstats">${E.stats.map(([n, t]) => html`<div key=${t}><b>${n}</b><p>${t}</p></div>`)}</div>
       <button class="btn lg b-primary sweep" type="button" style="margin-top:20px" onClick=${toTools}>${E.cta}</button></div>
     <div class="ern-sec" style="padding-bottom:30px"><h2 class="caps" style="font-size:clamp(24px,3vw,36px)">Questions</h2><p>The ones people ask most.</p>
-      <div class="faq">${E.faq.map(([q, t], i) => html`<details key=${q} open=${open === i} class=${open === i ? "is-open" : ""}><summary onClick=${(e) => { e.preventDefault(); setOpen(open === i ? -1 : i); }}>${q}<span class="pl"><${RI} n="plus" /></span></summary><div class="acc-b"><div class="in">${t}</div></div></details>`)}</div></div>
+      <div class="faq" onClick=${faqClick}>${E.faq.map(([q, t]) => html`<details key=${q}><summary>${q}<span class="pl"><${RI} n="plus" /></span></summary><div class="acc-b"><div class="in">${t}</div></div></details>`)}</div></div>
   </div>`;
 }
 

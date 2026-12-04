@@ -263,3 +263,48 @@ export function LimitDialog({ message, onClose }) {
 }
 
 export { Skeleton };
+
+/* ---------- Settings > Usage, as the mock: computer and cloud minutes, what is left, where renders ran day by day,
+ * cloud minutes by kind and the latest renders. Every number comes from the billing overview (the same rows the bill
+ * is made from); the full report with every render stays on /usage/details. ---------- */
+const clock = (m) => { const s = Math.round((m || 0) * 60); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+export function SetUsage() {
+  const { go } = useNav();
+  const paid = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("paid") === "1";
+  const q = useAsync(() => api.getBillingOverview(), []);
+  return html`<div class="sp-head" style="align-items:flex-start"><div style="flex:1"><h3>Usage</h3><p>Renders on your computer are free. Only cloud minutes count toward your plan.</p>${paid && html`<p class="note ok" id="paid-note" style="margin-top:10px">Thanks. Your plan is on: your allowance renews every month.</p>`}</div><button class="btn sm b-quiet" type="button" id="use-billing" onClick=${() => go("/billing")}><${Icon} name="crown" size="16" />Plans and billing</button></div>
+    <${Async} q=${q} skeleton=${html`<div class="uc-top">${[0, 1, 2].map((i) => html`<div key=${i} class="uc-k"><div class="skeleton" style="height:52px;grid-column:1/-1" /></div>`)}</div><div class="uc"><div class="skeleton" style="height:220px" /></div>`}>${(b) => html`<${UsagePane} b=${b} go=${go} />`}<//>`;
+}
+function UsagePane({ b, go }) {
+  const r = b.renders || { minutes: { computer: 0, cloud: 0 }, preview: { cloud: 0 }, export: { cloud: 0 }, videos: [], total: { renders: 0 } };
+  const loc = r.minutes.computer || 0, cld = r.minutes.cloud || 0, all = loc + cld;
+  const share = all ? (loc / all) * 100 : 100;
+  const m = b.meters.find((x) => x.metric === "cloud") || b.meters.find((x) => x.metric === "export");
+  const left = m && m.included != null ? Math.max(0, m.included - m.used) : null;
+  // Day by day this period: render minutes (exports and previews) and footage minutes, each day a stacked bar.
+  const days = b.days || [];
+  const dmax = Math.max(1, ...days.map((d) => (d.export || 0) + (d.preview || 0) + (d.footage || 0)));
+  const top = Math.max(1, Math.ceil(dmax / 10) * 10);
+  const n = days.length <= 10 ? "n7" : days.length > 45 ? "n90" : "n30";
+  const kinds = [["play", "Previews", r.preview?.cloud || 0], ["download", "Exports", r.export?.cloud || 0], ["film", "Drive footage", b.footage?.counted?.cloud || 0]];
+  const kmax = Math.max(1, ...kinds.map((k) => k[2]));
+  const recent = r.videos.flatMap((v) => (v.renders || []).map((x) => ({ ...x, name: v.name }))).sort((a, b2) => String(b2.at).localeCompare(String(a.at))).slice(0, 5);
+  return html`
+    <div class="uc-top" id="use-top">
+      <div class="uc-k"><span class="dot" style="background:var(--loc)"></span><span>On your computer</span><b id="uLoc">${num(loc)}</b><small>minutes · free</small></div>
+      <div class="uc-k"><span class="dot" style="background:var(--cld)"></span><span>Cloud</span><b id="uCl">${num(cld)}</b><small>minutes · counts toward your plan</small></div>
+      <div class="uc-k"><span>Left this month</span><b>${left == null ? "No limit" : num(left)}</b><small>${m && m.included != null ? `of ${num(m.included)} ${m.metric === "cloud" ? "cloud" : "export"} minutes · resets ${day(b.period.end)}` : "Your plan has no cap"}</small>${m && m.included != null && html`<div class="uc-mini"><i style=${{ width: (100 - pct(m.used, m.included)) + "%" }} /></div>`}</div>
+    </div>
+    <div class="uc" id="use-where"><div class="uc-h"><div><b>Where your renders ran</b><small>${all ? Math.round(share) + "% on your computer" : "No renders yet this period"}</small></div><small>This period</small></div>
+      <div class="uc-split" style=${{ "--l": share + "%" }}><i /><i /></div>
+      <div class="uc-plot"><div class="uc-grid"><div style="bottom:0%"><span>0</span></div><div style="bottom:50%"><span>${num(top / 2)}</span></div><div style="bottom:100%"><span>${num(top)}</span></div></div>
+        <div class=${"uc-bars grow " + n}>${days.map((d, k) => { const rd = (d.export || 0) + (d.preview || 0); return html`<div key=${d.date} class="uc-col" data-k=${k} title=${`${day(d.date)}: ${num(rd)} render minutes, ${num(d.footage || 0)} footage minutes`}><div class="st"><i class="c" style=${{ "--h": ((d.footage || 0) / top) * 100 + "%" }} /><i class="l" style=${{ "--h": (rd / top) * 100 + "%" }} /></div></div>`; })}</div></div>
+      <div class="uc-x"><span>${days[0] ? day(days[0].date) : ""}</span><span>${days.length > 2 ? day(days[Math.floor(days.length / 2)].date) : ""}</span><span>${days.length > 1 ? day(days[days.length - 1].date) : ""}</span></div>
+      <div class="uc-leg"><span><i style="background:var(--loc)" />Render minutes</span><span><i style="background:var(--cld)" />Footage minutes</span></div>
+    </div>
+    <div class="uc-2">
+      <div class="uc-box" id="use-kinds"><b class="uc-t">Cloud minutes by kind</b>${kinds.map(([ic, l, v]) => html`<div key=${l} class="uc-kind"><span class="tile-ic ti-dark"><${Icon} name=${ic} size="15" /></span><span>${l}</span><b>${num(v)}</b><div class="uc-kb"><i style=${{ width: (v / kmax) * 100 + "%" }} /></div></div>`)}</div>
+      <div class="uc-box" id="use-recent"><b class="uc-t">Recent renders</b>${recent.length ? recent.map((x) => html`<div key=${x.id} class="uc-rr"><span class="nm">${x.name}</span><span class=${"wh " + (x.where === "computer" ? "l" : "c")}>${x.where === "computer" ? "Your " + machine(x.platform) : "Cloud"}</span><span class="ln">${clock(x.minutes)}</span><b>${!x.counted ? "Free" : mins(x.counted)}</b></div>`) : html`<p class="t-small muted" style="margin:0">Each preview and export you make shows up here.</p>`}
+        <button class="link t-small" type="button" id="use-details" style="margin-top:10px" onClick=${() => go("/usage/details")}>See every render</button></div>
+    </div>`;
+}
