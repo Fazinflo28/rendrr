@@ -160,3 +160,21 @@ export async function swapCreatorRefIds(userId: string, input: Record<string, un
   if (Array.isArray(input.edits)) for (const e of input.edits as Record<string, unknown>[]) if (e && e.op === "set_reference" && "videoId" in e) e.videoId = await swap(e.videoId);
   return swapped;
 }
+
+/** The By creator videos Rendrr ships with: each a measured reference already in an admin's library. Put on the page at
+ *  start when missing (nothing happens once it is there, or when the video is gone). */
+const BUILT_IN: { videoId: string; handle: string; title: string; ori: string }[] = [
+  { videoId: "cmx8u5l9d00jzo04mqqxbxn8e", handle: "hormozi", title: "Comment TEAMS to get the free $100M Sales Teams Training", ori: "9:16" },
+];
+export async function seedCreatorRefs(): Promise<number> {
+  let added = 0;
+  for (const b of BUILT_IN) {
+    if (await prisma.creatorReference.findUnique({ where: { videoId: b.videoId } })) continue;
+    const v = await prisma.video.findUnique({ where: { id: b.videoId } });
+    if (!v || v.deletedAt || v.status !== "ready") continue;
+    await prisma.video.update({ where: { id: v.id }, data: { kind: "reference", previewExpiresAt: null } });
+    await prisma.creatorReference.create({ data: { id: newCreatorRefCode(), handle: b.handle, title: b.title, ori: b.ori, videoId: v.id } });
+    added++;
+  }
+  return added;
+}

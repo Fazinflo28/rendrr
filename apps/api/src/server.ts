@@ -34,6 +34,7 @@ import marketplace from "./routes/marketplace";
 import community from "./routes/community";
 import { backfillOutputSeconds, refreshFillerFlags } from "./services/projects";
 import { removeDemoFootage } from "./services/cleanup";
+import { seedCreatorRefs } from "./services/creatorRefs";
 import { mergeDuplicateAccounts } from "./services/logins";
 import { migrateToSequences } from "./services/sequence";
 
@@ -133,6 +134,7 @@ export async function buildServer() {
   // What is set up in Supabase Auth (Google, redirect URLs, signing keys, OAuth server): one log line each, no values.
   if (supabaseConfigured()) supabaseSetupCheck([...origins]).then((lines) => { for (const l of lines) (l.ok === false ? app.log.warn.bind(app.log) : app.log.info.bind(app.log))(`Supabase setup: ${setupLineText(l)}`); }, (e) => app.log.warn({ msg: (e as Error).message }, "Supabase setup check failed"));
   importUsersToSupabase().then((r) => { if (r.created || r.failed) app.log.info(r, "accounts given a Supabase login"); }, (e) => app.log.warn({ msg: (e as Error).message }, "Supabase login import failed"));
+  seedCreatorRefs().then((n) => { if (n) app.log.info({ added: n }, "by creator videos added"); }, (e) => app.log.warn({ msg: (e as Error).message }, "by creator seed failed"));
   removeDemoFootage().then((r) => { if (r.removed || r.kept || r.fakeDriveConnections) app.log.info(r, "demo footage removed"); }, (e) => app.log.warn({ msg: (e as Error).message }, "demo footage cleanup failed"));
 
   ensureAdmins().then((n) => { if (n) app.log.info({ admins: n }, "admin accounts set"); }, (e) => app.log.warn({ msg: (e as Error).message }, "admin accounts not set"));
