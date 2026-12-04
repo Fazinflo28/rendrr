@@ -133,7 +133,7 @@ Object.assign(api, {
   },
   login: track(api.login), signup: track(api.signup), loginWithGoogle: track(api.loginWithGoogle),
   logout: async () => { signedIn = false; return logout(); },
-  hasSession: async () => signedIn,
+  hasSession: async () => signedIn || !!globalThis.__demoSession,
   // Log in with a code from email: the demo's code is 123456; any other email than the demo account has no account.
   codeLogin: true,
   sendLoginCode: async (email) => {
@@ -154,7 +154,7 @@ Object.assign(api, {
     if (!code) throw Object.assign(new Error("Enter the code from the email."), { friendly: true });
     return track(api.login)("you@example.com", password);
   },
-  completeDrive: async () => ({ connected: true }),
+  completeDrive: async () => (globalThis.__demoDriveFail ? Promise.reject(new Error("Google Drive was not connected. Try again.")) : { connected: true, email: "ronnii.k721@gmail.com", photos: true, saveAnywhere: false }),
   listDriveFiles: async (folderId = "root", o = {}) => {
     const all = (await Promise.all(["root", "fd1", "fd2", "fd3"].map((f) => listDriveFiles(f)))).flatMap((r) => r.files);
     const byId = Object.fromEntries(all.map((f) => [f.id, f]));
