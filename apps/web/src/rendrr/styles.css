@@ -2593,3 +2593,9 @@ html:has(#render-pop-show) .runs { bottom: 66px; }
 .as-pane.lib > .ax-h + .bulk, .as-pane.lib > .ax-h + .ax-sub { margin-top: 6px; }
 .as-pane.lib .pickbar { margin-bottom: 14px; }
 @media (max-width: 900px) { .mkp .ax-main .axa-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } .as-pane.lib .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Video cards: the date and size give way (ellipsis) so the move and delete buttons stay on the same line. */
+.vcard .meta > .row:nth-child(2), .vcard .meta > .row:first-child { flex-wrap: nowrap; min-width: 0; }
+.vcard .meta > .row:nth-child(2) > .t-small { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vcard .meta > .row:nth-child(2) > .row:last-child { flex: none; overflow: visible; }
+.vcard .meta > .row:nth-child(2) > .btn:not(.icon) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vcard .meta > .row:first-child > .t-label { min-width: 0; }
