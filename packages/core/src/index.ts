@@ -6,6 +6,7 @@ export * from "./queue";
 export * from "./transcriber";
 export * as drive from "./drive";
 export * from "./driveSave";
+export * from "./posters";
 export * from "./joblog";
 export * from "./timeline";
 export * from "./graphics";

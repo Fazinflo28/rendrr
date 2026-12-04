@@ -1,4 +1,4 @@
-import { checkUsage, footageFromComputer, deleteObject, downloadFile, drive, enqueue, signGet, uploadFile, type AnalyzeJob, type ProxyJob } from "@rendrr/core";
+import { checkUsage, footageFromComputer, deleteObject, keepAsPoster, downloadFile, drive, enqueue, signGet, uploadFile, type AnalyzeJob, type ProxyJob } from "@rendrr/core";
 import { prisma, type Prisma, type Video } from "@rendrr/db";
 import { DAY_MS, orientationOf, PREFIX, PREVIEW_RETENTION_DAYS, STILL_SECONDS } from "@rendrr/shared";
 import { stat } from "node:fs/promises";
@@ -147,9 +147,11 @@ export async function proxyJob(ctx: Ctx) {
     sizes = { proxy: proxySize, audio: audioSize, frames: framesSize, saved };
   }
   const saved = sizes.saved;
+  // The first frame is also kept as the video's lasting picture (posters/), so it still shows after the preview expires.
+  const poster = saved[0] ? await keepAsPoster(v, saved[0].key).catch(() => saved[0].key) : v.thumbKey;
   await prisma.footageAnalysis.upsert({ where: { videoId: v.id }, create: { videoId: v.id, transcriber: "pending", transcript: [], keyFrames: saved as unknown as Prisma.InputJsonValue }, update: { keyFrames: saved as unknown as Prisma.InputJsonValue } });
   await prisma.video.update({ where: { id: v.id }, data: {
-    proxyKey, audioKey, thumbKey: saved[0]?.key ?? null,
+    proxyKey, audioKey, thumbKey: poster ?? null,
     previewSizeBytes: BigInt(sizes.proxy + sizes.audio + sizes.frames), status: "processing", step: 0, progress: null,
     madeOn: withMadeOn(v.madeOn, { preview: where }),
     previewExpiresAt: new Date(Date.now() + PREVIEW_RETENTION_DAYS * DAY_MS), // a fresh copy gets the full 30 days

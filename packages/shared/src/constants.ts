@@ -121,6 +121,7 @@ export const PREFIX = {
   proxies: "proxies/",
   audio: "audio/",
   frames: "frames/",
+  posters: "posters/", // one small picture per video, kept as long as the video (never expires with the preview)
   tempRaw: "temp-raw/",
   finals: "finals/",
   previews: "previews/",

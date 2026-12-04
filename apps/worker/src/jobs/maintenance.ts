@@ -1,4 +1,4 @@
-import { abortMultipart, abortStaleMultipart, deleteObject, deleteObjects, deletePrefix, listPrefix, planWithoutFiles, purgeTrash, purgeVideo, renderFileKeys, renderIsAlive, snapshotStorage } from "@rendrr/core";
+import { isPoster, keepAsPoster, posterFromDrive, abortMultipart, abortStaleMultipart, deleteObject, deleteObjects, deletePrefix, listPrefix, planWithoutFiles, purgeTrash, purgeVideo, renderFileKeys, renderIsAlive, snapshotStorage } from "@rendrr/core";
 import { prisma, type Prisma } from "@rendrr/db";
 import { DAY_MS, LINK_KEEP_DAYS, PREFIX, PREVIEW_RETENTION_DAYS, processTimeoutMs, renderLimitMs, TEMP_ORIGINAL_HOURS, type Breakdown } from "@rendrr/shared";
 import { ensureAssets } from "../lib/assets";
@@ -21,13 +21,19 @@ export async function cleanup() {
   const expired = await prisma.video.findMany({ where: { previewExpiresAt: { lt: now }, status: { in: ["ready", "missing", "failed"] } }, include: { analysis: true } });
   for (const v of expired) {
     const frames = ((v.analysis?.keyFrames as { key: string }[]) || []).map((k) => k.key);
-    await deleteObjects([v.proxyKey, v.audioKey, v.thumbKey, ...frames]);
+    // The picture stays (posters/, tiny): an expired clip still shows what it is in the Library and the @ picker.
+    const thumbKey = isPoster(v.thumbKey) ? v.thumbKey : v.thumbKey ? await keepAsPoster(v, v.thumbKey).catch(() => null) : null;
+    await deleteObjects([v.proxyKey, v.audioKey, isPoster(v.thumbKey) ? null : v.thumbKey, ...frames]);
     await deletePrefix(framesPrefix(v));
-    await prisma.video.update({ where: { id: v.id }, data: { status: "expired", proxyKey: null, audioKey: null, thumbKey: null, previewSizeBytes: 0 } });
+    await prisma.video.update({ where: { id: v.id }, data: { status: "expired", proxyKey: null, audioKey: null, thumbKey, previewSizeBytes: 0 } });
     const b = v.analysis?.breakdown as unknown as Breakdown | null;
     if (v.analysis) await prisma.footageAnalysis.update({ where: { videoId: v.id }, data: { keyFrames: [], ...(b?.frames ? { breakdown: { ...b, frames: { ...b.frames, sheets: [] } } as unknown as Prisma.InputJsonValue } : {}) } });
     out.expiredVideos++;
   }
+
+  // Drive clips with no picture (their preview expired before pictures were kept): Drive's own picture, a few hundred a day.
+  const bare = await prisma.video.findMany({ where: { thumbKey: null, driveFileId: { not: null }, deletedAt: null }, orderBy: { createdAt: "desc" }, take: 300 });
+  for (const v of bare) await posterFromDrive(v).catch(() => null);
 
   const oldOriginals = await prisma.tempOriginal.findMany({ where: { OR: [{ expiresAt: { lt: now } }, { createdAt: { lt: new Date(now.getTime() - TEMP_ORIGINAL_HOURS * 3600_000) } }] } });
   for (const o of oldOriginals) {

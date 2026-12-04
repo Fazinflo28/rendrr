@@ -2,7 +2,7 @@
 // client's footage folder first, then every library folder; a folder opens as a list of its clips (a picture each, a
 // short preview on hover); the clip picked goes into the comment with its real id (clipRefs.ts), and get_comments tells
 // the AI exactly which library video that is.
-import { enqueue, notFound, redis, signGet, type FramesJob } from "@rendrr/core";
+import { enqueue, notFound, posterFromDrive, redis, signGet, type FramesJob } from "@rendrr/core";
 import { prisma, type Video } from "@rendrr/db";
 import { clipRefs, hoverKeyOf, hoverMarkKey, PREFIX } from "@rendrr/shared";
 import { folderTree, listLibraryFolders, ownLibraryFolder } from "./libraryFolders";
@@ -122,7 +122,14 @@ export async function pickerClips(userId: string, q: { folderId?: string | null;
   const max = query ? SEARCH_MAX : PICKER_CLIPS_MAX;
   const shown = vs.slice(0, max);
   const hover = await hoverState(shown);
-  return { clips: await Promise.all(shown.map((v) => clipOut(v, pathOf(v.libraryFolderId), hover.get(v.id) ?? "none"))), more: Math.max(0, vs.length - shown.length) };
+  // Drive clips with no picture yet: fetch Drive's own picture now (once each; the picker asks again in a few seconds).
+  const bare = shown.filter((v) => !v.thumbKey && v.driveFileId).slice(0, HOVER_ASK_MAX);
+  const asking = new Set<string>();
+  for (const v of bare) {
+    const fresh = await redis().set(`poster-ask:${v.id}`, "1", "EX", 600, "NX").catch(() => null);
+    if (fresh) { asking.add(v.id); void posterFromDrive(v).catch(() => null); }
+  }
+  return { clips: await Promise.all(shown.map(async (v) => { const c = await clipOut(v, pathOf(v.libraryFolderId), hover.get(v.id) ?? "none"); return asking.has(v.id) ? { ...c, soon: true } : c; })), more: Math.max(0, vs.length - shown.length) };
 }
 
 const secs = (s: number) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : `${Math.round(s * 10) / 10} s`);

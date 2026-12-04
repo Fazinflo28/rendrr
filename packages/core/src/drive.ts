@@ -375,3 +375,18 @@ export async function uploadToDrive(userId: string, name: string, src: { url: st
     }
   }
 }
+
+/** Google Drive's own picture of a file (made by Drive, no download of the video), as JPEG bytes, or null when Drive
+ *  has none yet. Security: the token goes only to Google's own picture host. */
+export async function drivePicture(userId: string, fileId: string, size = 480): Promise<Buffer | null> {
+  const f = await driveGet(userId, `/files/${encodeURIComponent(cleanId(fileId))}`, { fields: "thumbnailLink,hasThumbnail", supportsAllDrives: "true" });
+  const link = typeof f?.thumbnailLink === "string" ? f.thumbnailLink : null;
+  if (!link) return null;
+  let u: URL;
+  try { u = new URL(link.replace(/=s\d+$/, `=s${size}`)); } catch { return null; }
+  if (u.protocol !== "https:" || !/(^|\.)(googleusercontent\.com|google\.com)$/.test(u.hostname)) return null;
+  const r = await fetch(u, { headers: { authorization: "Bearer " + (await accessTokenFor(userId)) }, redirect: "follow" });
+  if (!r.ok || !/^image\//.test(r.headers.get("content-type") || "")) return null;
+  const b = Buffer.from(await r.arrayBuffer());
+  return b.length > 0 && b.length < 5_000_000 ? b : null;
+}

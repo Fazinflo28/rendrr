@@ -2,7 +2,7 @@
 // same tree, its videos linked), and a folder kept in step with Drive: videos put in the Drive folder later come in on
 // their own (when the folder is opened, when the AI lists or edits it, and every few minutes on the server). A sync
 // only adds: a video already in the library stays where the user put it, and nothing is removed.
-import { AppError, drive, enqueue, redis, type ProxyJob } from "@rendrr/core";
+import { AppError, drive, enqueue, posterFromDrive, redis, type ProxyJob } from "@rendrr/core";
 import { prisma, type LibraryFolder } from "@rendrr/db";
 import { LIBRARY_FOLDER_MAX_DEPTH, orientationOf, type VideoKind } from "@rendrr/shared";
 import { createLibraryFolder, folderTree, freeFolderName, libraryFolderFull, ownLibraryFolder } from "./libraryFolders";
@@ -36,6 +36,8 @@ export async function linkDriveFile(userId: string, f: drive.DriveFile & { sampl
     sourceKey: o.stub ? f.sampleKey ?? null : null,
   } });
   await enqueue<ProxyJob>("proxy", { videoId: v.id });
+  // Its picture now, from Drive itself (no download): it shows at once, before the preview is made.
+  if (!o.stub) void posterFromDrive(v).catch(() => null);
   return v;
 }
 
