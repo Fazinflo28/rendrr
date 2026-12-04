@@ -208,20 +208,40 @@ function OAuthConsent() {
 
 // Google Drive consent without a popup comes back here; finish it with this browser's own login.
 function DriveDone() {
-  const [msg, setMsg] = useState("Connecting Google Drive…");
+  // Google sends the user back here after they allowed Drive (and maybe Google Photos): Rendrr finishes the link with
+  // their own login, then says what is now connected and where to go next.
+  const [st, setSt] = useState({ state: "busy" }); // busy | ok | err
+  const [left, setLeft] = useState(null);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     (async () => {
       try {
         if (!(await api.hasSession())) throw new Error("Log in to Rendrr first, then connect Google Drive again.");
-        await api.completeDrive(q.get("code") || "", q.get("state") || "");
-        setMsg("Google Drive connected.");
-        if (window.opener) setTimeout(() => window.close(), 800);
-        else setTimeout(() => window.location.replace("/library"), 800);
-      } catch (e) { setMsg(e.message || "Google Drive was not connected. Try again."); }
+        const r = await api.completeDrive(q.get("code") || "", q.get("state") || "");
+        window.history.replaceState(null, "", "/drive-done"); // the one-time code leaves the address bar
+        setSt({ state: "ok", email: r?.email || "", photos: !!r?.photos, write: !!r?.saveAnywhere });
+        if (window.opener && !window.opener.closed) setTimeout(() => window.close(), 1600);
+        else setLeft(5);
+      } catch (e) { setSt({ state: "err", msg: e.message || "Google Drive was not connected. Try again." }); }
     })();
   }, []);
-  return html`<div class="dl-wrap"><div class="dl-card" id="drive-done"><${AppIcon} size=${56} /><p>${msg}</p></div></div>`;
+  useEffect(() => {
+    if (left == null) return;
+    if (left <= 0) { window.location.replace("/library"); return; }
+    const t = setTimeout(() => setLeft((n) => n - 1), 1000);
+    return () => clearTimeout(t);
+  }, [left]);
+  // Same card as connecting Claude or ChatGPT (OAuthConsent): one look for every connection.
+  const card = (body) => html`<div class="dl-wrap"><div class="dl-card" id="drive-done" role="status" aria-live="polite"><${AppIcon} size=${56} />${body}</div></div>`;
+  const what = st.photos ? "Google Drive and Google Photos" : "Google Drive";
+  if (st.state === "err") return card(html`<h1>That did not work</h1><p>${st.msg}</p>
+    <div class="dl-row"><${Btn} id="dd-again" onClick=${() => window.location.assign("/connect-media")}>Try again<//><${Btn} kind="secondary" onClick=${() => window.location.assign("/explore")}>Back to Rendrr<//></div>
+    <p class="dl-note">Use the same Google account your footage is in.</p>`);
+  if (st.state !== "ok") return card(html`<h1>Connecting Google Drive…</h1><p>One moment.</p>`);
+  return card(html`<h1>${what} connected to Rendrr</h1>
+    <p>Rendrr can now pick videos${st.photos ? " and pictures" : ""} from <b>${st.email || "your Google account"}</b> and save finals ${st.write ? "into any Drive folder" : "to a Rendrr folder in your Drive"}.</p>
+    <div class="dl-row"><${Btn} id="dd-open" onClick=${() => window.location.assign("/library")}>Open your library<//><${Btn} kind="secondary" onClick=${() => window.location.assign("/connect-media")}>Connect more<//></div>
+    <p class="dl-note">${window.opener ? "This window closes by itself. " : left != null ? `Taking you to your library in ${left}s. ` : ""}You can turn it off any time in Rendrr › Settings › Connected apps.</p>`);
 }
 
 function App() {
