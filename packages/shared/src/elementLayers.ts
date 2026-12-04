@@ -6,7 +6,9 @@
 export type ElementType = "text" | "image" | "icon" | "button" | "card" | "shape";
 /** How an element comes on in a reference's scene (elements.py on a video). */
 export type ElementIn = { kind: "there" | "fade" | "slide"; t: number; ms?: number; dir?: string; px?: number; easing?: string | null; ease?: [number, number, number, number] | null };
-export type PictureElement = { id: string; type: ElementType; box: [number, number, number, number]; color: string; radius?: number; parent?: string; in?: ElementIn };
+export type PictureElement = { id: string; type: ElementType; box: [number, number, number, number]; color: string; radius?: number; parent?: string; in?: ElementIn;
+  /** Every move over its scene, frame by frame (python/frame_match.py curve): position and size in the video's pixels. */
+  moves?: { prop: "x" | "y" | "w" | "h" | "ink"; from: number; to?: number; peak?: number; pulse?: true; start: number; seconds: number; frames: number; overshootPct?: number; anticipationPct?: number; ease?: string; css?: string }[] };
 export type PictureElements = { size: [number, number]; background: string; elements: PictureElement[]; counts: Record<ElementType, number> };
 /** A scene of a reference video, its elements read on its settled frame. */
 export type SceneElements = PictureElements & { start: number; end: number; at: number };

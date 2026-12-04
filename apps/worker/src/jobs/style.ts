@@ -81,6 +81,8 @@ export async function styleJob(ctx: Ctx) {
     }
   }
 
+  if (map) await frameByFrame(ctx, proxy, map, W0, H0, v.id);
+
   // The faces at 10 fps (measured at upload), for punch-ins and zooms.
   const vs = (a?.vision as unknown as VisionSummary | null) ?? null;
   const vision = vs?.key ? await getBytes(vs.key).then((b) => JSON.parse(gunzipSync(b).toString()) as VisionDetails).catch(() => null) : null;
@@ -115,4 +117,43 @@ async function exactCuts(ctx: Ctx, proxy: string, found: number[]): Promise<numb
   const near = (t: number, xs: number[], s: number) => xs.some((x) => Math.abs(x - t) <= s);
   const kept = found.filter((t) => !near(t, exact, 0.25) && !near(t, r.notCuts.map((n) => n.t), 2 / r.fps));
   return [...exact, ...kept].sort((x, y) => x - y);
+}
+
+/** HyperFrames' measures (python/frame_match.py) added to the map: when each part of the frame changes (events), and
+ *  every move of each element over its scene (curves: position, size and fade on their frames, the ease by name and as
+ *  a CSS linear() easing). Best effort, each with its own limit. */
+async function frameByFrame(ctx: Ctx, proxy: string, map: ReferenceMap, W: number, H: number, id: string) {
+  const script = join(HERE, "../../python/frame_match.py");
+  const limit = (ms: number) => ({ signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(ms)]), stallMs: 90_000 });
+  try {
+    const out = join(ctx.dir, "events.json");
+    await run(PYTHON, [script, "events", "--video", proxy, "--out", out], limit(120_000));
+    const ev = JSON.parse(await readFile(out, "utf8")) as { events: NonNullable<ReferenceMap["events"]> };
+    if (ev.events.length) map.events = ev.events.slice(0, 600);
+  } catch (e) {
+    if (ctx.signal.aborted) throw e;
+    console.warn(`[style] ${id}: the screen events could not be read (${(e as Error).message.slice(0, 200)})`);
+  }
+  // The 40 biggest elements that are not just there (or every one, when fewer), each tracked in its box with room to move.
+  const items = (map.elements ?? []).flatMap((sc) => sc.elements.map((e) => ({ sc, e })))
+    .filter(({ e }) => e.box[2] * e.box[3] < 0.5)
+    .sort((a, b) => b.e.box[2] * b.e.box[3] - a.e.box[2] * a.e.box[3]).slice(0, 40)
+    .map(({ sc, e }) => {
+      const [x, y, w, h] = [e.box[0] * W, e.box[1] * H, e.box[2] * W, e.box[3] * H];
+      const pad = Math.max(8, 0.5 * Math.max(w, h));
+      const x0 = Math.max(0, x - pad), y0 = Math.max(0, y - pad);
+      const roi = [x0, y0, Math.min(W - x0, w + 2 * pad), Math.min(H - y0, h + 2 * pad)].map((v) => Math.floor(v / 2) * 2);
+      return { id: `${sc.start}:${e.id}`, roi, from: sc.start, to: sc.end, el: e };
+    });
+  if (!items.length) return;
+  try {
+    const inFile = join(ctx.dir, "curve-items.json"), out = join(ctx.dir, "curves.json");
+    await writeFile(inFile, JSON.stringify(items.map(({ el: _el, ...i }) => i)));
+    await run(PYTHON, [script, "curves", "--video", proxy, "--items", inFile, "--out", out], limit(60_000 + items.length * 5_000));
+    const moves = JSON.parse(await readFile(out, "utf8")) as Record<string, NonNullable<(typeof items)[number]["el"]["moves"]>>;
+    for (const it of items) if (moves[it.id]?.length) it.el.moves = moves[it.id];
+  } catch (e) {
+    if (ctx.signal.aborted) throw e;
+    console.warn(`[style] ${id}: the element curves could not be read (${(e as Error).message.slice(0, 200)})`);
+  }
 }

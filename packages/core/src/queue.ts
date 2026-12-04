@@ -71,7 +71,9 @@ export type FramesJob = { renderId?: string; videoId?: string; times: number[]; 
 export type LayersJob = { key: string; at: number; from?: number };
 export type FilmstripJob = { key: string; from: number; to: number; fps: number; cols: number; rows: number; tile: number };
 /** refCuts: the reference's cuts as measured (seconds of the reference): the frames list the same cuts as the spec. */
-export type CompareJob = { key: string; refVideoId: string; refFrom: number; refTo: number; fps: number; offset?: number | null; refCuts?: number[] };
+/** drawn: elements scored by themselves (python/frame_match.py): box as shares of the frame, window in reference seconds. */
+export type CompareJob = { key: string; refVideoId: string; refFrom: number; refTo: number; fps: number; offset?: number | null; refCuts?: number[]; drawn?: DrawnItem[] };
+export type DrawnItem = { id: string; box: [number, number, number, number]; window: [number, number]; text?: boolean };
 /** Object tracking: a box drawn at footage second `at` on a clip's fitted frame (shares), followed over [srcIn, srcOut]. */
 export type TrackJob = { videoId: string; srcIn: number; srcOut: number; rotate: number; fitY: number; focus?: { x: number; y: number }; w: number; h: number; at: number; box: { x: number; y: number; w: number; h: number } };
 /** Phase 6: small frames of clips as the editor shows them (turned, fitted), for shot matching. fitY: 0.4 for V1

@@ -31,6 +31,8 @@ export type SpecRow = {
   place?: string; color?: string; heightShare?: number; spans?: [number, number][]; texts?: number;
   /** Listed but not copied (the edit's copy choices, or their default): never missing, its hint says why. */
   optional?: boolean; skip?: string;
+  /** Where a text or element sits (shares of the frame, x y w h) and the window it is on: the preview scores it there. */
+  box?: [number, number, number, number]; until?: number;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -103,6 +105,8 @@ export type ReferenceSpec = {
   talking: [number, number][];
   /** The captions' font: the one the AI confirmed (notes), else the font analyzer's best caption-font guess. */
   captionFont: { family: string; weight: number | null; sure: boolean } | null;
+  /** When each part of the frame changes, frame by frame (the map's screen events). */
+  events?: import("./referenceMap").ScreenEvent[];
 };
 
 /** Seconds a row may be off and still pass (two frames at 25 fps, reanimate's limit). */
@@ -156,7 +160,7 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
       : g.texts > 1
       ? `${g.texts} texts come on together (${g.places.join(", ")}), the first ${look}; in ${motionText(t.in)}`
       : `${g.flicker ? "a text that stays on (the same box, read again and again: a logo or a title)" : "text"} at the ${t.place}, ${look}${t.stroke ? `, ${t.stroke} outline` : ""}, ${t.weight}; in ${motionText(t.in)}, out ${motionText(g.last.out)}`;
-    rows.push({ id: `T${++n}`, kind: "text", start: r3(g.start), end: r3(g.end), place: t.place, color: t.color, heightShare: t.heightShare,
+    rows.push({ id: `T${++n}`, kind: "text", start: r3(g.start), end: r3(g.end), place: t.place, color: t.color, heightShare: t.heightShare, box: t.box,
       inKind: t.in.kind, inMs: t.in.ms, outKind: g.last.out.kind, outMs: g.last.out.ms, easing: t.in.easing ?? null, what, ...(g.spans ? { type: "recurring", spans: g.spans } : {}) });
   }
   n = 0;
@@ -189,8 +193,8 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
     if (!e.in || e.in.kind === "there" || !inside(e.in.t)) continue;
     const end = e.in.t + (e.in.ms ?? 0) / 1000;
     rows.push({ id: `E${++n}`, kind: "element", start: r3(e.in.t), end: r3(end), type: e.type, ms: e.in.ms, place: placeOfBox(e.box), color: e.color,
-      ...(e.in.ease ? { ease: e.in.ease } : {}), easing: e.in.easing ?? null,
-      what: `${e.type} ${e.id} at the ${placeOfBox(e.box)} (${Math.round(e.box[2] * 100)}% wide) ${inWords(e.in)}${e.parent ? `, inside ${e.parent}` : ""}` });
+      ...(e.in.ease ? { ease: e.in.ease } : {}), easing: e.in.easing ?? null, box: e.box, until: r3(sc.end),
+      what: `${e.type} ${e.id} at the ${placeOfBox(e.box)} (${Math.round(e.box[2] * 100)}% wide) ${inWords(e.in)}${e.parent ? `, inside ${e.parent}` : ""}${e.moves?.length ? `; moves (frame by frame): ${movesWords(e.moves)}` : ""}` });
   }
   rows.sort((a, b) => a.start - b.start || order(a.kind) - order(b.kind));
   // The copy choices: what is not copied stays listed, marked, so the AI sees it and leaves it out.
@@ -200,7 +204,7 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
   // more): the end shown is its start plus that length, so the two agree.
   const animations = (f.map?.animations?.list ?? []).filter((a) => inside(a.start, a.end)).map((a) => ({ start: r3(a.start), end: r3(a.start + a.ms / 1000), ms: a.ms, kind: a.kind, place: placeOfBox(a.box), easing: a.ease ? bezierCss(a.ease) : a.easing }));
   return {
-    video: f.video, from: r3(from), to: r3(to), rows, captions: f.captions, old, animations,
+    video: f.video, from: r3(from), to: r3(to), rows, captions: f.captions, old, animations, events: f.map?.events,
     copy: cp, kind: f.map?.kind ?? (f.zooms ? "talking head" : "mixed"), copyAsked: !!copy && COPY_KEYS.some((k) => typeof copy[k] === "boolean"),
     talking: (f.map?.scenes ?? []).filter((x) => x.kind === "talking head").map((x): [number, number] => [x.start, x.end]),
     captionFont: ((): ReferenceSpec["captionFont"] => {
@@ -282,6 +286,7 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
     ? `CAPTIONS: not found by measuring (white or thin captions over a bright picture can be missed), but the notes say: ${s.captionNote}. Read their words, place and rhythm from the filmstrip.`
     : "CAPTIONS: none found.");
   if (s.captionFont) L.push(`CAPTION FONT: ${s.captionFont.family}${s.captionFont.weight ? ` ${s.captionFont.weight}` : ""} (${s.captionFont.sure ? "confirmed in the notes" : "the font analyzer's nearest caption font: confirm it from the frames"}${s.copy.fonts.on ? "; set_caption_style font and weight, checked" : "; fonts are not copied"}).`);
+  if (s.events?.length) L.push(...eventsText(s.events, s.from, s.to));
   L.push(`NOT IN THE SPEC: read them from the reference's frames (get_filmstrip, every sheet) and write them in yourself before building: ${s.notMeasured.join("; ")}.`);
   L.push("", MATCHING_RULES);
   return L.join("\n");
@@ -685,9 +690,44 @@ export type MatchScore = {
   cuts: { reference: number[]; render: number[]; pairs: { ref: number; render: number | null; frames: number | null; off?: boolean }[]; missing: number[]; extra: number[]; notCuts: { t: number; kind: "flash" | "fast" }[]; pass: boolean };
   sound: { offsetMs: number | null; match?: number; pass: boolean; note?: string };
   duration: { reference: number; render: number; pass: boolean };
+  /** Each text and element of the spec scored by itself in its box over its window: the share of both sides' ink the
+   *  other matches in colour (aligned within 3 px), and a text's letters measured on both sides just after it comes on. */
+  drawn?: { id: string; box: [number, number, number, number]; window: [number, number]; frames: number; pass: boolean | null; score?: number; p05?: number; offset?: [number, number]; ink?: number;
+    letters?: { at: number; reference: [number, number, number, number]; render: [number, number, number, number] | null; lines: [number, number]; height?: number; width?: number; dx?: number; dy?: number } }[];
   perFrame: number[];
 };
 const ROWS = ["top", "upper middle", "lower middle", "bottom"], COLS = ["left", "centre-left", "centre-right", "right"];
+/** An element's moves in one line: each property from, to, on its frames, its ease and overshoot, and the exact shape
+ *  as a CSS linear() easing (copy it into the graphic's transition or keyframes). */
+export function movesWords(ms: NonNullable<import("./elementLayers").PictureElement["moves"]>): string {
+  const name: Record<string, string> = { x: "x", y: "y", w: "width", h: "height", ink: "ink (fade)" };
+  return ms.slice(0, 6).map((m) => m.pulse
+    ? `${name[m.prop]} pulses ${m.from} → ${m.peak} and back from ${m.start}s over ${m.frames} frames`
+    : `${name[m.prop]} ${m.from} → ${m.to} from ${m.start}s over ${m.frames} frames (${m.seconds}s), ${m.ease}${m.overshootPct ? `, overshoot ${m.overshootPct}%` : ""}${m.anticipationPct ? `, anticipation ${m.anticipationPct}%` : ""}${m.css ? `, easing ${m.css}` : ""}`).join("; ");
+}
+
+/** The spec's texts and elements the preview scores one by one (python/frame_match.py drawn): its box and window. */
+export function specDrawn(s: ReferenceSpec, max = 30): { id: string; box: [number, number, number, number]; window: [number, number]; text?: boolean }[] {
+  return s.rows.filter((r) => r.box && (r.kind === "text" || r.kind === "element") && !r.optional && r.type !== "recurring")
+    .map((r) => ({ id: r.id, box: r.box!, window: [r.start, Math.min(s.to, r.kind === "element" ? r.until ?? r.end ?? r.start + 1 : r.end ?? r.start + 1)] as [number, number], ...(r.kind === "text" || r.type === "text" ? { text: true } : {}) }))
+    .filter((d) => d.window[1] - d.window[0] >= 0.2)
+    .sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3]).slice(0, max)
+    .sort((a, b) => a.window[0] - b.window[0]);
+}
+
+/** The reference's screen events (python/frame_match.py events) in lines, for the spec: every appear, disappear and
+ *  flash on its frame, where in the frame; holds; other motion counted. */
+export function eventsText(ev: import("./referenceMap").ScreenEvent[], from: number, to: number): string[] {
+  const inside = ev.filter((e) => e.t >= from - 1e-6 && e.t <= to + 1e-6);
+  if (!inside.length) return [];
+  const where = (e: { cells?: string[] }) => e.cells?.length ? ` (${e.cells.length >= 12 ? "most of the frame" : e.cells.map((c) => cellWords(Number(c[1]), Number(c[3]))).slice(0, 4).join(", ")})` : "";
+  const shown = inside.filter((e) => e.type !== "change").slice(0, 160);
+  const L = [`SCREEN EVENTS (frame by frame, ${inside.length}; build each on its frame): ` + shown.map((e) => e.type === "hold" ? `${e.t}s hold ${e.seconds}s` : `${e.t}s ${e.type}${e.frames && e.frames > 1 ? ` over ${e.frames} frames` : ""}${where(e)}`).join("; ") + "."];
+  const moving = inside.filter((e) => e.type === "change");
+  if (moving.length) L.push(`OTHER MOTION (${moving.length} stretches): ${moving.slice(0, 40).map((e) => `${e.t}s for ${e.frames} frames${where(e)}`).join("; ")}.`);
+  return L;
+}
+
 /** Where a cell of the 4x4 grid is, in words. */
 export const cellWords = (row: number, col: number) => `${ROWS[row]} ${COLS[col]}`;
 
@@ -708,11 +748,21 @@ export function matchText(m: MatchScore, fidelity: Fidelity): string[] {
   const mc = m.missingContent;
   L.push(`Missing content: ${mc.pass ? "none" : `${(mc.share * 100).toFixed(1)}% of frames have a part the reference fills and the render leaves flat, at ${mc.spans.map(([a, b]) => `${a}-${b}s`).join(", ")}`}${mc.texture.share ? `; fine texture missing at ${(mc.texture.share * 100).toFixed(1)}% of frames (reported, not failed)` : ""} → ${mc.pass ? "PASS" : "FAIL"}.`);
   L.push(`Sound: ${m.sound.offsetMs == null ? m.sound.note ?? "not aligned" : `${m.sound.offsetMs >= 0 ? "+" : ""}${m.sound.offsetMs} ms against the reference (${m.sound.offsetMs > 0 ? "late" : m.sound.offsetMs < 0 ? "early" : "on time"})`} → ${m.sound.pass ? "PASS" : "FAIL"}. Length: reference ${m.duration.reference}s, render ${m.duration.render}s → ${m.duration.pass ? "PASS" : "FAIL"}.`);
+  const dr = (m.drawn ?? []).filter((d) => d.pass !== null);
+  if (dr.length) {
+    const failed = dr.filter((d) => !d.pass);
+    L.push(`Elements scored one by one (ink matched in colour within 3 px; passes at 0.80 on average, 0.65 at the worst 5%): ${dr.length - failed.length} of ${dr.length} pass.`);
+    for (const d of dr) {
+      const lt = d.letters;
+      const size = lt ? (lt.render ? `; letters at ${lt.at}s ${Math.round((lt.height ?? 1) * 100)}% of the reference's height, ${Math.round((lt.width ?? 1) * 100)}% of its width, ${lt.dx! >= 0 ? "+" : ""}${lt.dx} px across, ${lt.dy! >= 0 ? "+" : ""}${lt.dy} px down${lt.lines[0] !== lt.lines[1] ? `, ${lt.lines[1]} lines for ${lt.lines[0]}` : ""}` : `; no letters in the render at ${lt.at}s (late or missing)`) : "";
+      L.push(`  ${d.id} ${d.window[0]}-${d.window[1]}s at x ${d.box[0]}, y ${d.box[1]} (${d.box[2]}x${d.box[3]}): ${d.score!.toFixed(3)}${d.pass ? " PASS" : " FAIL"}${d.offset && (d.offset[0] || d.offset[1]) ? `, sits ${d.offset[0]},${d.offset[1]} px off` : ""}${d.ink != null && Math.abs(d.ink - 1) >= 0.1 ? `, ${d.ink < 1 ? "lighter or smaller" : "heavier or bigger"} (ink ${d.ink}x)` : ""}${size}.`);
+    }
+  }
   if (m.worst.length) {
     L.push("Worst moments (pictures attached first: reference | render, the worst cell boxed, then that cell of each at full size):");
     for (const w of m.worst) L.push(`  ${w.t}s: whole frame ${f(w.ssim)}, ${cellWords(w.cell.row, w.cell.col)} ${f(w.cell.ssim)} (x ${w.cell.roi[0]}, y ${w.cell.roi[1]}, ${w.cell.roi[2]}x${w.cell.roi[3]} in the reference's pixels)`);
   }
-  L.push(`Verdict: ${m.pass ? "the render matches the reference" : "not a match yet"}. Fix what the pictures show (a missing cut or element, a wrong time, size, weight or colour) in one apply_edits; check graphics with get_preview_frames at the worst moments (no render), and the next preview shows the rest.`);
+  L.push(`Verdict: ${m.pass && !dr.some((d) => !d.pass) ? "the render matches the reference" : "not a match yet"}. Fix what the pictures show (a missing cut or element, a wrong time, size, weight or colour) in one apply_edits; check graphics with get_preview_frames at the worst moments (no render), and the next preview shows the rest.`);
   return L;
 }
 export type MotionWindow = { first: number; last: number; peak: number; durationS: number };

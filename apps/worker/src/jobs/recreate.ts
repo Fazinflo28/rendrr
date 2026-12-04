@@ -64,8 +64,10 @@ export async function compareJob(ctx: Ctx, c: CompareJob, renderId: string): Pro
   const shift = rep.offsetS;
   const m = join(ctx.dir, "match");
   try {
+    const drawn = join(ctx.dir, "drawn.json");
+    if (c.drawn?.length) await writeFile(drawn, JSON.stringify(c.drawn));
     await run(PYTHON, [MATCH, "score", "--ref", refUrl, "--clone", renderUrl, "--ref-from", String(rep.refFrom + Math.max(0, -shift)), "--ref-to", String(rep.refTo),
-      "--clone-from", String(Math.max(0, shift)), "--fps", String(c.fps), "--out", m], { signal: ctx.signal });
+      "--clone-from", String(Math.max(0, shift)), "--fps", String(c.fps), ...(c.drawn?.length ? ["--drawn", drawn] : []), "--out", m], { signal: ctx.signal });
     const match = JSON.parse(await readFile(join(m, "match.json"), "utf8")) as { worst: { file?: string; key?: string }[] };
     for (const [n, w] of match.worst.entries()) {
       if (!w.file) continue;
