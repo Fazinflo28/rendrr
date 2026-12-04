@@ -215,6 +215,26 @@ describe("what to copy (the edit's copy choices, else the defaults by kind of vi
   });
 });
 
+describe("the font analyzer's guesses", () => {
+  it("votes the texts' guesses into one per kind, and checks the captions' font", async () => {
+    const { voteFonts } = await import("../src/styleFile");
+    const g = (family: string, weight: number, score: number) => ({ family, weight, italic: false, caption: true, score });
+    const v = voteFonts([{ fontGuess: [g("Montserrat", 800, 0.7), g("Poppins", 800, 0.6)] }, { fontGuess: [g("Montserrat", 800, 0.6), g("Inter", 800, 0.5)] }, { fontGuess: [g("Poppins", 800, 0.65)] }]);
+    expect(v[0]).toMatchObject({ family: "Montserrat", weight: 800 });
+    const withFonts = { ...sf, fonts: [{ role: "captions", texts: 3, guesses: v }] } as StyleFile;
+    const s = referenceSpec(withFonts, {}, YES);
+    expect(s.captionFont).toEqual({ family: "Montserrat", weight: 800, sure: false });
+    expect(specText("f", "F", s)).toMatch(/^CAPTION FONT: Montserrat 800 \(the font analyzer's nearest caption font: confirm it from the frames; set_caption_style font and weight, checked\)\.$/m);
+    const on = (font: string, weight: number) => edit(() => [{ op: "set_captions", on: true }, { op: "set_caption_style", font, weight }] as Op[]);
+    const ok = checkAgainstReference(plan(on("Montserrat", 800)), s).habits.find((h) => /font/.test(h.what));
+    expect(ok).toMatchObject({ pass: true, ref: "Montserrat 800" });
+    const bad = checkAgainstReference(plan(on("Bebas Neue", 400)), s).habits.find((h) => /font/.test(h.what));
+    expect(bad).toMatchObject({ pass: false, edit: "Bebas Neue 400" });
+    // Fonts not copied: no check.
+    expect(checkAgainstReference(plan(on("Bebas Neue", 400)), referenceSpec(withFonts, {}, { ...YES, fonts: false })).habits.some((h) => /font/.test(h.what))).toBe(false);
+  });
+});
+
 describe("a reference like the Skydo ad: word-by-word captions, a logo over a busy picture, an end card", () => {
   // Captions a word or two at a time at 65% down (each its own short text, widths with the words), the logo top right
   // found and lost again over the picture (the same box each time), and an end card whose four lines come on at once.

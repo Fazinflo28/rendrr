@@ -61,6 +61,10 @@ COPY apps/worker apps/worker
 # The caption and text fonts the web app serves (render.ts reads them from here; graphics can use them too).
 COPY apps/web/public/fonts apps/web/public/fonts
 RUN mkdir -p /usr/share/fonts/truetype/rendrr-captions && cp apps/web/public/fonts/*.ttf /usr/share/fonts/truetype/rendrr-captions/ && fc-cache -f
+# The font analyzer's table (python/fonts_match.py): every installed family and weight measured letter by letter, so
+# a reference's texts can be matched to the nearest fonts. Made here, from the fonts this image has.
+RUN /opt/venv/bin/python apps/worker/python/fonts_match.py --build /opt/models/fonts/table.json /usr/share/fonts/truetype/rendrr-google /usr/share/fonts/truetype/rendrr-captions \
+    && /opt/venv/bin/python -c "import json; t = json.load(open('/opt/models/fonts/table.json')); assert len(t['fonts']) > 200, len(t['fonts'])"
 RUN cd packages/db && npx prisma generate
 # tini as process 1: it collects the processes a killed or crashed browser leaves behind. Without it they piled up as
 # zombies (process 1 was npx, which collects nobody), each holding one of the container's 1000 threads, until no

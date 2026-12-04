@@ -99,6 +99,8 @@ export type ReferenceSpec = {
   copy: CopyPlan; kind: string; copyAsked: boolean;
   /** The talking-head scenes (seconds of the reference): where zooms decided scene by scene are not copied. */
   talking: [number, number][];
+  /** The captions' font: the one the AI confirmed (notes), else the font analyzer's best caption-font guess. */
+  captionFont: { family: string; weight: number | null; sure: boolean } | null;
 };
 
 /** Seconds a row may be off and still pass (two frames at 25 fps, reanimate's limit). */
@@ -189,6 +191,12 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
     video: f.video, from: r3(from), to: r3(to), rows, captions: f.captions, old, animations,
     copy: cp, kind: f.map?.kind ?? (f.zooms ? "talking head" : "mixed"), copyAsked: !!copy && COPY_KEYS.some((k) => typeof copy[k] === "boolean"),
     talking: (f.map?.scenes ?? []).filter((x) => x.kind === "talking head").map((x): [number, number] => [x.start, x.end]),
+    captionFont: ((): ReferenceSpec["captionFont"] => {
+      const n = f.notes?.fonts?.find((x) => /caption/i.test(x.use));
+      if (n) return { family: n.family, weight: Number.parseInt(String(n.weight ?? ""), 10) || null, sure: true };
+      const g = f.fonts?.find((x) => x.role === "captions")?.guesses.find((x) => x.caption);
+      return g ? { family: g.family, weight: g.weight, sure: false } : null;
+    })(),
     captionNote: ((n) => (n ? `${n.family}${n.weight ? ` ${n.weight}` : ""}${n.color ? ` ${n.color}` : ""}, ${n.use}` : null))(f.notes?.fonts?.find((x) => /caption/i.test(x.use))),
     notMeasured: [
       "what each shot shows and how it is framed (wide, close, b-roll and what it is)",
@@ -261,6 +269,7 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
   } else L.push(s.captionNote
     ? `CAPTIONS: not found by measuring (white or thin captions over a bright picture can be missed), but the notes say: ${s.captionNote}. Read their words, place and rhythm from the filmstrip.`
     : "CAPTIONS: none found.");
+  if (s.captionFont) L.push(`CAPTION FONT: ${s.captionFont.family}${s.captionFont.weight ? ` ${s.captionFont.weight}` : ""} (${s.captionFont.sure ? "confirmed in the notes" : "the font analyzer's nearest caption font: confirm it from the frames"}${s.copy.fonts.on ? "; set_caption_style font and weight, checked" : "; fonts are not copied"}).`);
   L.push(`NOT IN THE SPEC: read them from the reference's frames (get_filmstrip, every sheet) and write them in yourself before building: ${s.notMeasured.join("; ")}.`);
   return L.join("\n");
 }
@@ -446,6 +455,12 @@ export function checkAgainstReference(plan: RenderPlan, spec: ReferenceSpec, fid
     habits.push({ what: "average shot", ref: `${a.toFixed(2)} s`, edit: `${b.toFixed(2)} s`, pass: Math.abs(b - a) <= a * 0.15 });
     const nonCut = (xs: SpecRow[]) => xs.filter((r) => r.kind === "cut" && r.type !== "cut" && r.type !== "footage").length;
     habits.push({ what: "transitions that are not plain cuts", ref: `${nonCut(ref)}`, edit: `${nonCut(edit)}`, pass: Math.abs(nonCut(ref) / Math.max(1, refLen) - nonCut(edit) / Math.max(1, editLen)) * 60 <= 1 });
+  }
+  // The captions' font, when fonts are copied: the family (and weight, within one step) against the reference's.
+  if (fidelity !== "style" && spec.captionFont && spec.copy?.fonts?.on !== false && plan.captionStyle?.font) {
+    const rf = spec.captionFont, st = plan.captionStyle;
+    const same = st.font.toLowerCase() === rf.family.toLowerCase() && (rf.weight == null || st.weight == null || Math.abs(st.weight - rf.weight) <= 100);
+    habits.push({ what: `captions' font${rf.sure ? "" : " (the analyzer's guess)"}`, ref: `${rf.family}${rf.weight ? ` ${rf.weight}` : ""}`, edit: `${st.font}${st.weight ? ` ${st.weight}` : ""}`, pass: same });
   }
   // The look (pixel): the captions' place, size and colour against the reference's.
   if (fidelity === "pixel" && spec.captions && plan.captions.length) {

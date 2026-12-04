@@ -314,6 +314,14 @@ def main():
             "weight": round(float(np.median([d["weight"] for d in ds])), 3), "words": int(np.median([d["words"] for d in ds])),
             "changes": [round(c, 2) for c in tr["changes"]], "in": ent, "out": ext, "chunkIn": chunk_in,
         })
+    # The font of each text: its letters read from the video's own frame at full size, matched to the installed fonts.
+    try:
+        import os
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from fonts_match import guess_fonts
+        guess_fonts(o.video, texts)
+    except Exception as e:  # never stops the measuring
+        print(f"fonts: {e}", file=sys.stderr)
     progress(72)
 
     # 2. The cuts at 30 fps on a small picture.

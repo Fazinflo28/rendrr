@@ -10,7 +10,7 @@ import { EASING_WORDS, buildMapPart, mapText, topCounts, type MapPart, type Refe
 
 /** 2: the map (scenes, camera, animations, b-roll, music, sound effects, timeline, needs) and the AI's notes. */
 /** 3: every cut and every caption chunk are kept too (the recreate spec, recreate.ts, reads them). */
-export const STYLE_FILE_VERSION = 3;
+export const STYLE_FILE_VERSION = 4;
 
 /** What reference.py writes. */
 export type TextMotion = { kind: "cut" | "pop" | "slide" | "wipe"; ms: number; dir?: string; px?: number; from?: number; easing?: string | null };
@@ -18,7 +18,11 @@ export type MeasuredText = {
   start: number; end: number; box: [number, number, number, number]; height: number; color: string; highlight: string | null;
   stroke: { color: string; widthPct: number } | null; boxColor: string | null; weight: number; words: number; changes: number[];
   in: TextMotion; out: TextMotion; chunkIn?: string[];
+  /** The nearest installed fonts to its letters (fonts_match.py), best first; absent when it could not be read. */
+  fontGuess?: FontGuess[];
 };
+/** A font the letters look like: caption true = a caption font (set_caption_style font can use it). */
+export type FontGuess = { family: string; weight: number; italic: boolean; caption: boolean; score: number };
 export type ReferenceMeasure = {
   v: number; size: [number, number]; texts: MeasuredText[];
   transitions: [number, "cut" | "flash" | "dip-black" | "whip", number][];
@@ -50,7 +54,24 @@ export type StyleFile = {
   /** v3: every cut (seconds of the reference) and every caption chunk [start, end, words at once]. */
   cuts?: number[];
   captionChunks?: [number, number, number][];
+  /** v4: the font analyzer: the fonts each kind of text looks set in (captions, titles, other texts), best first. */
+  fonts?: { role: "captions" | "titles" | "texts"; texts: number; guesses: FontGuess[] }[];
 };
+
+/** The fonts several texts look set in: each family and weight's scores added up over the texts (a guess that comes
+ *  first again and again wins), as a share of the best possible. */
+export function voteFonts(ts: { fontGuess?: FontGuess[] }[], top = 3): FontGuess[] {
+  const read = ts.filter((t) => t.fontGuess?.length);
+  if (!read.length) return [];
+  const sum = new Map<string, { g: FontGuess; s: number }>();
+  for (const t of read) t.fontGuess!.forEach((g, k) => {
+    const key = `${g.family}|${g.weight}|${g.italic}`, w = g.score * (k === 0 ? 1 : 0.6);
+    const e = sum.get(key); if (e) e.s += w; else sum.set(key, { g, s: w });
+  });
+  return [...sum.values()].sort((a, b) => b.s - a.s).slice(0, top).map(({ g, s }) => ({ ...g, score: Math.round((s / read.length) * 1000) / 1000 }));
+}
+/** "Montserrat 800 (0.62)" */
+export const fontWords = (g: FontGuess) => `${g.family} ${g.weight}${g.italic ? " italic" : ""} (${g.score.toFixed(2)})`;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -229,9 +250,17 @@ export function buildStyleFile(i: StyleInput): StyleFile {
     v: STYLE_FILE_VERSION, video: { id: i.video.id, name: i.video.name, seconds: r2(S), size: [W, H], shape }, pacing, captions, textGraphics: textGraphics.slice(0, 120), textHabits, transitions, zooms, grade, sound, moments,
     cuts: i.cuts.filter((c) => c > 0.05 && c < S - 0.05).map(r3).slice(0, 2000),
     captionChunks: capRow.flatMap((t) => { const b = [t.start, ...t.changes, t.end]; return b.slice(1).map((e, k): [number, number, number] => [r3(b[k]), r3(e), t.words]).filter((c) => c[1] - c[0] > 0.04); }).sort((a, b) => a[0] - b[0]).slice(0, 3000),
+    fonts: (() => {
+      const out: NonNullable<StyleFile["fonts"]> = [];
+      const add = (role: "captions" | "titles" | "texts", ts: MeasuredText[]) => { const g = voteFonts(ts); if (g.length) out.push({ role, texts: ts.filter((t) => t.fontGuess?.length).length, guesses: g }); };
+      add("captions", capRow);
+      add("titles", graphicsIn.filter((t) => t.height >= 0.06));
+      add("texts", graphicsIn.filter((t) => t.height < 0.06));
+      return out;
+    })(),
     notMeasured: mapPart
-      ? ["font family and what each scene shows: Rendrr does not read letters or name things; read them from the frames (LOOK AT) and save them as notes", "text drawn over a busy picture with no outline can be missed", "the music's genre and the sound effects' kinds are estimated from the sound, never named for sure"]
-      : ["font family: Rendrr does not read letters; the weight is measured from the strokes", "text drawn over a busy picture with no outline can be missed", "music and sound effects are not named; only levels, ducking and hits at cuts are measured"],
+      ? ["the font family for sure: FONTS lists the nearest installed fonts measured from the letters; confirm the family from the frames (LOOK AT) and save it as notes", "what each scene shows: Rendrr does not name things; read it from the frames and save it as notes", "text drawn over a busy picture with no outline can be missed", "the music's genre and the sound effects' kinds are estimated from the sound, never named for sure"]
+      : ["the font family for sure: FONTS lists the nearest installed fonts measured from the letters; confirm it from the frames", "text drawn over a busy picture with no outline can be missed", "music and sound effects are not named; only levels, ducking and hits at cuts are measured"],
     map: mapPart,
   };
 }
@@ -249,6 +278,7 @@ export function styleFileText(id: string, name: string, f: StyleFile): string {
   L.push(`PACING: ${p.cutsPerMin} cuts a minute, shots ${p.avgShotSec}s on average (${p.minShotSec}-${p.maxShotSec}s)${p.wordsPerMin ? `, ${p.wordsPerMin} words a minute` : ""}${p.pausesKept ? `; pauses kept between words: median ${p.pausesKept.medianMs} ms, 90% under ${p.pausesKept.p90Ms} ms, ${p.pausesKept.over500msPerMin} over 0.5 s a minute, longest ${p.pausesKept.longestMs} ms` : ""}.`);
   const c = f.captions;
   L.push(c ? `CAPTIONS: at ${Math.round(c.y * 100)}% down (centre ${Math.round(c.x * 100)}% across), text ${Math.round(c.heightShare * 1000) / 10}% of the short side tall (set_caption_style size about ${c.sizePct}), ${c.color}${c.highlight ? `, active word ${c.highlight}` : ""}, ${c.stroke ? `outline ${c.stroke.color} about ${Math.round(c.stroke.widthPct * 0.8)}% of size` : "no outline"}${c.box ? `, box ${c.box}` : ""}, ${c.weight} strokes (${c.weightRatio}), ${c.wordsAtOnce} words at once, a new chunk every ${c.chunkSec}s (${c.changesPerSec}/s), chunks ${c.animation}; on screen ${Math.round(c.onScreenShare * 100)}% of the time.` : "CAPTIONS: none found (no text that changes with the speech).");
+  if (f.fonts?.length) L.push(`FONTS (measured from the letters, nearest installed fonts first; confirm the family from the frames, then save it: analyze_reference notes.fonts): ${f.fonts.map((x) => `${x.role} (${x.texts} ${x.texts === 1 ? "text" : "texts"} read) look like ${x.guesses.map(fontWords).join(" or ")}${x.role === "captions" && x.guesses.some((g) => !g.caption) ? `; caption fonts: ${x.guesses.filter((g) => g.caption).map((g) => g.family).join(", ") || "none of these, so the nearest caption font"}` : ""}`).join("; ")}. Scores under 0.3: the font is likely not installed: add_font it if the user has it.`);
   const th = f.textHabits;
   L.push(`TEXT GRAPHICS: ${th.count} (${th.perMin} a minute)${th.count ? `; where: ${Object.entries(th.places).map(([k, v]) => `${k} ${v}`).join(", ")}; entrances: ${Object.entries(th.entrances).map(([k, v]) => `${k} ${v}`).join(", ")}${th.medianInMs != null ? `, median ${th.medianInMs} ms` : ""}; on screen ${th.medianOnSec}s median; colours ${th.colors.join(" ")}` : ""}.`);
   const t = f.transitions;

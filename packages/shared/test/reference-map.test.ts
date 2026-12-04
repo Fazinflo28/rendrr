@@ -22,7 +22,7 @@ const f = buildStyleFile({ video: { id: "v", name: "Ref", seconds: 10, width: 10
 
 describe("reference map", () => {
   it("scenes with the face are the talking head; the rest is b-roll, with its type and words", () => {
-    expect(f.v).toBe(3); // 2 added the map, 3 every cut and caption chunk (the recreate spec)
+    expect(f.v).toBe(4); // 2 added the map, 3 every cut and caption chunk (the recreate spec), 4 the fonts and curves
     expect(f.map!.kind).toBe("talking head");
     expect(f.map!.scenes.map((s) => s.kind)).toEqual(["camera footage", "talking head", "still picture", "talking head"]);
     expect(f.map!.broll).toMatchObject({ count: 2, types: { "video clip": 1, image: 1 }, share: 0.4 });
