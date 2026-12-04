@@ -2642,3 +2642,25 @@ html:has(#render-pop-show) .runs { bottom: 66px; }
 /* White buttons: hover shows the shine, never a black overlay (two older rules put a black layer at full opacity) */
 .mkp .btn.b-white::after, .btn.b-white::after { background: linear-gradient(110deg, transparent 40%, rgba(255,255,255,.35) 50%, transparent 60%) 120% 0 / 250% 100%; }
 .mkp .btn.b-white:hover:not(:disabled), .btn.b-white:hover:not(:disabled) { background: #fff; color: var(--ink-on-lime, #141414); }
+
+/* Every search box in Rendrr (not the header's, not the editor's): an icon until it is clicked, then it opens with
+ * the same smooth widening as the header search. Empty and not focused = closed; typing keeps it open. */
+:root { interpolate-size: allow-keywords; }
+:is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search, div.search:not(.pop)) {
+  transition: width .34s cubic-bezier(.16, 1, .3, 1), min-width .34s cubic-bezier(.16, 1, .3, 1), padding .34s cubic-bezier(.16, 1, .3, 1), background-color .15s, box-shadow .15s;
+}
+:is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search):not(:focus-within):has(input:placeholder-shown) {
+  position: relative; width: 40px !important; min-width: 40px; max-width: 40px; flex: 0 0 40px !important; padding: 0 !important; gap: 0; justify-content: center; cursor: pointer;
+}
+:is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search):not(:focus-within):has(input:placeholder-shown) input {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0;
+}
+:is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search):not(:focus-within):has(input:placeholder-shown):hover { background: var(--wash-3, rgba(255,255,255,.12)); color: var(--ink); }
+div.search:not(.pop):not(:focus-within):has(input:placeholder-shown) { width: 40px !important; flex: 0 0 40px; }
+div.search:not(.pop):not(:focus-within):has(input:placeholder-shown) > svg { left: 12px; }
+div.search:not(.pop):not(:focus-within):has(input:placeholder-shown) .input { padding: 0; color: transparent; cursor: pointer; }
+div.search:not(.pop):not(:focus-within):has(input:placeholder-shown) .input::placeholder { color: transparent; }
+/* Opening: the words fade in after the box starts to widen */
+:is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search):focus-within input { animation: srch-in .3s .08s both; }
+@keyframes srch-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { :is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search, div.search) { transition: none; } :is(.fsearch2, .fsearch, .sb-search, .dsearch, .cm-search):focus-within input { animation: none; } }
