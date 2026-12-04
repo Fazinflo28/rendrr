@@ -273,6 +273,21 @@ export function CreatorAv({ h, cls = "" }) {
   const p = creatorPhoto(h); const k = String(h || "").replace(/^@/, "");
   return p ? html`<i class=${"crt-av img " + cls} style=${{ backgroundImage: "url(" + p + ")" }} aria-hidden="true" />` : html`<i class=${"crt-av " + cls} style=${{ background: "linear-gradient(135deg,#5a5c62,#141518)" }} aria-hidden="true">${k.slice(0, 2).toUpperCase()}</i>`;
 }
+// A real By creator video (measured once by Rendrr): its picture, playing on hover; the creator, title and views; Recreate
+// (a new edit waiting for your footage, this video as its reference) and Copy video ID (the id you give your AI).
+export function CreatorRefCard({ r, onCreator, onRecreate, onCopy, busy, admin, onRemove }) {
+  const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1", "4:5": "4 / 5" }[r.ori] || "9 / 16"; const vid = useRef(null);
+  const play = () => { const v = vid.current; if (v && r.video) { if (!v.src) v.src = r.video; v.play().catch(() => {}); } };
+  const stop = () => { const v = vid.current; if (v) { v.pause(); } };
+  return html`<div class="crt-v crt-ref" data-ref=${r.id} data-c=${r.handle} data-ori=${r.ori} data-sz=${r.ori === "16:9" ? "s" : r.ori === "1:1" ? "l" : undefined} style=${{ aspectRatio: ar }} role="button" tabindex="0" aria-label=${r.title + " by @" + r.handle} onMouseEnter=${play} onMouseLeave=${stop} onClick=${() => onRecreate(r)} onKeyDown=${(e) => e.target === e.currentTarget && e.key === "Enter" && onRecreate(r)}>
+    <div class="ph">${r.poster && html`<img src=${r.poster} alt="" loading="lazy" />`}${r.video && html`<video ref=${vid} muted loop playsinline preload="none" poster=${r.poster || undefined} />`}</div>
+    <button type="button" class="crx-who" onClick=${(e) => { e.stopPropagation(); onCreator(r.handle); }}><${CreatorAv} h=${r.handle} /><span>@${r.handle}</span></button>
+    ${admin && html`<button type="button" class="crt-del" title="Take off the By creator page" aria-label="Take off the By creator page" onClick=${(e) => { e.stopPropagation(); onRemove(r); }}><${Icon} name="x" size="14" /></button>`}
+    <div class="crt-vt"><b>${r.title}</b><small>${[r.views && r.views + " views", r.recreates ? r.recreates + " recreated" : null].filter(Boolean).join(" · ") || "Broken down, ready to recreate"}</small></div>
+    <button type="button" class="crt-rec" disabled=${busy} onClick=${(e) => { e.stopPropagation(); onRecreate(r); }}>${busy ? "Opening…" : "Recreate"}</button>
+    <button type="button" class="crt-id" title=${"Copy video ID (" + r.id + ") to give your AI"} aria-label="Copy video ID" onClick=${(e) => { e.stopPropagation(); onCopy(r); }}><${Icon} name="copy" size="16" /></button>
+  </div>`;
+}
 // One sample video: the creator, then (on hover, as the mock) its title, views and Recreate.
 export function CreatorCard({ s, onCreator, onRecreate }) {
   const [h, ori, t, views] = s; const ar = { "9:16": "9 / 16", "16:9": "16 / 9", "1:1": "1 / 1" }[ori];

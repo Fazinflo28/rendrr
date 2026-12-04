@@ -510,6 +510,11 @@ export const api: any = {
   countRecreate: (id: string) => post(`/gallery/${enc(id)}/recreate`),
   galleryBreakdown: (id: string) => get(`/gallery/${enc(id)}/breakdown`),
   makeGalleryBreakdown: (id: string) => post(`/gallery/${enc(id)}/breakdown`),
+  // By creator: creators' videos measured once. Recreate copies one into your library as the edit's reference.
+  listCreatorRefs: async () => emptyIf(await get("/creator-refs")),
+  recreateCreatorRef: (id: string) => post(`/creator-refs/${enc(id)}/recreate`, {}) as Promise<{ id: string; videoId: string }>,
+  adminAddCreatorRef: (b: { videoId: string; handle: string; title: string; views?: string }) => post("/admin/creator-refs", b),
+  adminRemoveCreatorRef: (id: string) => del(`/admin/creator-refs/${enc(id)}`),
 
   // ---- render ----
   renderPreview: (projectId: string, onProgress?: (p: any) => void, opts?: { device?: string }) => runRender("preview", projectId, onProgress, opts),

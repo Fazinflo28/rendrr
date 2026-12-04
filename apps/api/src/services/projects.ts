@@ -1,6 +1,7 @@
 import { abortMultipart, AppError, deleteObjects, deletePrefix, notFound, placementMedia, presetOf, renderFileKeys, signGet } from "@rendrr/core";
 import { deleteEditCommentFiles } from "./commentMedia";
 import { prisma, type Folder, type Prisma, type Project } from "@rendrr/db";
+import { creatorRefToLibrary, isCreatorRefCode } from "./creatorRefs";
 import { pieceCachePrefix, allWords, applyOp, asSequence, aspectFor, buildRawSequence, type EditContext, type Op, catalogMusic, catalogSfx, findTemplate, isCaptionMarker, libraryVideoIds, outputDuration, refreshFillers, type ReferenceRef, type Snapshot, type Transcript, type V3Clip, ASPECTS, aspectSize, orientationOf, type Aspect } from "@rendrr/shared";
 import { otherVideoIds, playerVideos } from "./sequence";
 import { activityOut, commentOut, folderOut, noteOut, projectOut, styleOut, videoOut } from "../serialize";
@@ -138,6 +139,8 @@ export async function resolveReference(userId: string, ref: { kind: ReferenceRef
   } else if (ref.kind === "video") {
     const v = await prisma.video.findUnique({ where: { id: ref.id } });
     if (v && v.userId === userId) return { kind: "video", id: v.id, name: v.name };
+    // A By creator video's id (Copy video ID): the user's own copy of it, made the first time.
+    if (!v && isCreatorRefCode(ref.id)) { const c = await creatorRefToLibrary(userId, ref.id); return { kind: "video", id: c.id, name: c.name }; }
   } else {
     const g = await prisma.galleryItem.findUnique({ where: { id: ref.id } });
     if (g && (g.userId === userId || g.allowRecreate)) {

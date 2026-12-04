@@ -847,6 +847,16 @@ header.top > .grow { flex: 1 1 auto; }
 .crx-g .crt-v:hover .crx-who, .crx-g .crt-v:hover .crt-vt, .crx-g .crt-v:hover .crt-rec, .crx-g .crt-v:focus-within .crx-who, .crx-g .crt-v:focus-within .crt-vt, .crx-g .crt-v:focus-within .crt-rec { opacity: 1; transform: none; }
 .crx-g .crt-v[data-sz="s"] .crt-vt { display: none; }
 .crx-g .crt-v[data-sz="s"] .crx-who span { display: none; } .crx-g .crt-v[data-sz="s"] .crx-who { padding: 0 3px; }
+/* A real By creator video: its picture (the video plays on hover), Recreate beside a Copy video ID button. */
+.crx-g .crt-ref > .ph img, .crx-g .crt-ref > .ph video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.crx-g .crt-ref .crt-rec { right: 60px; }
+.crx-g .crt-ref .crt-rec:disabled { opacity: .7; cursor: progress; }
+.crx-g .crt-id { position: absolute; right: 12px; bottom: 12px; z-index: 1; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: rgba(20,20,20,.72); color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); backdrop-filter: blur(8px); }
+.crx-g .crt-id:hover { background: rgba(40,40,40,.9); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
+.crx-g .crt-del { position: absolute; right: 10px; top: 10px; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; opacity: 0; transition: opacity .2s; }
+.crx-g .crt-v .crt-id { opacity: 0; transform: translateY(8px); transition: opacity .25s cubic-bezier(.16,1,.3,1), transform .35s cubic-bezier(.16,1,.3,1); transition-delay: .09s; }
+.crx-g .crt-v:hover .crt-id, .crx-g .crt-v:focus-within .crt-id, .crx-g .crt-v:hover .crt-del { opacity: 1; transform: none; }
+@media (hover: none) { .crx-g .crt-v .crt-id { opacity: 1; transform: none; } }
 @media (hover: none) { .crx-g .crt-v .crx-who, .crx-g .crt-v .crt-vt, .crx-g .crt-v .crt-rec { opacity: 1; transform: none; } .crx-g .crt-v::after { opacity: 1; } }
 @media (max-width: 700px) { .crx-g .crx-who span { display: none; } .crx-g .crx-who { padding: 0 3px; } .crx-g .crt-vt b { font-size: 13px; } }
 

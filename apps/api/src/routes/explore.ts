@@ -8,6 +8,7 @@ import { templatesOut } from "../services/marketplace";
 import { stylesById } from "../services/projects";
 import { attachWaiting, galleryMedia } from "../services/galleryMedia";
 import { galleryBreakdown, makeGalleryBreakdown } from "../services/styleFiles";
+import { listCreatorRefs, recreateFromCreatorRef } from "../services/creatorRefs";
 
 /** Explore, Create and Styles are open to everyone. A valid login adds the user's own styles and likes. */
 async function optionalAuth(req: FastifyRequest, reply: FastifyReply) {
@@ -22,6 +23,15 @@ export default async function explore(app: FastifyInstance) {
   app.get("/styles", async (req) => {
     const ss = await prisma.style.findMany({ where: visible(req.user?.id), orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
     return ss.map(styleOut);
+  });
+  // By creator: creators' videos, measured once. Recreate copies one into the user's library as their reference and
+  // opens a new edit waiting for their footage. The id is the code users copy for their AI.
+  app.get("/creator-refs", async () => listCreatorRefs());
+  app.post("/creator-refs/:id/recreate", async (req) => {
+    if (!req.user) throw unauthorized("Please log in to continue.");
+    const b = (req.body ?? {}) as { folderId?: unknown };
+    const r = await recreateFromCreatorRef(req.user.id, (req.params as { id: string }).id, { folderId: typeof b.folderId === "string" ? b.folderId : null });
+    return { id: r.project.id, videoId: r.videoId };
   });
   app.get("/styles/filters", async () => ({ types: STYLE_TYPES, platforms: PLATFORMS }));
   app.get("/styles/:id", async (req) => {

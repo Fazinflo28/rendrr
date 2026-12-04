@@ -4,6 +4,7 @@ import { prisma } from "@rendrr/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authenticate } from "../auth";
+import { addCreatorRef, removeCreatorRef } from "../services/creatorRefs";
 import { adminChange, assertAdmin, auditLog, billingReport, clientFolders, connections, costs, galleryList, issues, listUsers, overview, recentJobs, recordClientError, renderHealth, storageReport, systemHealth, userDetail } from "../services/admin";
 
 export default async function admin(app: FastifyInstance) {
@@ -19,6 +20,9 @@ export default async function admin(app: FastifyInstance) {
     a.addHook("preHandler", authenticate);
     a.addHook("preHandler", async (req) => { await assertAdmin(req.user!.id); });
     a.get("/admin/me", async () => ({ admin: true }));
+    // By creator: a reference video from the admin's library onto the page (measured once; users get a copy).
+    a.post("/admin/creator-refs", async (req) => addCreatorRef(req.user!.id, z.object({ videoId: z.string().min(1).max(80), handle: z.string().min(1).max(60), title: z.string().min(1).max(200), views: z.string().max(20).optional(), ori: z.enum(["9:16", "16:9", "1:1", "4:5"]).optional() }).parse(req.body)));
+    a.delete("/admin/creator-refs/:id", async (req) => removeCreatorRef((req.params as { id: string }).id));
     a.get("/admin/overview", async () => overview());
     a.get("/admin/users", async (req) => {
       const q = z.object({ q: z.string().max(120).optional(), sort: z.string().max(20).optional(), plan: z.string().max(20).optional(), offset: z.coerce.number().int().min(0).optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).parse(req.query);

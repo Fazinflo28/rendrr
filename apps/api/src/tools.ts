@@ -9,7 +9,7 @@ import {
   heardDiff, heardDiffLine, wordsAsPlayed, type HeardTranscript, EDITING_SKILL,
   ASPECT_RATIO, aspectSize, type Aspect, type CaptionLook, MARK_KINDS, MCP_TOOLS, EDIT_OP_NAMES, RETIRED_OPS, styleGuidance, alignedMap, alignmentDiffs, clipEdges, deepAudioText, visionText, sidewaysText, PREFIX, type Alignment, marksText, markInEdit, footageInputOf, footageMarks, sheetsIn, StyleRulesSchema, summarizeTimeline, transcriptAsText, unknownEditFields, type Breakdown, type ReferenceRef, type EditOp, type FileLoudness, type FileMeasure, type Sheet, type Silence, type Snapshot, type StyleRules, type Timeline, type Transcript, type VideoKind, type V3Clip, CLOUD, CLOUD_REGION, desktopAppName, deviceLabel, machineWord, macOriginalOf, nextExportText, whereText } from "@rendrr/shared";
 import { otherSources, otherVideoIds } from "./services/sequence";
-import { copyProject, createFolder, createProject, findOrMakeFolder, getOwnedProject, graphicPlacements, moveToFolder, resolveReference } from "./services/projects";
+import { copyProject, createFolder, createProject, createWaitingEdit, findOrMakeFolder, getOwnedProject, graphicPlacements, moveToFolder, resolveReference } from "./services/projects";
 import { checkPhotos, createPick, ownPick, photosLinkPick, pickLink, type Pick, type PickSource } from "./services/picks";
 import { samplesOut, samplesView, startSamples } from "./services/samples";
 import { boardLine, startStoryboard, storyboardImages, storyboardOut } from "./services/storyboard";
@@ -1035,6 +1035,19 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
       return { text: `Created edit "${r.name}" (${r.projectId}) from the template ${i.templateId}: its graphic ${r.graphicId} (recording now) over a ${r.seconds}s canvas, ${r.aspect}${r.videos ? `, ${r.videos} ${r.videos === 1 ? "video" : "videos"} as b-roll under it` : ""}, with the template's music and sound effects. render_preview shows it (renders wait for the graphic).`, data: { projectId: r.projectId, graphicId: r.graphicId } };
     }
     if (i.slots) throw new AppError("slots go with templateId (the template to recreate).", 400, "invalid-input");
+    // referenceId: a reference video to recreate (a By creator id was already made the user's own library copy).
+    if (i.referenceId) {
+      if (i.styleId) throw new AppError("Send referenceId or styleId as the reference, not both.", 400, "invalid-input");
+      i.reference = { kind: "video", id: i.referenceId };
+      if (i.libraryFolder || i.fromProjectId) throw new AppError("referenceId goes with videoId, videoIds, blank or nothing (the edit waits for footage). For a library folder or a copy of an edit, attach it after: apply_edits set_reference {videoId}.", 400, "invalid-input");
+      if (!i.blank && !i.videoId && !i.videoIds?.length) {
+        const p = await createWaitingEdit(c.userId, { reference: i.reference, name: i.name, folderId: i.folderId, aspect: i.aspect });
+        const ref = p.reference as ReferenceRef | null;
+        const sf = ref ? await prisma.styleFile.findFirst({ where: { userId: c.userId, videoId: ref.id, status: "ready" }, orderBy: { createdAt: "desc" }, select: { id: true } }) : null;
+        const web = (process.env.PUBLIC_WEB_URL || "").replace(/\/$/, "");
+        return { text: `Created edit "${p.name}" (${p.id}), ${p.aspect}, waiting for the user's footage, with the reference video ${ref?.id} "${ref?.name}" attached (the editor's Reference monitor and Breakdown tab; never applied).${sf ? ` It is already broken down: get_style {styleId: "${sf.id}", spec: true} for every cut, text, zoom and sound; get_filmstrip {videoId: "${ref?.id}"} for its frames.` : " It is being broken down: analyze_reference shows how far."} Ask the user to add their footage${web ? ` in the editor (${web}/editor/${p.id})` : " in the editor"}, or add_footage {projectId} what they give you; then get_project and apply_edits.`, data: { projectId: p.id } };
+      }
+    }
     if (i.libraryFolder) {
       if (i.blank || i.videoId || i.videoIds?.length || i.fromProjectId || i.clips?.length) throw new AppError("libraryFolder makes an edit of every ready video in that folder: send it without blank, videoId, videoIds, fromProjectId or clips.", 400, "invalid-input");
       const lf = await findLibraryFolder(c.userId, i.libraryFolder);
@@ -1056,7 +1069,7 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
       const name = (i.name || "").trim() || "New video";
       const aspect = (i.aspect ?? "16:9") as Aspect;
       const canvas = await createCanvas(c.userId, { seconds: i.blank.seconds, aspect, color: i.blank.color, name });
-      const p = await createProject(c.userId, { videoId: canvas.id, name, folderId: i.folderId, aspect, length: i.blank.seconds, styleId: i.styleId }, actor);
+      const p = await createProject(c.userId, { videoId: canvas.id, name, folderId: i.folderId, aspect, length: i.blank.seconds, styleId: i.styleId, reference: i.reference }, actor);
       const v1 = (p.timeline as unknown as Timeline).tracks.v1 as { id: string }[];
       const { width, height } = aspectSize(aspect, 1080);
       return { text: `Created edit "${p.name}" (${p.id}) from scratch: a blank ${i.blank.seconds}s canvas, ${(i.blank.color || "#000000").toUpperCase()}, ${aspect} (final ${width}x${height}), silent; V1 is the canvas clip ${v1[0]?.id} (trim_clip it to change the length, up to ${canvas.seconds.toFixed(0)}s). Nothing else is in it. Build the video on it: create_graphic for the animated scenes (transparent false for a full-frame scene; params to reuse one graphic with other words), then one apply_edits with add_graphic placements, add_text, add_library_item pieces, add_music and sfx, set_transition and set_keyframes. test_graphic shows a few seconds of a scene before a full preview. Then check_edit and render_preview once.`, data: { projectId: p.id } };

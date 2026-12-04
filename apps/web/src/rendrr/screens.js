@@ -14,7 +14,7 @@ import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
 import { StockPanel, StockConnections } from "./stock";
 import { AppIcon } from "./logo";
 import { Breakdown } from "./breakdown";
-import { CREATORS, CR_SAMPLES, CreatorAv, CreatorCard } from "./launch";
+import { CREATORS, CR_SAMPLES, CreatorAv, CreatorCard, CreatorRefCard } from "./launch";
 import { McpShowcase } from "./mcp";
 import { RI } from "./rendrrIcons";
 import { useNear, LaunchStrip, NewDrops, ConnectHost, OfferHost, LaunchBanner, NewOnRendrr, LaunchDeals, ClaudeMcp, FadeWall, SiteFooter, OnScreen, useConnect, Marquee } from "./launch";
@@ -1218,6 +1218,25 @@ const SF_CHIPS = [
   ["animation", "2D animation", (g) => ["motion-graphics", "slideshow"].includes(g.style?.type)],
   ["viral", "Viral edits", () => true],
 ];
+/** Admins: a reference video from their library onto the By creator page. Rendrr breaks it down once (frames, style
+ *  file); everyone who presses Recreate, or gives its id to their AI, gets a copy as their reference. */
+function AddCreatorRefModal({ onClose, onAdded }) {
+  const toast = useToast();
+  const vq = useAsync(() => api.listVideos().then((l) => (l || []).filter((v) => v.kind === "reference" && v.status === "ready" && !v.deletedAt)), []);
+  const [videoId, setVideoId] = useState(""); const [h, setH] = useState(CREATORS[0]); const [title, setTitle] = useState(""); const [views, setViews] = useState(""); const [busy, setBusy] = useState(false);
+  const vids = vq.data || [];
+  useEffect(() => { if (!videoId && vids[0]) { setVideoId(vids[0].id); if (!title) setTitle(vids[0].name.replace(/^[^:]{1,40}:\s*/, "")); } }, [vids.length]);
+  const go_ = async () => { if (!videoId || !h.trim() || !title.trim()) return; setBusy(true); try { const r = await api.adminAddCreatorRef({ videoId, handle: h.trim(), title: title.trim(), views: views.trim() || undefined }); toast("On the By creator page. Rendrr is breaking it down.", { icon: "check", tone: "brand" }); onAdded(r); } catch (e) { toast(e.message); setBusy(false); } };
+  return html`<${Modal} title="Add a creator video" onClose=${onClose} footer=${html`<${Btn} kind="ghost" onClick=${onClose}>Cancel<//><${Btn} id="acr-go" disabled=${busy || !videoId || !title.trim()} onClick=${go_}>${busy ? "Adding…" : "Add to By creator"}<//>`}>
+    <div class="col" style="gap:12px">
+      <p class="t-small muted">Upload the video to your library as a reference first. It is broken down once into frames and a style file; people who press Recreate, or give its ID to their AI, get a copy as their reference.</p>
+      <${Field} id="acr-video" label="Reference video">${vq.status === "loading" ? html`<${Skeleton} h=${36} />` : vids.length ? html`<select id="acr-video" class="input" value=${videoId} onChange=${(e) => setVideoId(e.target.value)}>${vids.map((v) => html`<option key=${v.id} value=${v.id}>${v.name}</option>`)}</select>` : html`<p class="t-small muted">No ready reference videos in your library yet.</p>`}<//>
+      <${Field} id="acr-handle" label="Creator"><input id="acr-handle" class="input" list="acr-creators" value=${h} onInput=${(e) => setH(e.target.value)} /><datalist id="acr-creators">${CREATORS.map((c) => html`<option key=${c} value=${c} />`)}</datalist><//>
+      <${Field} id="acr-title" label="Title"><input id="acr-title" class="input" maxlength="200" value=${title} onInput=${(e) => setTitle(e.target.value)} /><//>
+      <${Field} id="acr-views" label="Views (optional)"><input id="acr-views" class="input" maxlength="20" placeholder="1.2M" value=${views} onInput=${(e) => setViews(e.target.value)} /><//>
+    </div><//>`;
+}
+
 function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, long, byCreator }) {
   const { go } = useNav(); const toast = useToast(); const { requireUser, user, openAdd } = useApp();
   // Rendrr presets is the default; a link to a published video (?v=) or ?side=community opens the community side.
@@ -1230,6 +1249,16 @@ function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, lon
   const onCommunity = !hasSwitch || side === "community";
   const q = useAsync(() => api.listGallery(), []); const fq = useAsync(() => api.getStyleFilters(), []);
   const sq = useAsync(() => (home ? api.listStyles() : Promise.resolve([])), [home]);
+  // By creator videos Rendrr broke down (Recreate opens an edit with one as its reference; its id is for your AI).
+  const rq = useAsync(() => (home || byCreator ? api.listCreatorRefs().catch(() => []) : Promise.resolve([])), [home, byCreator]);
+  const [addRef, setAddRef] = useState(false);
+  const recreateRef = (r) => requireUser(async () => {
+    if (recreate) return; setRecreate(r.id);
+    try { const p = await api.recreateCreatorRef(r.id); go("/editor/" + p.id); }
+    catch (err) { toast(err.message); setRecreate(null); }
+  });
+  const copyRef = (r) => { copyText(r.id); toast(`Video ID copied: ${r.id}. Give it to Claude: "Use ${r.id} as my reference and start the edit."`, { icon: "check", tone: "brand" }); };
+  const removeRef = async (r) => { if (!window.confirm(`Take "${r.title}" off the By creator page?`)) return; try { await api.adminRemoveCreatorRef(r.id); rq.setData((d) => (d || []).filter((x) => x.id !== r.id)); } catch (er) { toast(er.message); } };
   const [ori, setOri] = useState("All"); const [plat, setPlat] = useState("all"); const [sort, setSort] = useState("trending"); const [mine, setMine] = useState(false);
   const [open, setOpen] = useState(null); const [publish, setPublish] = useState(false); const [recreate, setRecreate] = useState(null); const [limit, setLimit] = useState(60);
   const [exPlat, setExPlat] = useState("all"); const [exAuthor, setExAuthor] = useState(null); const connect = useConnect();
@@ -1310,16 +1339,19 @@ function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, lon
     // By creator, as the mock: every creator we have a photo of (by username), then anyone else who published. Real
     // published videos come first with their real frames; the mock's sample videos follow, black (they have no file).
     const handle = (a) => String(a || "").replace(/^@/, "");
-    const authors = [...new Set([...CREATORS, ...list.filter((g) => g.author && !g.mine).map((g) => handle(g.author))])];
-    const crItems = [...list.filter((g) => g.author && (!exAuthor || handle(g.author) === exAuthor)).map((g) => ({ g, ori: g.ori })),
+    const refs = rq.data || [];
+    const authors = [...new Set([...CREATORS, ...refs.map((r) => r.handle), ...list.filter((g) => g.author && !g.mine).map((g) => handle(g.author))])];
+    const crItems = [...refs.filter((r) => !exAuthor || r.handle === exAuthor).map((r) => ({ r, ori: r.ori })), ...list.filter((g) => g.author && (!exAuthor || handle(g.author) === exAuthor)).map((g) => ({ g, ori: g.ori })),
       ...CR_SAMPLES.filter((x) => !exAuthor || x[0] === exAuthor).map((x) => ({ s: x, ori: x[1] }))];
     const pickCreator = (h) => setExAuthor((cur) => (cur === h ? null : h));
-    const loading = q.status === "loading";
+    const loading = q.status === "loading" || rq.status === "loading";
     // By creator (its own page, from Templates): the creators as pills, then everything they published.
     if (byCreator) return html`<div class="col bycr" style="gap:0;width:100%">
       <${Marquee} className="crx-mq" label="Creator">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${!exAuthor} class=${"crt-p crx-all" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="15" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} data-xcr=${a} onClick=${() => setExAuthor(a)}><${CreatorAv} h=${a} /><span>@${a}</span></button>`)}`}<//>
-      ${loading ? html`<${MasonrySkeleton} n=${15} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 90, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}
+      ${loading ? html`<${MasonrySkeleton} n=${15} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.r ? html`<${CreatorRefCard} key=${"r" + x.r.id} r=${x.r} onCreator=${pickCreator} onRecreate=${recreateRef} onCopy=${copyRef} busy=${recreate === x.r.id} admin=${!!user?.admin} onRemove=${removeRef} />` : x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 90, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}
+      ${user?.admin && html`<div class="row" style="justify-content:flex-end;margin:4px 0 12px"><${Btn} size="sm" kind="secondary" icon="plus" id="add-creator-ref" onClick=${() => setAddRef(true)}>Add a creator video<//></div>`}
       ${modals}
+      ${addRef && html`<${AddCreatorRefModal} onClose=${() => setAddRef(false)} onAdded=${(r) => { rq.setData((d) => [r, ...(d || [])]); setAddRef(false); setExAuthor(r.handle); }} />`}
     </div>`;
     return html`<div class="page wide ex-page ex-home" data-ex="home">
       <${LaunchBanner} />
@@ -1331,7 +1363,7 @@ function ExploreFeed({ types, embedded, title = "Explore", sub, bare, match, lon
         <${FadeWall} id="sf-more" label="View all short form" onMore=${() => go("/short-form")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : sfList.length ? html`<div class="sf-even">${sfList.slice(0, 18).map((g) => gCard(g, "9:16"))}</div>` : presets.length ? html`<div class="sf-even">${presets.slice(0, 18).map(pCard)}</div>` : html`<${EmptyState} icon="globe" title="Nothing here yet" text="Publish a finished edit and it shows up here." />`}<//></section>
       <section class="exs" id="ex-creators" aria-labelledby="exs-cr"><div class="r31-h"><h2 id="exs-cr">By creator</h2></div>
         <${Marquee} className="crx-mq" label="Creator">${(dup) => html`<button key=${"all" + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${!exAuthor} class=${"crt-p crx-all" + (!exAuthor ? " on" : "")} onClick=${() => setExAuthor(null)}><i class="crt-av all"><${Icon} name="usersThree" size="15" /></i><span>All creators</span></button>${authors.map((a) => html`<button key=${a + dup} type="button" role="tab" tabindex=${dup ? -1 : undefined} aria-hidden=${dup || undefined} aria-selected=${exAuthor === a} class=${"crt-p" + (exAuthor === a ? " on" : "")} data-xcr=${a} onClick=${() => setExAuthor(a)}><${CreatorAv} h=${a} /><span>@${a}</span></button>`)}`}<//>
-        <${FadeWall} id="cr-more" label="View all creators" onMore=${() => go("/creators")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 24, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}<//></section>
+        <${FadeWall} id="cr-more" label="View all creators" onMore=${() => go("/creators")}>${loading ? html`<${MasonrySkeleton} n=${10} />` : crItems.length ? html`<div class="crx-g">${wallOf(crItems, (x) => (x.r ? html`<${CreatorRefCard} key=${"r" + x.r.id} r=${x.r} onCreator=${pickCreator} onRecreate=${recreateRef} onCopy=${copyRef} busy=${recreate === x.r.id} admin=${!!user?.admin} onRemove=${removeRef} />` : x.g ? gCard(x.g, x.g.ori) : html`<${CreatorCard} key=${"s" + CR_SAMPLES.indexOf(x.s)} s=${x.s} onCreator=${pickCreator} onRecreate=${() => requireUser(() => openAdd())} />`), 24, 5)}</div>` : html`<${EmptyState} icon="usersThree" title="Nothing from this creator yet" text="Pick another creator, or see them all." />`}<//></section>
       <${SiteFooter} />
       ${modals}
     </div>`;

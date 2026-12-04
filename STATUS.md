@@ -21,6 +21,22 @@ Checked on the live servers on 23 October: smoke test 23/23 (including the video
 - **Domains**: done on your side. app.rendrr.live works. api.rendrr.live is verified and gets its certificate once Let's Encrypt's hourly limit clears; until then the web app talks to the API's Railway address.
 - **Keys after Railway's 21 October security incident**: new Clerk secret and AssemblyAI key from you. Already done: the file bucket keys (reissued by Railway; the services now reference them) and `INTERNAL_API_SECRET` (new; `mcp` references the one on `api`). Still to do: the Postgres and Redis passwords.
 
+## By creator videos: Recreate and Copy video ID (4 December)
+
+A creator's real video on the By creator page (/by-creator), under its creator's pill (the first: @hormozi, "Comment
+TEAMS to get the free $100M Sales Teams Training"). It is broken down ONCE when an admin adds it (style file, key frames,
+filmstrip) and kept for good (its preview never expires).
+- **Recreate** opens a new edit that waits for the user's footage, with the video as its reference: Rendrr copies the
+  measured files (preview, sound, frames, filmstrips, analysis, style file) into the user's library once
+  (services/creatorRefs.ts), so the Reference monitor, the Breakdown tab, get_filmstrip, get_style and
+  compare_to_reference all work at once with nothing measured again. A second Recreate reuses the same copy.
+- **Copy video ID**: each video has a 16-character id of letters and digits (no 0/o/1/l). The user gives it to their AI.
+  Any tool's videoId / referenceId (and set_reference) takes it and gets the user's own copy; create_project {referenceId}
+  alone makes the edit that waits for footage.
+- **Admins**: "Add a creator video" on /by-creator puts a ready reference video from their library on the page (creator,
+  title, views); the x on a card takes it off. API: GET /creator-refs, POST /creator-refs/:id/recreate,
+  POST/DELETE /admin/creator-refs. Migration 20261204120000_creator_references (table CreatorReference, Video.creatorRefId).
+
 ## Cut words from the transcript in Claude's card (26 November)
 
 The Rendrr card in Claude (open_projects) has a **Transcript** tab next to the comments: the edit's footage word by

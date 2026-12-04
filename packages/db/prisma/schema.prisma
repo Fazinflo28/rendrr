@@ -168,16 +168,38 @@ model Video {
   // Assets page: a heart, and the Trash (deletedAt set: hidden from the library; gone for good TRASH_DAYS later).
   favorite         Boolean   @default(false)
   deletedAt        DateTime?
+  // A copy of a By creator video (CreatorReference.id) in this user's library: made once, used again after.
+  creatorRefId     String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   analysis  FootageAnalysis?
+  catalogEntry CreatorReference? // set on the admin's measured original, not on users' copies
   projects  Project[]
   originals TempOriginal[]
 
   @@index([userId, createdAt])
   @@index([userId, deletedAt])
   @@index([linkExpiresAt])
+  @@index([userId, creatorRefId])
+}
+
+/// A creator's video on the By creator page, measured once (frames, style file) and copied into a user's library as
+/// their reference when they press Recreate or give its id to their AI. id is the short code users copy (16 letters
+/// and digits). The video is the measured reference in the library of the admin who added it.
+model CreatorReference {
+  id        String   @id
+  handle    String   // the creator's username, without @ (hormozi)
+  title     String
+  videoId   String   @unique
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  ori       String   @default("9:16")
+  views     String   @default("")
+  recreates Int      @default(0)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([handle])
 }
 
 // A folder in the video library: videos of one kind kept together, sent to an edit all at once. Deleting it leaves its

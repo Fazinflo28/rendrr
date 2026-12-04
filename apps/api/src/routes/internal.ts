@@ -1,4 +1,5 @@
 import { AppError, toFriendly, usage } from "@rendrr/core";
+import { swapCreatorRefIds } from "../services/creatorRefs";
 import { prisma } from "@rendrr/db";
 import { APP_TOOLS, MCP_TOOLS } from "@rendrr/shared";
 import type { FastifyInstance } from "fastify";
@@ -43,7 +44,10 @@ export default async function internal(app: FastifyInstance) {
       const input = def.input.parse(req.body ?? {});
       const t0 = Date.now();
       try {
-        const out = await handler({ userId, loginId: req.loginId, ai: req.ai ?? null, aiName: req.aiName }, input);
+        // A By creator video's id (the user copied it for you): their own reference video, copied the first time.
+        const swapped = await swapCreatorRefIds(userId, input as Record<string, unknown>);
+        const out0 = await handler({ userId, loginId: req.loginId, ai: req.ai ?? null, aiName: req.aiName }, input);
+        const out = swapped.length ? { ...out0, text: `By creator ${swapped.join("; ")} (in the user's library as a reference: use that id from now on).\n${out0.text}` } : out0;
         // The app polls while a preview renders: its reads are not logged as tool calls.
         if (def.app && !def.write) return { ...out, text: clip(out.text) };
         await usage(userId, "mcp_tool", 0, { tool: name, ai: req.aiName || client, ms: Date.now() - t0, ok: true });
