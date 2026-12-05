@@ -1640,6 +1640,12 @@ html.desktop .top *, html.desktop .editor .ed-top * { -webkit-app-region: no-dra
 html.desktop .top > .grow, html.desktop .editor .ed-top > .grow { -webkit-app-region: drag; }
 html.desktop.desktop-full .top, html.desktop.desktop-full .editor .ed-top { padding-left: 20px; }
 html.desktop body:not(:has(.top, .ed-top))::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 32px; -webkit-app-region: drag; z-index: 1; }
+/* A full-screen overlay (a video viewer, a dialog, a lightbox) covers the top bar, but the window's drag areas are
+   found under it all the same: a click on the overlay's close button there would drag the window instead. While one is
+   open nothing drags, so every button on it works. */
+html.desktop body:has(.gv, .scrim, .cn-scr, .ofr-scr, .ob, .pfp-lb, .bd-big) :is(.top, .top > .grow, .editor .ed-top, .editor .ed-top > .grow, .pstrip) { -webkit-app-region: no-drag; }
+html.desktop body:has(.gv, .scrim, .cn-scr, .ofr-scr, .ob, .pfp-lb, .bd-big)::after { -webkit-app-region: no-drag; }
+html.desktop :is(.gv, .scrim, .cn-scr, .ofr-scr, .ob, .pfp-lb, .bd-big), html.desktop :is(.gv, .scrim, .cn-scr, .ofr-scr, .ob, .pfp-lb, .bd-big) * { -webkit-app-region: no-drag; }
 /* Windows app: the minimise, maximise and close buttons sit over the top-right (about 138 screen pixels, 47 high), so
    the top bars keep their usual left edge and leave that room on the right instead. */
 html.desktop.desktop-win .top, html.desktop.desktop-win .editor .ed-top { padding-left: 20px; padding-right: 184px; }
