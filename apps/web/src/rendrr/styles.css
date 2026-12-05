@@ -1326,11 +1326,12 @@ input.swatch { width: 32px; height: 28px; padding: 0; border: none; background: 
 .lfcard.over { box-shadow: 0 0 0 2px var(--accent); }
 .lfico { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(242,181,68,.14); color: rgb(242,181,68); }
 .lfico.drv { background: var(--raised); }
-.lfcard { height: 84px; }
+.lfcard, .mkp button.lfcard { height: 84px; padding: 14px 16px 14px 18px; gap: 16px; }
 .lfcard > .col { flex: 1 1 auto; overflow: hidden; }
 .lfico { position: relative; }
-.lfsrc { position: absolute; right: -6px; bottom: -6px; width: 20px; height: 20px; border-radius: 7px; display: grid; place-items: center; overflow: hidden; background: #1c1d20; box-shadow: 0 0 0 2px var(--surface); color: var(--ink-2, #a3a4a7); }
-.lfsrc svg, .lfsrc .brand-mark { width: 12px !important; height: 12px !important; }
+.lfsrc { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; overflow: hidden; background: #1c1d20; box-shadow: 0 0 0 2px var(--surface); color: var(--ink-2, #a3a4a7); }
+.lfsrc svg, .lfsrc .brand-mark { width: 11px !important; height: 11px !important; }
+.lfico .lf-svg { display: block; }
 .lfsrcs { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 4px; min-width: 0; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
 .lfs { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 6px; background: rgba(255,255,255,.06); color: var(--ink-2, #a3a4a7); font-size: 11px; line-height: 18px; white-space: nowrap; }
 .lfs svg, .lfs .brand-mark { width: 11px !important; height: 11px !important; flex: none; }
