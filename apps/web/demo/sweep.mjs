@@ -17,7 +17,7 @@ const html = readFileSync(join(here, "dist", "rendrr-preview.html"));
 const out = process.env.SWEEP_DIR || "/tmp/sweep";
 mkdirSync(out, { recursive: true });
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html); }).listen(0);
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }).catch(() => chromium.launch());
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const VIEWPORTS = [["desktop", 1440, 900], ["laptop", 1280, 720], ["phone", 390, 844]];
 const PAGES = ["/explore", "/styles", "/library", "/projects", "/connect", "/usage", "/billing", "/admin", "/settings", "/review/demo"];
@@ -81,7 +81,7 @@ for (const [vp, w, h] of VIEWPORTS) {
   await page.goto(`http://localhost:${server.address().port}/`); await sleep(800);
   await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(500);
   const email = page.locator('input[type="email"]').first();
-  if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
+  if (await email.count()) { await email.fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await sleep(800); }
   const look = async (label) => {
     // The galleries' cards animate in: measured once they have landed.
     await sleep(/explore|styles/.test(label) ? 2500 : 500);

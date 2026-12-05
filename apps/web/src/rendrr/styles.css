@@ -2571,6 +2571,16 @@ html:has(#render-pop-show) .runs { bottom: 66px; }
 .as-pane.lib .vcard .meta, .as-pane.lib .vcard .row { min-width: 0; }
 .as-pane.lib .lfgrid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .as-pane.lib #folder-actions { margin: 16px 0 18px; }
+/* The folder header: title, then search, Resync, New folder, Add videos and the menu on one line, small buttons. */
+.mkp .as-pane.lib .lib-head { flex-wrap: nowrap; margin-bottom: 22px; }
+.mkp .as-pane.lib .lib-head h2 { flex: 1 1 auto; overflow: hidden; }
+.mkp .as-pane.lib .lib-head .ax-tools { flex-wrap: nowrap; flex: none; gap: 6px; }
+.mkp .as-pane.lib .lib-head .ax-tools .btn.lt { height: 34px; padding: 0 12px; gap: 6px; font-size: 13px; border-radius: 10px; white-space: nowrap; }
+.mkp .as-pane.lib .lib-head .ax-tools .fsearch2 { height: 34px; }
+.lt-ic { display: inline-flex; }
+.lt-spin { animation: ltSpin .8s linear infinite; }
+@keyframes ltSpin { to { transform: rotate(360deg); } }
+@media (max-width: 900px) { .mkp .as-pane.lib .lib-head { flex-wrap: wrap; } .mkp .as-pane.lib .lib-head .ax-tools { flex-wrap: wrap; } }
 .as-pane.lib > .ax-h + .bulk, .as-pane.lib > .ax-h + .ax-sub { margin-top: 6px; }
 .as-pane.lib .pickbar { margin-bottom: 14px; }
 @media (max-width: 900px) { .mkp .ax-main .axa-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } .as-pane.lib .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

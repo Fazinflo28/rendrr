@@ -100,6 +100,10 @@
 .fp-ico { flex: none; display: grid; place-items: center; color: var(--ink-dim); }
 .fp-film { color: var(--accent); }
 .fp-clip.notready .fp-name { color: var(--ink-faint); }
+.fp-remake { flex: none; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: #bde815; color: #141414; font: 600 11px/22px Inter, system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.fp-remake:hover:not(:disabled) { filter: brightness(1.06); }
+.fp-remake:disabled { opacity: .6; cursor: default; }
+.fp-remake.done { background: rgba(255,255,255,.08); color: var(--ink-faint); font-weight: 500; cursor: default; }
 .fp-star { flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-faint); font-size: 14px; cursor: pointer; opacity: 0; }
 .fp-row:hover .fp-star, .fp-row.on .fp-star, .fp-star.set { opacity: 1; }
 .fp-star.set { color: var(--accent); }

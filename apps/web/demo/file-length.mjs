@@ -28,7 +28,7 @@ const server = createServer((req, res) => {
   if (files[name]) { res.setHeader("content-type", name.endsWith("webm") ? "video/webm" : "video/mp4"); return res.end(files[name]); }
   res.setHeader("content-type", "text/html"); res.end(`<meta charset="utf-8"><script>${bundle.replace(/<\/script/gi, "<\\/script")}</script>`);
 }).listen(0);
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const page = await browser.newPage();
 const errors = []; page.on("pageerror", (e) => errors.push(e.message));
 await page.goto(`http://localhost:${server.address().port}/`);

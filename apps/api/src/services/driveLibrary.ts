@@ -198,3 +198,44 @@ export async function syncStaleDriveFolders(o: { userId?: string; age: number; l
 
 /** What a sync did, in a few words for the AI and the editor. */
 export const syncText = (s: SyncResult) => s.error ? `Google Drive: ${s.error}` : s.skipped === "no-drive" ? "Google Drive is not connected, so the folder was not checked for new videos." : s.added || s.folders ? `${s.added} new ${s.added === 1 ? "video" : "videos"} from its Google Drive folder${s.folders ? ` (${s.folders} new ${s.folders === 1 ? "folder" : "folders"})` : ""}${s.truncated ? "; more come with the next sync" : ""}.` : "";
+
+export type ResyncResult = SyncResult & { linked?: boolean; rebuilding: number };
+
+/**
+ * Resync, from a folder's page: brings the folder up to date with Google Drive. A folder imported from Drive (or
+ * inside one) syncs as usual. A folder the user made and filled with Drive videos is linked first to the Drive folder
+ * those videos came from (the one most of them sit in, never My Drive itself), so new videos put there come in now
+ * and on every sync after; only that folder's own videos (no Drive subfolders). The folder's expired previews are made
+ * again too.
+ */
+export async function resyncLibraryFolder(userId: string, libraryFolderId: string): Promise<ResyncResult> {
+  const f0 = await ownLibraryFolder(userId, libraryFolderId);
+  let linked = false;
+  if (!(await syncRoot(userId, f0))) {
+    const conn = await prisma.driveConnection.findUnique({ where: { userId } });
+    if (!conn || conn.stub) throw new AppError("Connect Google Drive to resync this folder: its videos are checked against the Drive folder they came from.", 409, "drive-connect");
+    const vs = await prisma.video.findMany({ where: { userId, libraryFolderId: f0.id, deletedAt: null, source: "drive", driveFileId: { not: null } }, select: { driveFileId: true, kind: true }, orderBy: { createdAt: "desc" }, take: 12 });
+    if (!vs.length) throw new AppError(`"${f0.name}" has no videos from Google Drive, so there is no Drive folder to resync it with. Add videos to it from Drive first.`, 400, "not-linked");
+    const count = new Map<string, number>();
+    for (const v of vs) {
+      const file = await drive.getFile(userId, v.driveFileId!, false).catch(() => null);
+      if (file?.folderId) count.set(file.folderId, (count.get(file.folderId) || 0) + 1);
+    }
+    const [top, n] = [...count.entries()].sort((a, b) => b[1] - a[1])[0] || [null, 0];
+    // My Drive itself (no parent folder) is never linked: a resync would pull in every video there.
+    const isRoot = !top || (await drive.folderName(userId, top, false)) === "My Drive";
+    if (!top || isRoot || n < Math.ceil(vs.length / 2)) throw new AppError(`The videos in "${f0.name}" come from different places in Google Drive, so there is no one Drive folder to resync it with.`, 400, "not-linked");
+    const kind = vs.filter((v) => v.kind === "reference").length > vs.length / 2 ? "reference" : "footage";
+    await prisma.libraryFolder.update({ where: { id: f0.id }, data: { driveFolderId: top, driveKind: kind, driveSubfolders: false, driveSyncedAt: null } });
+    linked = true;
+  }
+  const r = await syncDriveFolder(userId, f0.id);
+  // Expired previews in this folder are made again (as Rebuild preview does, one at a time per video).
+  const expired = await prisma.video.findMany({ where: { userId, libraryFolderId: f0.id, deletedAt: null, status: "expired", OR: [{ source: "drive" }, { sample: true }] }, select: { id: true, sample: true }, take: 100 });
+  let rebuilding = 0;
+  for (const v of expired) {
+    const won = await prisma.video.updateMany({ where: { id: v.id, status: "expired" }, data: { status: v.sample ? "previewing" : "preview", progress: 0, error: null } });
+    if (won.count) { await enqueue<ProxyJob>("proxy", { videoId: v.id }); rebuilding++; }
+  }
+  return { ...r, linked, rebuilding };
+}

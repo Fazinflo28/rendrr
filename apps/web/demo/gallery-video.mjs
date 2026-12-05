@@ -28,7 +28,7 @@ const server = createServer((req, res) => {
   res.end(body);
 }).listen(0);
 const base = `http://localhost:${server.address().port}`;
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fails.push(what); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,7 +57,7 @@ check(st.t > 0.1 && !st.paused, `the window's video plays (${st.t.toFixed(2)} s$
 await page.keyboard.press("Escape"); await sleep(300);
 await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(400);
 const email = page.locator('input[type="email"]').first();
-if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
+if (await email.count()) { await email.fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await sleep(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/")); await page.locator(".gcard video.gvid").first().waitFor();
 await page.locator(".gcard", { has: page.locator("video.gvid") }).first().locator("[data-recreate]").click();
 const ref = page.locator("#reference-video");

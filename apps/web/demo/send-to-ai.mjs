@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright-core", { paths: [web, ...(process.env.NODE_PATH || "").split(":").filter(Boolean)] }));
 const html = readFileSync(join(here, "dist", "rendrr-preview.html"));
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html); }).listen(0);
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }).catch(() => chromium.launch());
 const errors = [], fails = [];
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fails.push(what); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,7 +30,7 @@ async function openEditor(vp, w, h, connect, before) {
   await page.goto(`http://localhost:${server.address().port}/`); await sleep(800);
   await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(500);
   const email = page.locator('input[type="email"]').first();
-  if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
+  if (await email.count()) { await email.fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await sleep(800); }
   await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor({ timeout: 10000 }); await sleep(1000);
   await page.locator("#side-comments").click(); await page.locator("#comment-box").waitFor();
   // A note of the user's own, so there is something open to send.
@@ -109,7 +109,7 @@ for (const [vp, w, h] of [["desktop", 1440, 900], ["phone", 390, 844]]) {
   await page.goto(`http://localhost:${server.address().port}/`); await sleep(800);
   await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await sleep(500);
   const email = page.locator('input[type="email"]').first();
-  if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
+  if (await email.count()) { await email.fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await sleep(800); }
   await page.evaluate(() => globalThis.__rendrrNav.go("/editor/p5")); await page.locator("#timeline").waitFor({ timeout: 10000 }); await sleep(1000);
   await page.locator("#side-comments").click(); await page.locator("#comment-box").waitFor();
   await page.locator("#comment-input").fill("Mac note"); await page.locator("#comment-post").click(); await sleep(400);

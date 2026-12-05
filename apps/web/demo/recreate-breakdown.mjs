@@ -16,7 +16,7 @@ const { chromium } = require(require.resolve("playwright-core", { paths: [web, .
 const html = readFileSync(join(here, "dist", "rendrr-preview.html"));
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html); }).listen(0);
 const base = `http://localhost:${server.address().port}`;
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fails.push(what); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,7 +26,7 @@ const errors = []; page.on("pageerror", (e) => errors.push(e.message));
 await page.goto(base + "/"); await sleep(600);
 await page.evaluate(() => globalThis.__rendrrNav.go("/projects")); await sleep(500);
 const email = page.locator('input[type="email"]').first();
-if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(900); }
+if (await email.count()) { await email.fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await sleep(900); }
 // An edit with a reference video attached (as set_reference or the editor keeps it).
 const pid = await page.evaluate(async () => {
   const ps = await globalThis.__demoApi.listProjects(); const p = (Array.isArray(ps) ? ps : ps.projects || [])[0];

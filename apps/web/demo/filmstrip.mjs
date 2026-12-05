@@ -50,7 +50,7 @@ await new Promise((r) => setTimeout(r, 200));
 const { createRequire } = await import("node:module");
 const require = createRequire(join(web, "package.json"));
 const { chromium } = require(require.resolve("playwright-core", { paths: [web] }));
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const page = await browser.newPage({ viewport: { width: 400, height: 200 } });
 const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 await page.goto(`http://localhost:${page0.address().port}/`);

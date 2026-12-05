@@ -63,7 +63,7 @@ const port = server.address().port;
 const require = (await import("node:module")).createRequire(join(web, "package.json"));
 // playwright-core from this app or NODE_PATH (the repo keeps it under node_modules/.pnpm).
 const { chromium } = require(require.resolve("playwright-core", { paths: [web, ...(process.env.NODE_PATH || "").split(":").filter(Boolean)] }));
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 
 const rgbOf = (png, W, H) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${H}`, "pipe:1"], { input: png, maxBuffer: 64 << 20 });
 function bbox(px, W, H, rgb, tol = 50) {
