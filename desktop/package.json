@@ -100,7 +100,8 @@
       "shortcutName": "Rendrr",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "uninstallDisplayName": "Rendrr"
+      "uninstallDisplayName": "Rendrr",
+      "include": "build/installer.nsh"
     }
   }
 }
