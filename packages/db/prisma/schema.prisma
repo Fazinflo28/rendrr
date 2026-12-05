@@ -143,6 +143,7 @@ model Video {
   originalName     String?
   originalSize     BigInt?
   sourceKey        String? // storage key of an original we are allowed to keep (samples only)
+  origin           String? // where an upload came from: google_photos | dropbox | link (null: the user's computer, or source says)
   status           String // linking | preview | previewing | uploading | paused | processing | ready | failed | missing | expired
   step             Int?
   progress         Int?

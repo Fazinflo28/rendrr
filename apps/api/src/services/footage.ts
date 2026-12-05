@@ -26,7 +26,9 @@ const MB = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
 
 export type FootageOpts = { name?: string | null; kind?: VideoKind | null; libraryFolder?: string | null; projectId?: string | null; ai?: "claude" | "chatgpt"; aiName?: string;
   /** What the Assets page asked for: "element" keeps a picture as a logo or overlay (transparent); "image" / "video" refuse the other. */
-  as?: "video" | "image" | "element" | null };
+  as?: "video" | "image" | "element" | null;
+  /** Where the file came from when it is not the user's computer: google_photos | dropbox | drive | link. */
+  origin?: string | null };
 
 /** What a file is, from its first bytes: an image (its type) or, failing that, taken as a video (the worker checks it). */
 export function sniff(head: Buffer): { image: false } | { image: true; ext: string; type: string } {
@@ -81,7 +83,7 @@ export async function keepFootage(userId: string, path: string, name: string, o:
   if (!kind.image) await assertMayAddFootage(userId, 0);
   const libraryFolderId = await folderOf(userId, o.libraryFolder);
   const v = await prisma.video.create({ data: {
-    userId, name: nameOf(o.name || name, kind.image ? "Picture" : "Video"), kind: o.kind || "footage", libraryFolderId, source: "upload", still: kind.image,
+    userId, name: nameOf(o.name || name, kind.image ? "Picture" : "Video"), kind: o.kind || "footage", libraryFolderId, source: "upload", origin: o.origin ?? null, still: kind.image,
     status: "linking", progress: 0, sizeBytes: BigInt(size), originalSize: BigInt(size), originalName: name.slice(0, 300) || null, art: ART[Math.floor(Math.random() * ART.length)],
     ...(kind.image ? { seconds: STILL_SECONDS } : {}),
   } });
@@ -141,7 +143,7 @@ export async function footageFromSource(userId: string, i: { url?: string; drive
       const out = createWriteStream(path);
       for await (const c of r.body as unknown as AsyncIterable<Uint8Array>) if (!out.write(c)) await new Promise<void>((ok) => out.once("drain", () => ok()));
       await new Promise<void>((ok) => out.end(() => ok()));
-      return await keepFootage(userId, path, f.name, i);
+      return await keepFootage(userId, path, f.name, { ...i, origin: "drive" });
     }
     if (i.driveFileId) throw err("Connect Google Drive in Rendrr first (Settings › Google Drive), or send a share link of the file (Anyone with the link) as url, or upload: true.");
     let url = fileId ? `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t` : i.url!;
@@ -149,7 +151,8 @@ export async function footageFromSource(userId: string, i: { url?: string; drive
     try { const u = new URL(url); if (/(^|\.)dropbox\.com$/.test(u.hostname)) { u.searchParams.set("dl", "1"); url = u.href; } } catch { /* fetchPublicTo says why */ }
     const got = await fetchPublicTo(url, path, { max: FOOTAGE_UPLOAD_MAX_BYTES, what: "footage", code: "bad-footage", timeoutMs: 20 * 60_000 });
     if (/^text\/html/i.test(got.type)) throw err(fileId ? "Google Drive did not give the file: it is not shared as Anyone with the link. Share it that way, or connect Google Drive in Rendrr and send its driveFileId." : "That link gives a web page, not a video or a picture. Send a direct link to the file.");
-    return await keepFootage(userId, path, got.name || decodeURIComponent(got.url.pathname.split("/").pop() || "") || "Video", i);
+    const origin = i.origin ?? (fileId ? "drive" : /(^|\.)dropbox(usercontent)?\.com$/.test(got.url.hostname) || /dropbox\.com/.test(url) ? "dropbox" : "link");
+    return await keepFootage(userId, path, got.name || decodeURIComponent(got.url.pathname.split("/").pop() || "") || "Video", { ...i, origin });
   } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
 
@@ -173,7 +176,7 @@ export async function referenceFromLink(userId: string, raw: string, o: FootageO
   const libraryFolderId = await folderOf(userId, o.libraryFolder);
   const site = LINK_SITE_NAMES[link.site];
   const v = await prisma.video.create({ data: {
-    userId, name: nameOf(o.name, `${site} reference`), kind: "reference", libraryFolderId, source: "upload", status: "linking", step: 1, progress: 0,
+    userId, name: nameOf(o.name, `${site} reference`), kind: "reference", libraryFolderId, source: "upload", origin: "link", status: "linking", step: 1, progress: 0,
     linkUrl: link.url, linkExpiresAt: linkExpiry(), originalName: `${site} link`, art: ART[Math.floor(Math.random() * ART.length)],
   } });
   await enqueue<LinkJob>("test", { kind: "link", videoId: v.id, named: !!o.name?.trim() }, { attempts: 1, removeOnComplete: true, removeOnFail: 100 });
@@ -204,9 +207,10 @@ export async function footageFromDownload(userId: string, src: { url: string; he
 /** One file of a Google Photos share link: its video if it is one, else the photo at its own size. */
 export async function footageFromSharedItem(userId: string, it: SharedItem, i: FootageOpts): Promise<Video> {
   // No name given: the file's own name, which Google sends with the download.
-  try { return await footageFromDownload(userId, { url: videoUrl(it), name: i.name || "" }, i); }
+  const o = { ...i, origin: i.origin ?? "google_photos" };
+  try { return await footageFromDownload(userId, { url: videoUrl(it), name: i.name || "" }, o); }
   catch (e) { if (!notAVideo(e)) throw e; }
-  return footageFromDownload(userId, { url: photoUrl(it), name: i.name || "" }, i);
+  return footageFromDownload(userId, { url: photoUrl(it), name: i.name || "" }, o);
 }
 
 /** A Dropbox folder share link (with dl=1 Dropbox sends the whole folder as a zip, which is not a video). */

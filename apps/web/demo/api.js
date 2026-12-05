@@ -345,7 +345,9 @@ Object.assign(api, {
     const path = (f) => { const out = [f.name]; let p = libFolders.find((x) => x.id === f.parentId); while (p) { out.unshift(p.name); p = libFolders.find((x) => x.id === p.parentId); } return out.join(" / "); };
     const sub = (f) => [f, ...libFolders.filter((x) => x.parentId === f.id).flatMap(sub)];
     const stat = (ids) => { const mine = all.filter((v) => ids.includes(inFolder[v.id])); return { count: mine.length, seconds: mine.reduce((a, v) => a + (v.seconds || 0), 0) }; };
-    return libFolders.map((f) => { const own = stat([f.id]), tot = stat(sub(f).map((x) => x.id)); return { ...f, parentId: f.parentId || null, path: path(f), count: own.count, seconds: own.seconds, total: tot.count, totalSeconds: tot.seconds, folders: libFolders.filter((x) => x.parentId === f.id).length }; })
+    // Where its videos came from, as the API counts them: drive, or the computer (an upload, a Mac file).
+    const sources = (ids) => { const m = {}; for (const v of all.filter((x) => ids.includes(inFolder[x.id]))) { const k = v.origin || (v.source === "drive" ? "drive" : "computer"); m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([key, count]) => ({ key, count })); };
+    return libFolders.map((f) => { const own = stat([f.id]), tot = stat(sub(f).map((x) => x.id)); const src = sources(sub(f).map((x) => x.id)); if (f.drive && !src.some((x) => x.key === "drive")) src.push({ key: "drive", count: 0 }); return { ...f, parentId: f.parentId || null, path: path(f), count: own.count, seconds: own.seconds, total: tot.count, totalSeconds: tot.seconds, folders: libFolders.filter((x) => x.parentId === f.id).length, sources: src }; })
       .sort((a, b) => cmp(a.path, b.path));
   },
   createLibraryFolder: async (name, parentId) => {

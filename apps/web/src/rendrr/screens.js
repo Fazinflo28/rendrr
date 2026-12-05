@@ -27,6 +27,11 @@ const IS_PROD = process.env.NODE_ENV === "production";
 const isReal = (u) => typeof u === "string" && u !== "" && !u.includes("data-mock");
 // A style pack preview is always a sample (it has no file), so it stays a black frame.
 const SAMPLE_BLACK = true;
+// Where a folder's videos came from (the API counts them, its folders' too), for its card: the most first.
+const SRC_NAME = { drive: "Google Drive", computer: "Computer", google_photos: "Google Photos", dropbox: "Dropbox", link: "Link" };
+const folderSources = (f) => (f.sources || (f.drive ? [{ key: "drive", count: 0 }] : [])).filter((x) => SRC_NAME[x.key]);
+const srcMark = (key, size) => key === "drive" ? html`<${BrandLogo} brand="drive" size=${size} bare />` : key === "google_photos" ? html`<${BrandLogo} brand="photos" size=${size} bare />`
+  : key === "dropbox" ? html`<${BrandLogo} brand="dropbox" size=${size} bare />` : html`<${Icon} name=${key === "link" ? "link" : "laptop"} size=${size} />`;
 
 /* ---------- login, as in the mock (artifact "#/login"): a box over the blurred page. Left, a tall scene that
    cross-fades every 5 s, with no words on it; right, "Get started with Rendrr": Google (the browser
@@ -551,7 +556,7 @@ function LibraryPage({ embedded = false, only = null } = {}) {
               ${childFolders.length > 0 && html`<div class="lfgrid">${childFolders.map((f) => html`<button key=${f.id} class="lfcard" data-folder=${f.id} draggable="true" onClick=${() => openFolder(f.id)} aria-label=${"Open folder " + f.name}
                   onDragStart=${(e) => { e.dataTransfer.setData("text/rendrr-folder", f.id); e.dataTransfer.effectAllowed = "move"; }}
                   onDragOver=${(e) => { const k = dragKinds(e); if (k.includes("text/rendrr-video") || k.includes("text/rendrr-folder")) { e.preventDefault(); e.currentTarget.classList.add("over"); } }} onDragLeave=${(e) => e.currentTarget.classList.remove("over")} onDrop=${dropOnFolder(f)}>
-                <span class=${"lfico" + (f.drive?.top ? " drv" : "")}>${f.drive?.top ? html`<${BrandLogo} brand="drive" size=${20} bare />` : html`<${Icon} name="folder" size="20" />`}</span><span class="col" style="gap:2px;min-width:0"><b class="t-label lfname" title=${f.name}>${f.name}</b><span class="lfmeta muted" title=${fcount(f) + ((f.totalSeconds ?? f.seconds) ? " · " + fmtLen(f.totalSeconds ?? f.seconds) : "")}>${fcount(f)}${(f.totalSeconds ?? f.seconds) ? " · " + fmtShort(f.totalSeconds ?? f.seconds) : ""}</span></span></button>`)}</div>`}
+                <span class="lfico"><${Icon} name="folder" size="20" />${folderSources(f).slice(0, 1).map((x) => html`<span class="lfsrc" data-src=${x.key} title=${SRC_NAME[x.key]}>${srcMark(x.key, 12)}</span>`)}</span><span class="col" style="gap:2px;min-width:0"><b class="t-label lfname" title=${f.name}>${f.name}</b><span class="lfmeta muted" title=${fcount(f) + ((f.totalSeconds ?? f.seconds) ? " · " + fmtLen(f.totalSeconds ?? f.seconds) : "") + (folderSources(f).length ? " · " + folderSources(f).map((x) => SRC_NAME[x.key]).join(", ") : "")}>${fcount(f)}${(f.totalSeconds ?? f.seconds) ? " · " + fmtShort(f.totalSeconds ?? f.seconds) : ""}</span>${folderSources(f).length > 0 && html`<span class="lfsrcs" data-sources=${folderSources(f).map((x) => x.key).join(",")}>${folderSources(f).slice(0, 3).map((x) => html`<span class="lfs">${srcMark(x.key, 11)}${SRC_NAME[x.key]}</span>`)}${folderSources(f).length > 3 ? html`<span class="lfs">+${folderSources(f).length - 3}</span>` : null}</span>`}</span></button>`)}</div>`}
             </div>`}
           ${over && html`<div class="drop over"><div class="ico"><${Icon} name="laptop" /></div><h2 class="t-heading">Drop to add from your computer</h2><p class="muted t-small">Videos, or a whole folder${cur ? ` (it goes inside ${cur.name})` : ""}.</p></div>`}
           ${list.length === 0 && cur && filter === "All" && !search ? (childFolders.length ? html`<p class="t-small muted" id="folder-no-videos">No videos here yet.</p>` : html`<${EmptyState} icon="folder" title="This folder is empty" action=${html`<${Btn} size="sm" icon="plus" id="folder-empty-add" onClick=${() => openAdd("footage", cur)}>Add videos<//>`} />`)

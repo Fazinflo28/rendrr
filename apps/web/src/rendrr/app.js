@@ -523,8 +523,7 @@ function useMacRenders(user, toast) {
         if (!next) return;
         const { task } = await api.macClaimTask(next.id, d.device || "", d.app === "windows" ? "windows" : "mac", deviceIdOf(d));
         if (!task) return;
-        const r = await d.render.run(task);
-        if (r?.started) toast(`Making ${next.label} on this ${d.app === "windows" ? "PC" : "Mac"}`, { icon: "laptop", tone: "brand" });
+        await d.render.run(task); // the app says so in the computer's own notifications: no toast here as well
       } catch { /* offline or signed out: the next tick tries again */ }
       finally { busy = false; }
     };
