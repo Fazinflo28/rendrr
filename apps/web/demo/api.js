@@ -143,6 +143,14 @@ Object.assign(api, {
     globalThis.__demoCodeSentTo = email.trim(); globalThis.__demoCodesSent = (globalThis.__demoCodesSent || 0) + 1;
     return { sent: true };
   },
+  // The login box's email: any email gets a code (a new email opens an account, as sign ups do).
+  sendEmailCode: async (email) => {
+    await wait(300);
+    if (!email?.trim()) throw Object.assign(new Error("Enter your email to continue."), { friendly: true });
+    if (/invite-only/.test(email)) throw Object.assign(new Error("Sign ups are invite only for now. Use the email you were invited with."), { friendly: true });
+    globalThis.__demoCodeSentTo = email.trim(); globalThis.__demoCodesSent = (globalThis.__demoCodesSent || 0) + 1;
+    return { sent: true };
+  },
   loginWithCode: async (code) => {
     await wait(300);
     if (!globalThis.__demoCodeSentTo) throw Object.assign(new Error("Ask for a code first."), { friendly: true });

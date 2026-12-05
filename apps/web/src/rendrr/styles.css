@@ -915,26 +915,6 @@ tr td:last-child { border-top-right-radius: var(--r-sm); border-bottom-right-rad
 /* Design system 2.0: the box in the middle of the screen (the scrim is measured to the real screen in LoginPage, into
    --vvh), a tall 9:16 sample video beside the form, only the title and one line on the video. */
 .login-scrim { z-index: 60; background: rgba(0,0,0,.6); backdrop-filter: blur(8px); place-items: center; padding: 24px; overflow: auto; }
-.hmodal.login { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); width: min(940px, 100%); height: min(740px, calc(var(--vvh, 100vh) - 48px)); border-radius: 24px; overflow: hidden; background: var(--bg); padding: 10px; box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); place-items: stretch; margin: auto; }
-.hshow { position: relative; background: #000; overflow: hidden; aspect-ratio: 9 / 16; height: 100%; min-height: 0; border-radius: 18px; isolation: isolate; }
-.hshow .fill { position: absolute; inset: 0; width: 100%; height: 100%; }
-.hshow .sv-cap, .hshow .sv-lower, .hshow .sv-rec, .hshow .sv-count { display: none; }
-.hshow .sv.fill { aspect-ratio: auto; align-items: stretch; } .hshow .sv.fill .sv-fr { width: 100%; height: 100%; max-width: none; }
-.hshade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(0,0,0,.85)); }
-.htext { position: absolute; left: 26px; right: 26px; bottom: 32px; z-index: 1; color: #fff; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; animation: htext-in .5s var(--ease-expo, var(--ease)) both; }
-.htext h2 { font-family: var(--font-display); text-transform: uppercase; font-size: 40px; line-height: 1; font-weight: 700; letter-spacing: -.01em; margin: 0; }
-.htext p { font-size: 14px; line-height: 20px; color: rgba(255,255,255,.75); margin: 0; }
-@keyframes htext-in { from { opacity: 0; transform: translateY(8px); } }
-.hform { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 40px 52px 32px; overflow: auto; min-height: 0; }
-.hform > * { flex: none; }
-.hform .btn.secondary, .hpromo { height: 40px; }
-.hform .t-title { font-size: 26px !important; line-height: 32px !important; }
-.hform .btn.secondary, .hpromo { height: 40px; }
-.hform .t-title { font-size: 26px !important; line-height: 32px !important; }
-.hform .btn { width: 100%; }
-.hpromo { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; }
-.hform .or { margin: 2px 0; }
-.hform .field { gap: 4px; }
 /* ---- the one colour: lime on badges, links, the active nav item, primary buttons ---- */
 .tag.accent { background: var(--accent-tint); color: var(--accent); font-weight: 700; gap: 5px; }
 a { color: var(--accent-ink); }
@@ -1068,9 +1048,6 @@ a { color: var(--accent-ink); }
   .modal.wide { width: 100%; max-width: 100%; max-height: calc(var(--vvh, 100dvh) - 16px - env(safe-area-inset-top, 0px)); border-radius: 18px 18px 0 0; padding: 22px var(--gutter-r) calc(22px + env(safe-area-inset-bottom, 0px)) var(--gutter-l); gap: 18px; animation: sheet .28s var(--ease); }
   /* login on a phone: the form alone, in the middle of the screen (the sample video is hidden) */
   .login-scrim { padding: max(12px, env(safe-area-inset-top, 0px)) var(--gutter-r) max(12px, env(safe-area-inset-bottom, 0px)) var(--gutter-l); }
-  .hmodal.login { grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 480px; padding: 0; height: auto; grid-template-rows: auto; max-height: calc(var(--vvh, 100dvh) - 24px); border-radius: 20px; align-self: center; }
-  .hshow { display: none; }
-  .hform { padding: 28px 20px 22px; justify-content: flex-start; }
   .toasts { left: var(--gutter-l); right: var(--gutter-r); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); align-items: center; }
   .shell.in ~ .toasts, .shell.in + .toasts { bottom: calc(var(--mnav-h) + 12px + env(safe-area-inset-bottom, 0px)); }
   .toast { max-width: 100%; }
@@ -1126,8 +1103,6 @@ a { color: var(--accent-ink); }
   .card.lg { padding: 20px; }
   .card .row.between, .modal .row { flex-wrap: wrap; }
   .modal .row > .btn { flex: 1 1 auto; }
-  .hmodal.login { grid-template-columns: minmax(0, 1fr); }
-  .hform { min-width: 0; }
   .vcard .meta .row.between { flex-wrap: wrap; row-gap: 4px; }
   .vcard .meta .t-label { min-width: 0; }
   .grid[style] { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) !important; }
