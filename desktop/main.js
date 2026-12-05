@@ -47,7 +47,10 @@ if (IS_WIN) app.setAppUserModelId("live.rendrr.mac");
 // Google refuses to sign in apps whose user agent says "Electron"; to Google this is plain Chrome.
 app.userAgentFallback = cleanUserAgent(app.userAgentFallback);
 
-if (!SMOKE_OUT && !app.requestSingleInstanceLock()) app.quit();
+// Only one Rendrr: a second start (Windows starts the app again to hand it a login link) gives way to the open one,
+// which gets the link through second-instance below; the second one does nothing else before it quits.
+const firstInstance = !!SMOKE_OUT || app.requestSingleInstanceLock();
+if (!firstInstance) app.quit();
 
 // ---- Log in through the browser: the Allow page hands the login back with rendrr://auth?grant=… ----
 app.setAsDefaultProtocolClient("rendrr");
@@ -84,7 +87,7 @@ function openAuthLink(url) {
 // below), or starts it with the link when it was closed.
 app.on("open-url", (e, url) => { e.preventDefault(); openAuthLink(url); });
 const linkIn = (argv) => (argv || []).find((a) => typeof a === "string" && /^rendrr:\/\//i.test(a)) || null;
-if (IS_WIN && linkIn(process.argv)) openAuthLink(linkIn(process.argv));
+if (IS_WIN && firstInstance && linkIn(process.argv)) openAuthLink(linkIn(process.argv));
 const browserOpened = []; // the build check records instead of opening a browser
 ipcMain.on("rendrr:open-browser", (e, url) => {
   // Only Rendrr's own pages may ask, and only for Rendrr or sign-in pages.
