@@ -346,6 +346,19 @@ function watchAppWindow(win) {
   // page closed with the window and the Mac counted as offline while the app sat in the Dock. The Dock icon shows the
   // window again; Quit (Cmd+Q) ends it.
   win.on("close", (e) => {
+    // Windows: closing the last window quits the app, which ended a render part way without a word (the user thought
+    // it went on in the background; Rendrr waited, then said the PC stopped answering). Asked first.
+    if (IS_WIN && !quitting && !SMOKE_OUT && runs.size && !liveWindows().some((w) => w !== win)) {
+      const n = runs.size;
+      const pick = dialog.showMessageBoxSync(win, { type: "warning", buttons: ["Keep Rendrr open", n > 1 ? "Stop the exports and close" : "Stop the export and close"], defaultId: 0, cancelId: 0, noLink: true,
+        title: "Rendrr", message: n > 1 ? `${n} exports are being made on this PC` : "An export is being made on this PC", detail: "Closing Rendrr stops it. Keep Rendrr open (you can minimise it) until it is done." });
+      if (pick === 0) { e.preventDefault(); return; }
+      // Rendrr is told it was stopped (a few seconds at most) before the app goes, so it does not wait for this PC.
+      e.preventDefault();
+      quitting = true;
+      Promise.race([stopExport().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]).finally(() => app.quit());
+      return;
+    }
     if (quitting || process.platform !== "darwin" || SMOKE_OUT) return;
     if (liveWindows().some((w) => w !== win && w.isVisible())) return;
     e.preventDefault();
