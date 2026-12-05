@@ -134,6 +134,20 @@ async function frameByFrame(ctx: Ctx, proxy: string, map: ReferenceMap, W: numbe
     if (ctx.signal.aborted) throw e;
     console.warn(`[style] ${id}: the screen events could not be read (${(e as Error).message.slice(0, 200)})`);
   }
+  // Every part's camera frame by frame (python/motion_measure.py camera): the reference's own path, for a graphic to
+  // move its whole world along (references up to 2 minutes, about 5 s of work a second of video; longer ones keep the camera moves in words).
+  const seconds = map.scenes.length ? map.scenes[map.scenes.length - 1].end : 0;
+  if (seconds > 0 && seconds <= 120) {
+    try {
+      const out = join(ctx.dir, "camera.json");
+      await run(PYTHON, [join(HERE, "../../python/motion_measure.py"), "camera", "--video", proxy, "--cuts", JSON.stringify(map.cuts), "--out", out], limit(60_000 + Math.round(seconds * 8_000)));
+      const cam = JSON.parse(await readFile(out, "utf8")) as { scenes: NonNullable<ReferenceMap["cameraTracks"]> };
+      map.cameraTracks = cam.scenes;
+    } catch (e) {
+      if (ctx.signal.aborted) throw e;
+      console.warn(`[style] ${id}: the camera tracks could not be read (${(e as Error).message.slice(0, 200)})`);
+    }
+  }
   // The 40 biggest elements that are not just there (or every one, when fewer), each tracked in its box with room to move.
   const items = (map.elements ?? []).flatMap((sc) => sc.elements.map((e) => ({ sc, e })))
     .filter(({ e }) => e.box[2] * e.box[3] < 0.5)

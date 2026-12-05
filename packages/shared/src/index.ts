@@ -13,6 +13,7 @@ export * from "./mcpApp";
 export * from "./breakdown";
 export * from "./qa";
 export * from "./graphicHtml";
+export * from "./motionKit";
 export * from "./playback";
 export * from "./audio";
 export * from "./captions";

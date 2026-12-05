@@ -107,6 +107,8 @@ export type ReferenceSpec = {
   captionFont: { family: string; weight: number | null; sure: boolean } | null;
   /** When each part of the frame changes, frame by frame (the map's screen events). */
   events?: import("./referenceMap").ScreenEvent[];
+  /** The camera of each part frame by frame (the map's camera tracks). */
+  cameraTracks?: import("./referenceMap").CameraTrack[];
 };
 
 /** Seconds a row may be off and still pass (two frames at 25 fps, reanimate's limit). */
@@ -204,7 +206,7 @@ export function referenceSpec(f: StyleFile, range: { from?: number; to?: number 
   // more): the end shown is its start plus that length, so the two agree.
   const animations = (f.map?.animations?.list ?? []).filter((a) => inside(a.start, a.end)).map((a) => ({ start: r3(a.start), end: r3(a.start + a.ms / 1000), ms: a.ms, kind: a.kind, place: placeOfBox(a.box), easing: a.ease ? bezierCss(a.ease) : a.easing }));
   return {
-    video: f.video, from: r3(from), to: r3(to), rows, captions: f.captions, old, animations, events: f.map?.events,
+    video: f.video, from: r3(from), to: r3(to), rows, captions: f.captions, old, animations, events: f.map?.events, cameraTracks: f.map?.cameraTracks,
     copy: cp, kind: f.map?.kind ?? (f.zooms ? "talking head" : "mixed"), copyAsked: !!copy && COPY_KEYS.some((k) => typeof copy[k] === "boolean"),
     talking: (f.map?.scenes ?? []).filter((x) => x.kind === "talking head").map((x): [number, number] => [x.start, x.end]),
     captionFont: ((): ReferenceSpec["captionFont"] => {
@@ -287,6 +289,7 @@ export function specText(id: string, name: string, s: ReferenceSpec): string {
     : "CAPTIONS: none found.");
   if (s.captionFont) L.push(`CAPTION FONT: ${s.captionFont.family}${s.captionFont.weight ? ` ${s.captionFont.weight}` : ""} (${s.captionFont.sure ? "confirmed in the notes" : "the font analyzer's nearest caption font: confirm it from the frames"}${s.copy.fonts.on ? "; set_caption_style font and weight, checked" : "; fonts are not copied"}).`);
   if (s.events?.length) L.push(...eventsText(s.events, s.from, s.to));
+  L.push(...cameraTracksText(s.cameraTracks, s.from, s.to, s.video.size));
   L.push(`NOT IN THE SPEC: read them from the reference's frames (get_filmstrip, every sheet) and write them in yourself before building: ${s.notMeasured.join("; ")}.`);
   L.push("", MATCHING_RULES);
   return L.join("\n");
@@ -695,7 +698,23 @@ export type MatchScore = {
   drawn?: { id: string; box: [number, number, number, number]; window: [number, number]; frames: number; pass: boolean | null; score?: number; p05?: number; offset?: [number, number]; ink?: number;
     letters?: { at: number; reference: [number, number, number, number]; render: [number, number, number, number] | null; lines: [number, number]; height?: number; width?: number; dx?: number; dy?: number } }[];
   perFrame: number[];
+  /** Motion blur, frame by frame (python/motion_measure.py blur_gap): [x, y] sigma in the reference's pixels; positive,
+   *  the reference is that much more blurred along x / y than the render (add it), negative, the render is (take it
+   *  away: too much blur, or drawn soft); with the runs of each. Older scores have none. */
+  blur?: { v: [number, number][]; add: BlurSpan[]; remove: BlurSpan[] };
 };
+export type BlurSpan = { from: number; to: number; x: number; y: number; way: "across" | "down" | "both ways" };
+/** The blur to add, as the table a graphic plays (rendrr.frameBlur): one [x, y] a frame from the window's start, only
+ *  the positive side (what the reference has more of), trailing zeros dropped. Null when nothing is to add. */
+export function blurTable(m: MatchScore): { fps: number; from: number; v: [number, number][] } | null {
+  const b = m.blur;
+  if (!b?.add.length) return null;
+  const v = b.v.map(([x, y]) => [Math.max(0, x), Math.max(0, y)] as [number, number]);
+  let n = v.length;
+  while (n && !v[n - 1][0] && !v[n - 1][1]) n--;
+  return { fps: m.fps, from: m.refFrom, v: v.slice(0, n) };
+}
+const blurSpanWords = (b: BlurSpan) => `${b.from.toFixed(2)}-${b.to.toFixed(2)}s ${b.way} (x ${b.x}, y ${b.y} px)`;
 const ROWS = ["top", "upper middle", "lower middle", "bottom"], COLS = ["left", "centre-left", "centre-right", "right"];
 /** An element's moves in one line: each property from, to, on its frames, its ease and overshoot, and the exact shape
  *  as a CSS linear() easing (copy it into the graphic's transition or keyframes). */
@@ -715,6 +734,24 @@ export function specDrawn(s: ReferenceSpec, max = 30): { id: string; box: [numbe
     .sort((a, b) => a.window[0] - b.window[0]);
 }
 
+/** The camera tracks in lines, for the spec: each part's anchor, zoom range and travel; the numbers themselves come
+ *  from get_style {styleId, camera: true} (one [s, cx, cy] a frame, ready to paste). */
+export function cameraTracksText(tracks: import("./referenceMap").CameraTrack[] | undefined, from: number, to: number, size?: [number, number]): string[] {
+  if (!tracks) return [];
+  const inside = tracks.filter((t) => t.to > from && t.from < to);
+  if (!inside.length) return ["CAMERA TRACKS: the camera never moves (every part holds still): draw each scene still."];
+  const moving = inside.filter((t) => t.moves && t.v.length);
+  const L = [`CAMERA TRACKS (the camera measured on every frame, ${moving.length} of ${inside.length} parts move; get_style {styleId, camera: true} gives each as one [scale, cx, cy] a frame, ready for rendrr.camera): the camera moves the WHOLE world (background, texture and every element together), never the elements over a still background.`];
+  for (const t of inside) {
+    if (!t.moves || !t.v.length) { L.push(`  ${t.from.toFixed(2)}-${t.to.toFixed(2)}s: still.`); continue; }
+    const s = t.v.map((v) => v[0]), cx = t.v.map((v) => v[1]), cy = t.v.map((v) => v[2]);
+    const span = (xs: number[]) => Math.round(Math.max(...xs) - Math.min(...xs));
+    L.push(`  ${t.from.toFixed(2)}-${t.to.toFixed(2)}s: world = the frame at ${t.anchor.toFixed(2)}s (draw this part's layout as that frame shows it), zoom ${Math.min(...s).toFixed(2)}-${Math.max(...s).toFixed(2)}x, travel ${span(cx)} px across, ${span(cy)} px down${t.trusted < 0.9 ? ` (${Math.round(t.trusted * 100)}% of frames locked: check the rest in the frames)` : ""}.`);
+  }
+  if (inside.length > 1) L.push(`  Between parts the view hands over (a cut, a snap or a move too fast to follow) at ${inside.slice(1).map((t) => `${t.from.toFixed(2)}s`).join(", ")}: match those frames by eye.`);
+  void size;
+  return L;
+}
 /** The reference's screen events (python/frame_match.py events) in lines, for the spec: every appear, disappear and
  *  flash on its frame, where in the frame; holds; other motion counted. */
 export function eventsText(ev: import("./referenceMap").ScreenEvent[], from: number, to: number): string[] {
@@ -757,6 +794,13 @@ export function matchText(m: MatchScore, fidelity: Fidelity): string[] {
       const size = lt ? (lt.render ? `; letters at ${lt.at}s ${Math.round((lt.height ?? 1) * 100)}% of the reference's height, ${Math.round((lt.width ?? 1) * 100)}% of its width, ${lt.dx! >= 0 ? "+" : ""}${lt.dx} px across, ${lt.dy! >= 0 ? "+" : ""}${lt.dy} px down${lt.lines[0] !== lt.lines[1] ? `, ${lt.lines[1]} lines for ${lt.lines[0]}` : ""}` : `; no letters in the render at ${lt.at}s (late or missing)`) : "";
       L.push(`  ${d.id} ${d.window[0]}-${d.window[1]}s at x ${d.box[0]}, y ${d.box[1]} (${d.box[2]}x${d.box[3]}): ${d.score!.toFixed(3)}${d.pass ? " PASS" : " FAIL"}${d.offset && (d.offset[0] || d.offset[1]) ? `, sits ${d.offset[0]},${d.offset[1]} px off` : ""}${d.ink != null && Math.abs(d.ink - 1) >= 0.1 ? `, ${d.ink < 1 ? "lighter or smaller" : "heavier or bigger"} (ink ${d.ink}x)` : ""}${size}.`);
     }
+  }
+  if (m.blur) {
+    const b = m.blur, t = blurTable(m);
+    L.push(!b.add.length && !b.remove.length ? "Motion blur: the same as the reference's on every frame → PASS." :
+      `Motion blur (each frame against the same frame of the reference, sigma in its pixels) → ${b.add.length || b.remove.length ? "FAIL" : "PASS"}:${b.add.length ? ` the reference is MORE blurred at ${b.add.map(blurSpanWords).join("; ")}` : ""}${b.add.length && b.remove.length ? ";" : ""}${b.remove.length ? ` the render is MORE blurred (too much motion blur, or drawn soft: a picture scaled up, a blur filter) at ${b.remove.map(blurSpanWords).join("; ")}` : ""}.`);
+    if (t) L.push(`  BLUR TABLE (what to add, [x, y] sigma a frame at ${t.fps} fps from ${t.from}s; play it with rendrr.frameBlur(TABLE, t) on the scene's root, which blurs the whole frame along each axis by exactly that): ${JSON.stringify(t)}`);
+    if (b.remove.length) L.push("  Where the render is more blurred, take away that blur (a guessed shutter blur, a blur filter) or draw that part sharp (vector or full-size pictures, not a small picture scaled up).");
   }
   if (m.worst.length) {
     L.push("Worst moments (pictures attached first: reference | render, the worst cell boxed, then that cell of each at full size):");

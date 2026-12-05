@@ -1,6 +1,6 @@
 import { clearVariantError, downloadFile, getBytes, graphicVariant, headObject, queue, readGraphic, setVariantWarnings, signGet, uploadFile, type GraphicVariant } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
-import { findTemplate, graphicDefaults, GRAPHIC_FONT_WATCH, PREFIX, templateHtml, templateSize, withClock, withEarly, withParams, wrapGraphicHtml, type V3Clip } from "@rendrr/shared";
+import { findTemplate, graphicDefaults, GRAPHIC_FONT_WATCH, GRAPHIC_MOTION_KIT, PREFIX, templateHtml, templateSize, withClock, withEarly, withParams, wrapGraphicHtml, type V3Clip } from "@rendrr/shared";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -225,7 +225,7 @@ async function openGraphicPage(browser: Browser, html: string, w: number, h: num
   await page.setRequestInterception(true);
   page.on("request", (req) => { const u = req.url(); if (u.startsWith("data:") || u === "about:blank") req.continue(); else req.abort("blockedbyclient"); });
   page.on("pageerror", (e) => errors.push(String((e as Error).message || e).slice(0, 300)));
-  await page.setContent(withClock(wrapGraphicHtml(html, w, h), GRAPHIC_FONT_WATCH), { waitUntil: "load", timeout: 15_000 });
+  await page.setContent(withClock(wrapGraphicHtml(html, w, h), GRAPHIC_FONT_WATCH + GRAPHIC_MOTION_KIT), { waitUntil: "load", timeout: 15_000 });
   await page.evaluate("Promise.all([...document.fonts].map((f) => f.load().catch(() => null))).then(() => document.fonts.ready)");
   const cdp = await page.createCDPSession();
   if (transparent) await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });

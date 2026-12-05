@@ -5,7 +5,7 @@
 import { AppError, enqueue, getText, headObject, newRedis, notFound, signGet, type FramesJob } from "@rendrr/core";
 import { prisma } from "@rendrr/db";
 import {
-  PREFIX, QUEUES, STYLE_FILE_VERSION, checkAgainstReference, checkText, compareKey, compareText, filmstripKey, referenceSpec, COPY_KEYS, type CopyChoices, specText, withFrames,
+  PREFIX, QUEUES, STYLE_FILE_VERSION, cameraTracksText, checkAgainstReference, checkText, compareKey, compareText, filmstripKey, referenceSpec, COPY_KEYS, type CopyChoices, specText, withFrames,
   type CompareReport, specDrawn, type FilmstripManifest, type Fidelity, type ReferenceCheck, type Snapshot, type StyleFile, type Transcript,
 } from "@rendrr/shared";
 import { planRender, type RenderPlan, type SourceInfo } from "@rendrr/shared/renderPlan";
@@ -175,6 +175,22 @@ export async function specOut(userId: string, styleId: string, range: { from?: n
   if (!f || f.userId !== userId) return null;
   if (f.status !== "ready") return f.status === "failed" ? `Style file ${f.id} failed: ${f.error ?? "unknown error"}.` : `Style file ${f.id} is being measured (${f.progress}%). Ask again in a little while.`;
   return specText(f.id, f.name, referenceSpec(f.data as unknown as StyleFile, range));
+}
+
+/** get_style {camera: true}: each part's camera frame by frame as JSON, ready to paste into a graphic (rendrr.camera),
+ *  with how to use it. Only the parts inside from-to; times stay the reference's. */
+export async function cameraOut(userId: string, styleId: string, range: { from?: number; to?: number }): Promise<string | null> {
+  const f = await prisma.styleFile.findUnique({ where: { id: styleId } });
+  if (!f || f.userId !== userId) return null;
+  if (f.status !== "ready") return f.status === "failed" ? `Style file ${f.id} failed: ${f.error ?? "unknown error"}.` : `Style file ${f.id} is being measured (${f.progress}%). Ask again in a little while.`;
+  const data = f.data as unknown as StyleFile;
+  const all = data.map?.cameraTracks;
+  if (!all) return `Style file ${f.id} has no camera tracks (measured before they were added): analyze_reference {videoId, again: true} measures it again with them.`;
+  const from = range.from ?? 0, to = range.to ?? Infinity;
+  const tracks = all.filter((t) => t.to > from && t.from < to);
+  return [`CAMERA TRACKS of style file ${f.id} "${f.name}" (${data.video.size.join("x")}), seconds of the reference. Each moving part: v[k] = [scale, cx, cy] for the frame at from + k/fps: the world point at the centre of the frame, in the pixels of the frame at "anchor" (draw that part's world, background included, as the anchor frame shows it), and the zoom. In the graphic: var CAM = <a track>; rendrr.camera(worldEl, CAM, t - <where the part starts in your graphic> + CAM.from) every frame; the world element holds the background too, so everything moves together. Parts with moves false hold still.`,
+    ...cameraTracksText(tracks, from, Math.min(to, data.video.seconds), data.video.size),
+    "", JSON.stringify(tracks)].join("\n");
 }
 
 /** check_edit's line about the reference attached to the edit (set_reference with a measured reference video): how the

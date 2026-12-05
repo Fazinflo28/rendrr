@@ -25,7 +25,14 @@ export type ReferenceMap = {
   elements?: SceneElements[];
   /** python/frame_match.py events: when each part of the frame (a 4x4 grid) changes, frame by frame. */
   events?: ScreenEvent[];
+  /** python/motion_measure.py camera: each part's camera, one [scale, cx, cy] a frame (only parts whose camera moves). */
+  cameraTracks?: CameraTrack[];
 };
+/** One part of the reference (between cuts and hand-overs) and its camera frame by frame: v[k] is the frame at
+ *  from + k / fps, as [s, cx, cy]: the world point at the centre of the frame and the zoom, in the pixels of the
+ *  part's settled frame (anchor) at scale 1. Place a world drawn at the anchor's layout with
+ *  frame = s * (world - c) + (W/2, H/2); rendrr.camera does it (and its motion blur, if asked). */
+export type CameraTrack = { from: number; to: number; fps: number; anchor: number; trusted: number; moves: boolean; v: [number, number, number][] };
 /** A change on screen on its frame: a cut, a flash, a part of the frame that appears or disappears, other motion, a hold. */
 export type ScreenEvent = { type: "cut" | "fast" | "flash" | "appear" | "disappear" | "change" | "hold"; t: number; frame: number; frames?: number; seconds?: number; cells?: string[]; roi?: [number, number, number, number]; magnitude?: number };
 /** One move of an element (python/frame_match.py curve): a property from one value to another, on its frames, its ease
@@ -47,6 +54,8 @@ export type MapPart = {
   elements?: SceneElements[];
   /** When each part of the frame changes, frame by frame (python/frame_match.py events). */
   events?: ScreenEvent[];
+  /** Each part's camera frame by frame (python/motion_measure.py camera). */
+  cameraTracks?: CameraTrack[];
   scenes: { start: number; end: number; sec: number; kind: string; colours: string[]; says: string; moves: number; animations: number }[];
   camera: { count: number; perMin: number; kinds: Record<string, number>; medianMs: number | null; easings: Record<string, number>; zoomIn: number | null; zoomOut: number | null; list: MapMove[] };
   animations: { count: number; perMin: number; kinds: Record<string, number>; medianMs: number | null; easings: Record<string, number>; list: MapAnim[] };
@@ -197,7 +206,7 @@ export function buildMapPart(i: MapInput): MapPart {
   // Elements of the graphic scenes (talking-head scenes have none worth listing: a face is not a layer).
   const elements = (m.elements ?? []).filter((e) => !talkingAt(e.at));
   const saas = kind !== "talking head" && kind !== "footage" && elements.some((e) => e.counts.button > 0 || (e.counts.icon >= 2 && e.counts.text >= 4));
-  return { kind, ...(saas ? { saas } : {}), ...(elements.length ? { elements } : {}), ...(m.events?.length ? { events: m.events } : {}), scenes, camera, animations, broll, palette: m.palette, music, sfx, voice, timeline, lookAt: pick, needs };
+  return { kind, ...(saas ? { saas } : {}), ...(elements.length ? { elements } : {}), ...(m.events?.length ? { events: m.events } : {}), ...(m.cameraTracks ? { cameraTracks: m.cameraTracks } : {}), scenes, camera, animations, broll, palette: m.palette, music, sfx, voice, timeline, lookAt: pick, needs };
 }
 
 /** The map's parts as text for the AI (get_style), after the measured parts. */

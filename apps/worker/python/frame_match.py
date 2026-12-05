@@ -445,7 +445,8 @@ def cmd_score(a):
     cells = cell_bounds(w, h)
     cw8, ch8 = max(1, w // 8), max(1, h // 8)
     cells8 = cell_bounds(cw8, ch8)
-    whole, worst_cell, worst_at, cell_rows, struct, texture = [], [], [], [], [], []
+    whole, worst_cell, worst_at, cell_rows, struct, texture, gaps = [], [], [], [], [], [], []
+    from motion_measure import blur_gap, blur_spans
     for n, (A, B) in enumerate(zip(reader(a.ref, a.ref_from, seconds, vf, w, h), reader(a.clone, a.clone_from, seconds, vf, w, h))):
         s, per = frame_scores(A, B, cells)
         whole.append(s)
@@ -459,7 +460,15 @@ def cmd_score(a):
         big = spreads(coarse(A), cells8) if empty else []
         struct.append(any(big[q] >= MISSING_DETAIL for q in empty))
         texture.append(bool(empty) and not struct[-1])
+        gaps.append(blur_gap(A, B, k))
     n = len(whole)
+    # The blur gap, frame by frame: one frame alone is noise (a median over 3 frames), then the runs each way.
+    g = np.array(gaps) if gaps else np.zeros((0, 2))
+    if len(g) >= 3:
+        g = np.stack([np.median(np.stack([np.r_[g[:1, a], g[:-1, a]], g[:, a], np.r_[g[1:, a], g[-1:, a]]]), 0) for a in (0, 1)], 1)
+    gv = [[round(float(x), 1), round(float(y), 1)] for x, y in g]
+    blur = {"v": gv, "add": blur_spans([[max(0, x), max(0, y)] for x, y in gv], a.ref_from, fps),
+            "remove": blur_spans([[max(0, -x), max(0, -y)] for x, y in gv], a.ref_from, fps)}
     t = lambda i: round(a.ref_from + i / fps, 3)
 
     def pct(v, p):
@@ -515,7 +524,7 @@ def cmd_score(a):
            "thresholds": {"mean": MIN_MEAN, "p05": MIN_P05, "cell": MIN_CELL}, "ssim": scores, "cells": cell_mean,
            "pass": bool(passes and missing["pass"] and cuts["pass"]), "pixelsPass": bool(passes), "worst": worst,
            "missingContent": missing, "cuts": cuts, "sound": sound, "duration": duration, "drawn": drawn,
-           "perFrame": [round(v, 4) for v in whole]}
+           "perFrame": [round(v, 4) for v in whole], "blur": blur}
     json.dump(res, open(os.path.join(a.out, "match.json"), "w"))
 
 

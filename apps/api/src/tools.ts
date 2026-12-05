@@ -40,7 +40,7 @@ import { motionTemplateText, copyWords, type CopyChoices } from "@rendrr/shared"
 import { addLibraryItem, getLibraryItem, listLibrary, searchIcons, withIcons } from "./services/library";
 import { analyzeReference, styleFileLines, styleFileOut } from "./services/styleFiles";
 import { openProjects } from "./services/claudeApp";
-import { compareToReference, filmstrip, referenceCheckLine, specOut } from "./services/recreate";
+import { cameraOut, compareToReference, filmstrip, referenceCheckLine, specOut } from "./services/recreate";
 import { allowSavingText, askDriveSave, driveLine, driveTarget, fileNameFor, latestFinal } from "./services/driveSave";
 import { resolveMulticam, resolveMulticamAuto } from "./services/multicam";
 import { clipRefsText } from "./services/footagePicker";
@@ -685,6 +685,7 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
 
   async get_style(c, i) {
     if (i.spec) { const spec = await specOut(c.userId, i.styleId, { from: i.from, to: i.to }); if (spec) return { text: spec }; }
+    if (i.camera) { const cam = await cameraOut(c.userId, i.styleId, { from: i.from, to: i.to }); if (cam) return { text: cam }; }
     const file = await styleFileOut(c.userId, i.styleId);
     if (file) return { text: file };
     const s = await prisma.style.findFirst({ where: { id: i.styleId, OR: [{ ownerId: null }, { ownerId: c.userId }] } });
