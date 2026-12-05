@@ -45,10 +45,10 @@ const readyIds = await page.locator('.vcard[data-status="ready"]').evaluateAll((
 check(readyIds.length >= 3, `at least 3 ready videos in the demo library (${readyIds.length})`);
 const [a, b, c] = readyIds;
 const before = await page.locator(".vcard").count();
-await page.locator(`[data-move="${a}"]`).click(); await page.locator(`[data-move-to="${folderId}"]`).click(); await page.waitForTimeout(400);
+await page.locator(`#video-more-${a}`).click(); await page.locator("#vm-move").click(); await page.locator(`[data-move-to="${folderId}"]`).click(); await page.waitForTimeout(400);
 check(await until(async () => !(await page.locator(`.vcard[data-id="${a}"]`).count())), "a video moved into the folder leaves the top of the Library");
 check(await until(async () => (await page.locator(`.lfcard[data-folder="${folderId}"]`).textContent()).includes("1 video")), "the folder card counts 1 video");
-await page.locator(`[data-move="${b}"]`).click(); await page.locator(`[data-move-to="${folderId}"]`).click(); await page.waitForTimeout(400);
+await page.locator(`#video-more-${b}`).click(); await page.locator("#vm-move").click(); await page.locator(`[data-move-to="${folderId}"]`).click(); await page.waitForTimeout(400);
 check(await until(async () => !(await page.locator(`.vcard[data-id="${b}"]`).count())), "a second video moves in the same way");
 const dt = await page.evaluateHandle(() => new DataTransfer());
 await page.locator(`.vcard[data-id="${c}"]`).dispatchEvent("dragstart", { dataTransfer: dt });
@@ -93,12 +93,12 @@ const modId = await page.locator(".lfcard", { hasText: "Module 1" }).getAttribut
 check(await until(async () => (await page.locator(".lfcard").count()) === 1), "the new folder shows inside Course");
 await page.locator("#folder-back").click(); await page.locator(".vcard").first().waitFor();
 const [v1, v2] = await page.locator('.vcard[data-status="ready"]').evaluateAll((els) => els.slice(0, 2).map((e) => e.dataset.id));
-await page.locator(`[data-move="${v1}"]`).click();
+await page.locator(`#video-more-${v1}`).click(); await page.locator("#vm-move").click();
 check(await page.locator(`#move-list [data-move-to="${modId}"]`).isVisible(), "the Move window lists the folder inside Course");
 const indent = await page.evaluate(([a, b]) => parseFloat(getComputedStyle(document.querySelector(`[data-move-to="${b}"]`)).paddingLeft) - parseFloat(getComputedStyle(document.querySelector(`[data-move-to="${a}"]`)).paddingLeft), [courseId, modId]);
 check(indent > 10, `a folder inside a folder is indented under it (${indent}px)`);
 await page.locator(`#move-list [data-move-to="${modId}"]`).click();
-await page.locator(`[data-move="${v2}"]`).click(); await page.locator(`#move-list [data-move-to="${courseId}"]`).click();
+await page.locator(`#video-more-${v2}`).click(); await page.locator("#vm-move").click(); await page.locator(`#move-list [data-move-to="${courseId}"]`).click();
 check(await until(async () => (await page.locator(`.lfcard[data-folder="${courseId}"]`).textContent()).includes("2 videos · 1 folder")), "Course counts its own video and its folder's, and its folder");
 await page.locator(`.lfcard[data-folder="${courseId}"]`).click(); await page.locator(`.lfcard[data-folder="${modId}"]`).click();
 check(await until(async () => (await page.locator("#folder-title").textContent()).includes("Module 1")), "opening the inner folder");

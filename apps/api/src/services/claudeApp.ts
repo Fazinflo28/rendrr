@@ -1,3 +1,4 @@
+import { plainRenderError } from "@rendrr/shared";
 // The Rendrr app inside the chat (an MCP App): every edit, each one's latest preview with its render progress, and its
 // comments. The app calls these through the host and the MCP server, as the signed-in user; comments land in the same
 // tables as the editor's (the Comments tab and the markers show them, and get_comments reads them for the AI).
@@ -143,7 +144,7 @@ export async function appProject(userId: string, projectId: string, renderId?: s
     rendering: live && st ? { renderId: live.id, version: live.version, percent: Math.round(st.percent ?? 0), step: st.steps[st.step] ?? null, etaSec: st.etaSec, queued: st.status === "queued", kind: live.kind === "final" ? "final" : "preview", where: whereShort(st.where, live.kind), machine: machineOf(st.where) } : null,
     mac: { online: mac.online, device: mac.device, renders: !!mac.renders, platform: mac.platform ?? "mac", mode: mac.mode ?? "local", ...((mac.devices?.length ?? 0) > 1 ? { count: mac.devices!.length } : {}) },
     // A failed render is only news while nothing newer worked.
-    failed: failed && (!done || failed.createdAt > done.createdAt) && (!live || failed.createdAt > live.createdAt) ? { version: failed.version, error: failed.error || "The render failed." } : null,
+    failed: failed && (!done || failed.createdAt > done.createdAt) && (!live || failed.createdAt > live.createdAt) ? { version: failed.version, error: plainRenderError(failed.error) || "The render failed." } : null,
     comments,
     cloudAsk,
   };

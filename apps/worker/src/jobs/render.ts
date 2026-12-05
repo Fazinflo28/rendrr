@@ -7,7 +7,7 @@ import { gifArgs, joinPieces, makeGif, mergeOverlay, mergeOverlayArgs, writeSide
 import { hwOptsFor, macParallel, macPieceRuns, macPiecesFirst, macRanOutOfRoom } from "../lib/macPieces";
 import { ffmpegVersion, pieceKey, previewPieceCache } from "../lib/pieceCache";
 import { dropTemps, fetchEtaSec, macTaskFor, NotForMac, runOnMac, type MacDone, type MacOut, type MacRun } from "../lib/macTask";
-import { cloudSpeed, cloudThreads, exportMultiplier, isFourKQuality, isHeavyPlan, allWords, asSequence, boxCover, reverbIr, wavStereo, faceOnScreenAt, isSequence, layoutTimeline, libraryVideoIds, mainVideoOf, parseCube, PREFIX, qualityLabel, sequenceView, soundJoins, sourceVideoIds, StyleRulesSchema, type ClipLook, type FileMeasure, type FileSound, type HdrTransfer, type HeardTranscript, type Lut, type SeqClip, type Snapshot, type Transcript, type V3Clip, type VisionDetails, type VisionSummary } from "@rendrr/shared";
+import { cloudSpeed, cloudThreads, exportMultiplier, isFourKQuality, isHeavyPlan, allWords, asSequence, boxCover, reverbIr, wavStereo, faceOnScreenAt, isSequence, layoutTimeline, plainWhy, libraryVideoIds, mainVideoOf, parseCube, PREFIX, qualityLabel, sequenceView, soundJoins, sourceVideoIds, StyleRulesSchema, type ClipLook, type FileMeasure, type FileSound, type HdrTransfer, type HeardTranscript, type Lut, type SeqClip, type Snapshot, type Transcript, type V3Clip, type VisionDetails, type VisionSummary } from "@rendrr/shared";
 import { ffmpegArgs, lookFileData, pieceRanges, planRender, RenderPlanError, windowPlan, zoomAt, type PlanFiles, type RenderPlan, type SourceInfo } from "@rendrr/shared/renderPlan";
 import { createWriteStream } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
@@ -507,7 +507,9 @@ export async function renderJob(ctx: Ctx) {
     const computerOnly = !!r.target && r.target !== "cloud";
     const notOnCloud = () => {
       const W = machineWord(macMain?.platform);
-      return new JobError(`Your ${W} could not make this${where.why ? ` (${where.why})` : ""}, so it stopped. It was not sent to Rendrr's cloud server: that only happens when you allow it. Keep the Rendrr app open on your ${W} and render again, or allow the cloud.`, "computer-only", false);
+      if (where.why) console.error(`[render] ${r.id}: the ${W} could not make it: ${where.why}`);
+      const why = plainWhy(where.why);
+      return new JobError(`Your ${W} couldn't make this video${why ? `: ${why}` : ""}. Keep Rendrr open and try again, or allow the cloud.`, "computer-only", false);
     };
     // Which computer: the one keeping the original (only it can read it), else the one the user picked (r.target: its
     // id, or "cloud"), else the best one free.
@@ -845,7 +847,7 @@ export async function renderJob(ctx: Ctx) {
     let macLog: string | null = null, macUrl: string | null = null;
     const mac = await macCpus();
     // Made from originals that stay on the user's Mac: only that Mac can make it; otherwise the original is asked for.
-    const needMac = () => new JobError(`This final is made from your original, which stays on your ${machineWord(macMain?.platform)}${macMain?.device ? ` ("${macMain.device}")` : ""}. Open the ${desktopAppName(macMain?.platform)} there and export again, or give the original file once${where.why ? ` (${where.why})` : ""}.`, "need-original", false);
+    const needMac = () => new JobError(`This final is made from your original, which stays on your ${machineWord(macMain?.platform)}${macMain?.device ? ` ("${macMain.device}")` : ""}. Open the ${desktopAppName(macMain?.platform)} there and export again, or give the original file once${plainWhy(where.why) ? ` (${plainWhy(where.why)})` : ""}.`, "need-original", false);
     if (macSources.size && !mac) throw needMac();
     // The computer's graphics chip encodes when its app reported one that works (audit #11): H.264, and HEVC / HDR on
     // its HEVC encoder (10-bit only when it made a 10-bit test picture). Older apps report none: the software encoders.

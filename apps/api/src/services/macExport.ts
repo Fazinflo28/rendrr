@@ -1,3 +1,4 @@
+import { plainRenderError } from "@rendrr/shared";
 import { deviceWhy, driveSaveOf, finalType, MAC_RENDER_PROTOCOL, macDevices, setCloudAsk, macExportsKey, macLastSeen, noteMacDevice, redis, renderChoice, renderMode, setRenderChoice, signGet, type MacRenderInfo, type RenderProgress } from "@rendrr/core";
 import { prisma, type Render } from "@rendrr/db";
 import { CLOUD, CLOUD_REGION, deviceLabel, deviceName, devicesText, lastSeenText, platformOf, type Delivery, type DesktopPlatform, type DeviceStatus, type MacStatus, type RenderWhere } from "@rendrr/shared";
@@ -157,7 +158,7 @@ export async function macExports(userId: string, deviceId?: string | null): Prom
     if (forDevice && deviceId && forDevice !== deviceId) continue;
     const r = await prisma.render.findUnique({ where: { id: renderId } });
     if (!r || r.userId !== userId) { await redis().hdel(queueKey(userId), renderId); continue; }
-    if (r.status === "failed") out.push({ renderId, fileName, failed: r.error || "The render did not finish." });
+    if (r.status === "failed") out.push({ renderId, fileName, failed: plainRenderError(r.error) || "The render did not finish." });
     else if (r.status === "done" && r.outputKey) out.push({ renderId, fileName, url: await signGet(r.outputKey, 3600, { download: fileName, contentType: finalType(r.outputKey).type }) });
     else out.push({ renderId, fileName });
   }

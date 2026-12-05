@@ -136,3 +136,25 @@ export function macOriginalOf(v: { macOriginal?: unknown } | null | undefined): 
   if (!n(m.size) || !n(m.width) || !n(m.height)) return null;
   return { device: typeof m.device === "string" && m.device ? m.device : null, deviceId: typeof m.deviceId === "string" && /^[\w:. -]{1,80}$/.test(m.deviceId) ? m.deviceId : null, size: n(m.size), name: typeof m.name === "string" ? m.name.slice(0, 200) : "", width: Math.round(n(m.width)), height: Math.round(n(m.height)), fps: n(m.fps) || 30, seconds: n(m.seconds), hasAudio: m.hasAudio !== false, transfer: m.transfer === "pq" || m.transfer === "hlg" ? m.transfer : null, at: n(m.at), platform: platformOf(m.platform) };
 }
+
+/** Why a computer could not make a render, in plain words for people: FFmpeg's own output (codes, addresses, filter
+ *  names) never reaches the user. The full text stays in the logs. */
+export function plainWhy(why?: string | null): string | null {
+  if (!why) return null;
+  const w = String(why);
+  if (/cannot allocate memory|out of memory|stopped by the system|SIGKILL|FFmpeg failed \(null\)/i.test(w)) return "it ran out of memory";
+  if (/froze at/i.test(w)) return "it got stuck";
+  if (/download failed|could not (?:get|fetch|download)/i.test(w)) return "it could not get the files";
+  if (/FFmpeg|\[[a-z_#:0-9]+ @ 0x|encoder|filter|0x[0-9a-f]{6,}/i.test(w)) return "something went wrong while making the video";
+  return w.length > 90 ? "something went wrong while making the video" : w;
+}
+
+/** A render's stored error made short and plain for people (old ones may still carry FFmpeg's output). */
+export function plainRenderError(error?: string | null): string | null {
+  if (!error) return null;
+  const e = String(error);
+  if (!/FFmpeg|\[[a-z_#:0-9]+ @ 0x|0x[0-9a-f]{6,}|Cannot allocate memory/i.test(e)) return e;
+  const m = e.match(/^Your (Mac|PC) could not make this/);
+  const why = plainWhy(e);
+  return m ? `Your ${m[1]} couldn't make this video: ${why}. Keep Rendrr open and try again, or allow the cloud.` : `This video couldn't be made: ${why}. Try again.`;
+}

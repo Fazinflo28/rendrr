@@ -23,7 +23,8 @@ export function demoAssetsApi(api) {
       { id: "snd_vo", type: "audio", name: "Voice-over take 3", status: "ready", seconds: 41, url: silence, favorite: true, at: now - 5 * 86_400_000, sizeBytes: 1_100_000, deletedAt: null },
     ],
   };
-  const withFlags = (v) => (v ? { ...v, favorite: st.fav.has(v.id), deletedAt: st.trashed.get(v.id) ?? null } : v);
+  const names = new Map();
+  const withFlags = (v) => (v ? { ...v, ...(names.has(v.id) ? { name: names.get(v.id) } : {}), favorite: st.fav.has(v.id), deletedAt: st.trashed.get(v.id) ?? null } : v);
   const allVideos = async () => { const vs = await listVideos0(); return (Array.isArray(vs) ? vs : []).map(withFlags); };
   const days = (x) => (x.deletedAt ? { ...x, daysLeft: trashDaysLeft(x.deletedAt) } : x);
   const live = (xs) => xs.filter((x) => !x.deletedAt);
@@ -47,7 +48,7 @@ export function demoAssetsApi(api) {
         trash: vs.filter((v) => v.deletedAt).length + st.elements.filter((x) => x.deletedAt).length + st.sounds.filter((x) => x.deletedAt).length };
     },
     favoriteAsset: async (type, id, favorite) => { await later(60); const x = find(type, id); if (x) x.favorite = favorite; else if (favorite) st.fav.add(id); else st.fav.delete(id); return { id, type, favorite }; },
-    renameAsset: async (type, id, name) => { const x = find(type, id); if (x) x.name = name.trim(); return { id, type, name }; },
+    renameAsset: async (type, id, name) => { const x = find(type, id); if (x) x.name = name.trim(); else names.set(id, name.trim()); return { id, type, name }; },
     trashAsset: async (type, id) => { await later(60); const at = Date.now(); const x = find(type, id); if (x) x.deletedAt = at; else st.trashed.set(id, at); return { id, type, deletedAt: at, daysLeft: TRASH_DAYS }; },
     restoreTrashed: async (type, id) => { const x = find(type, id); if (x) x.deletedAt = null; else st.trashed.delete(id); return { id, type, restored: true }; },
     deleteAssetForever: async (type, id) => { st.elements = st.elements.filter((x) => x.id !== id); st.sounds = st.sounds.filter((x) => x.id !== id); return { ok: true }; },
