@@ -141,7 +141,7 @@ export async function photosLinkPick(userId: string, url: string, o: { projectId
   return importLinks(userId, p.id, [url]);
 }
 
-const optsOf = (p: Pick) => ({ kind: (p.kind as "footage" | "reference" | null) ?? null, ai: p.ai, aiName: p.aiName, libraryFolder: p.folder ?? null });
+const optsOf = (p: Pick) => ({ kind: (p.kind as "footage" | "reference" | null) ?? null, ai: p.ai, aiName: p.aiName, libraryFolder: p.folder ?? null, origin: p.source === "computer" ? null : p.source });
 /** One file brought in for the pick: recorded, and put in the edit when the pick has one. */
 async function arrived(p: Pick, v: { id: string }) {
   if (p.projectId) await intoEdit(p.userId, p.projectId, v.id, { ai: p.ai, aiName: p.aiName }).catch(() => {}); // the edit gone meanwhile: the library keeps it

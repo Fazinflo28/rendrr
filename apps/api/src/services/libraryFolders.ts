@@ -36,12 +36,39 @@ export async function listLibraryFolders(userId: string) {
   const t = await folderTree(userId);
   const stats = await prisma.video.groupBy({ by: ["libraryFolderId"], where: { userId, libraryFolderId: { not: null }, kind: { not: "canvas" }, deletedAt: null }, _count: { _all: true }, _sum: { seconds: true } });
   const by = new Map(stats.map((s) => [s.libraryFolderId, { count: s._count._all, seconds: s._sum.seconds ?? 0 }]));
+  // Where each folder's videos came from (its folders' too): Google Drive, the computer, Google Photos, Dropbox, a link.
+  const live = { userId, libraryFolderId: { not: null }, kind: { not: "canvas" }, deletedAt: null } as const;
+  const [srcRows, linkRows] = await Promise.all([
+    prisma.video.groupBy({ by: ["libraryFolderId", "source", "origin", "sample"], where: { ...live, linkUrl: null }, _count: { _all: true } }),
+    prisma.video.groupBy({ by: ["libraryFolderId"], where: { ...live, linkUrl: { not: null } }, _count: { _all: true } }),
+  ]);
+  const src = new Map<string, Map<string, number>>();
+  const addSrc = (folderId: string | null, key: string | null, n: number) => {
+    if (!folderId || !key) return;
+    const m = src.get(folderId) ?? new Map<string, number>(); m.set(key, (m.get(key) ?? 0) + n); src.set(folderId, m);
+  };
+  for (const r of srcRows) addSrc(r.libraryFolderId, sourceKeyOf(r), r._count._all);
+  for (const r of linkRows) addSrc(r.libraryFolderId, "link", r._count._all);
   const out = t.all.map((f) => {
     const own = by.get(f.id) ?? { count: 0, seconds: 0 };
     const tot = t.subtree(f).reduce((a, x) => { const s = by.get(x.id); return s ? { count: a.count + s.count, seconds: a.seconds + s.seconds } : a; }, { count: 0, seconds: 0 });
-    return libraryFolderOut(f, t, own, tot);
+    const all = new Map<string, number>();
+    for (const x of t.subtree(f)) for (const [k, n] of src.get(x.id) ?? []) all.set(k, (all.get(k) ?? 0) + n);
+    if (f.driveFolderId && !all.has("drive")) all.set("drive", 0); // linked to Drive, nothing in it yet
+    const sources = [...all.entries()].sort((a, b) => b[1] - a[1]).map(([key, count]) => ({ key, count }));
+    return { ...libraryFolderOut(f, t, own, tot), sources };
   });
   return out.sort((a, b) => nameCmp(a.path, b.path));
+}
+
+/** A video's source for its folder card: drive | computer | google_photos | dropbox | link (samples and made-up
+ *  placeholders count as none). */
+export function sourceKeyOf(v: { source: string; origin: string | null; sample: boolean }): string | null {
+  if (v.sample) return null;
+  if (v.origin) return v.origin;
+  if (v.source === "drive") return "drive";
+  if (v.source === "local" || v.source === "upload") return "computer";
+  return null;
 }
 
 export function libraryFolderOut(f: LibraryFolder, t?: Tree, own = { count: 0, seconds: 0 }, total = own) {
