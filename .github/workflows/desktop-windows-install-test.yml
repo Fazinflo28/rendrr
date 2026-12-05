@@ -1,0 +1,155 @@
+# Tests installing and logging in to the Windows app on a Windows PC as a user does: builds the installer (most PCs),
+# installs it silently for this user, checks what it put on the PC (the app, its FFmpeg, the shortcuts, the rendrr://
+# link that brings a browser login back, the uninstaller), opens the installed app and its login, sends it a login link
+# the way the browser does (with the app closed, then open), and uninstalls it. Builds for the test only: publishes
+# nothing and uploads nothing.
+name: Windows app install and login (test)
+
+on:
+  push:
+    branches: [claude/great-volta-mbrsxn]
+    paths: ["desktop/**", ".github/workflows/desktop-windows-install-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-install-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    env:
+      MSYS_NO_PATHCONV: "1"
+      GRANT: AbCdEfGhIjKlMnOpQrStUvWxYz012345
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Get FFmpeg (the build the app ships)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          names=$(gh release view latest -R BtbN/FFmpeg-Builds --json assets -q '.assets[].name')
+          name=$(echo "$names" | grep -E "^ffmpeg-n[0-9]+\.[0-9]+-latest-win64-gpl-[0-9]+\.[0-9]+\.zip$" | sort -V | tail -1 || true)
+          [ -n "$name" ] || name="ffmpeg-master-latest-win64-gpl.zip"
+          mkdir -p vendor/ffmpeg-x64 "$RUNNER_TEMP/ff"
+          gh release download latest -R BtbN/FFmpeg-Builds -p "$name" -D "$RUNNER_TEMP" --clobber
+          7z x -y -o"$RUNNER_TEMP/ff" "$RUNNER_TEMP/$name" > /dev/null
+          cp "$(find "$RUNNER_TEMP/ff" -type f -name ffmpeg.exe | head -1)" vendor/ffmpeg-x64/ffmpeg.exe
+
+      - name: Build the installer (most PCs)
+        run: |
+          npm version "0.1.9${{ github.run_number }}" --no-git-tag-version
+          npx electron-builder --win nsis --x64 --publish never
+          ls -la dist
+
+      - name: Install it silently, as this user
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter "Rendrr-*-x64-setup.exe" | Select-Object -First 1
+          "Installer: $($setup.Name) ($([math]::Round($setup.Length / 1MB)) MB)"
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -PassThru -Wait
+          "Installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Start-Sleep -Seconds 3
+          # It must not have opened the app on its own in silent mode; if it did, it is closed for the checks.
+          Get-Process Rendrr -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Check what it installed
+        shell: pwsh
+        run: |
+          $ok = $true
+          function Need($what, $cond, $detail) { if ($cond) { "OK    $what $detail" } else { "FAIL  $what $detail"; $script:ok = $false } }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Rendrr.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          Need "the app" ($exe -ne $null) "$($exe.FullName)"
+          if ($exe) {
+            $dir = $exe.DirectoryName
+            Need "its FFmpeg" (Test-Path "$dir\resources\ffmpeg\ffmpeg.exe") ""
+            Need "its uninstaller" ((Get-ChildItem $dir -Filter "Uninstall*.exe").Count -ge 1) ""
+            "RENDRR_EXE=$($exe.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+            "RENDRR_DIR=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          }
+          $start = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+          Need "Start menu shortcut" ((Get-ChildItem $start -Recurse -Filter "Rendrr.lnk" -ErrorAction SilentlyContinue).Count -ge 1) ""
+          Need "desktop shortcut" (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Rendrr.lnk") ""
+          $cmd = (Get-ItemProperty "HKCU:\Software\Classes\rendrr\shell\open\command" -ErrorAction SilentlyContinue).'(default)'
+          Need "the rendrr:// link opens the app" ($cmd -and $exe -and $cmd -like "*$($exe.Name)*" -and $cmd -like '*%1*') "($cmd)"
+          $un = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like "Rendrr*" }
+          Need "listed in Installed apps" ($un -ne $null) "$((Get-ItemProperty $un.PSPath).DisplayName) $((Get-ItemProperty $un.PSPath).DisplayVersion)"
+          if (-not $ok) { exit 1 }
+
+      - name: Open the installed app and its login
+        run: |
+          OUT="$RUNNER_TEMP/smoke.json"
+          RENDRR_SMOKE_OUT="$(cygpath -w "$OUT")" timeout 180 "$RENDRR_EXE" || true
+          cat "$OUT"
+          node -e "const r = require(process.argv[1]); if (!r.ok || !r.protocol) { console.error('The installed app did not load Rendrr and its login properly'); process.exit(1); }" "$(cygpath -w "$OUT")"
+
+      - name: A login link from the browser opens the app when it is closed
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\link-cold.jsonl"
+          $env:RENDRR_LINK_OUT = $out
+          Start-Process "rendrr://auth?grant=$env:GRANT"
+          for ($i = 0; $i -lt 60 -and -not ((Test-Path $out) -and (Get-Content $out).Count -ge 2); $i++) { Start-Sleep 1 }
+          $lines = if (Test-Path $out) { Get-Content $out } else { @() }
+          $lines
+          Get-Process Rendrr -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          $first = if ($lines.Count) { $lines[0] | ConvertFrom-Json } else { $null }
+          $page = if ($lines.Count -ge 2) { $lines[1] | ConvertFrom-Json } else { $null }
+          if (-not $first -or $first.how -ne "started" -or $first.target -notlike "*/desktop-login?grant=$env:GRANT") { "FAIL: the app did not get the link when it was started by it"; exit 1 }
+          if (-not $page -or $page.page -notlike "*/desktop-login?grant=*") { "FAIL: the app did not open the login page"; exit 1 }
+          "OK: started by the link, opened $($page.page)"
+
+      - name: A login link from the browser reaches the app when it is open
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\link-warm.jsonl"
+          $env:RENDRR_LINK_OUT = $out
+          $app = Start-Process $env:RENDRR_EXE -PassThru
+          Start-Sleep 20
+          Start-Process "rendrr://auth?grant=$env:GRANT"
+          for ($i = 0; $i -lt 60 -and -not ((Test-Path $out) -and (Get-Content $out).Count -ge 2); $i++) { Start-Sleep 1 }
+          $lines = if (Test-Path $out) { Get-Content $out } else { @() }
+          $lines
+          # One app: the second start handed the link over and quit (no second window, no second Rendrr).
+          $wins = (Get-Process Rendrr -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count
+          "Rendrr windows: $wins"
+          Get-Process Rendrr -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          $first = if ($lines.Count) { $lines[0] | ConvertFrom-Json } else { $null }
+          $page = if ($lines.Count -ge 2) { $lines[1] | ConvertFrom-Json } else { $null }
+          if (-not $first -or $first.how -ne "running" -or $first.target -notlike "*/desktop-login?grant=$env:GRANT") { "FAIL: the open app did not get the link"; exit 1 }
+          if (-not $page -or $page.page -notlike "*/desktop-login?grant=*" -or $page.windows -ne 1) { "FAIL: the open app did not open the login page in its window"; exit 1 }
+          if ($wins -gt 1) { "FAIL: a second Rendrr window opened"; exit 1 }
+          "OK: the open app got the link and opened $($page.page)"
+
+      - name: Uninstall it silently
+        shell: pwsh
+        run: |
+          $un = Get-ChildItem $env:RENDRR_DIR -Filter "Uninstall*.exe" | Select-Object -First 1
+          Start-Process -FilePath $un.FullName -ArgumentList "/S" -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path $env:RENDRR_EXE); $i++) { Start-Sleep 1 }
+          $ok = $true
+          if (Test-Path $env:RENDRR_EXE) { "FAIL: the app is still there"; $ok = $false } else { "OK    the app is gone" }
+          if (Test-Path "HKCU:\Software\Classes\rendrr") { "FAIL: the rendrr:// link is still registered"; $ok = $false } else { "OK    the rendrr:// link is gone" }
+          if (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Rendrr.lnk") { "FAIL: the desktop shortcut is still there"; $ok = $false } else { "OK    the desktop shortcut is gone" }
+          if (-not $ok) { exit 1 }

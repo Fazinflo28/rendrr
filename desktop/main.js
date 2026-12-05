@@ -54,10 +54,25 @@ app.setAsDefaultProtocolClient("rendrr");
 let pendingLink = null; // a link that opened the app before it was ready
 let quitting = false; // Quit (Cmd+Q): windows close for real
 app.on("before-quit", () => { quitting = true; });
+// The install check on GitHub (RENDRR_LINK_OUT): each login link Windows hands the app is written down, then the page
+// it opened (its address and words), so the check sees the browser's rendrr:// link reach the app, started or not.
+const LINK_OUT = process.env.RENDRR_LINK_OUT;
+function noteLink(target, how) {
+  if (!LINK_OUT) return;
+  const add = (o) => { try { fs.appendFileSync(LINK_OUT, JSON.stringify(o) + "\n"); } catch { /* ignore */ } };
+  add({ target, how });
+  app.whenReady().then(() => setTimeout(async () => {
+    const w = liveWindows().find((x) => x.webContents.getURL().includes("/desktop-login")) || liveWindows()[0];
+    if (!w) return add({ page: null });
+    const text = await w.webContents.executeJavaScript("document.body ? document.body.innerText.slice(0, 400) : ''").catch(() => "");
+    add({ page: w.webContents.getURL(), text, windows: liveWindows().length });
+  }, 15000));
+}
 function openAuthLink(url) {
   const grant = authGrant(url);
   if (!grant) return;
   const target = new URL("/desktop-login?grant=" + encodeURIComponent(grant), START_URL).toString();
+  noteLink(target, app.isReady() ? "running" : "started");
   if (!app.isReady()) { pendingLink = target; return; }
   const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && linkKind(x.webContents.getURL()) !== "auth");
   if (!w) { createWindow(target); return; }
