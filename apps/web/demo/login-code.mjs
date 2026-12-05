@@ -28,7 +28,7 @@ for (const [tag, w, h, mobile] of [["desktop", 1440, 900, false], ["phone", 390,
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(base + "/login"); await page.locator("#email").waitFor(); await sleep(900);
-  check(/Get started ?with Rendrr/.test(await text(page, ".lg-in h3")), `${tag}: the heading is "Get started with Rendrr" (${await text(page, ".lg-in h3")})`);
+  check((await text(page, ".lg-in h3")) === "Rendrr" && (await page.locator(".lg-icon").count()) === 1, `${tag}: the heading is the Rendrr icon and word, as on the Download page`);
   check(await page.locator("#google").isVisible() && /or continue with email/.test(await text(page, ".lg-or")) && /7 days free, no card needed/.test(await text(page, ".lg-free")), `${tag}: Google, the email divider and the free line show`);
   check((await page.locator(".lg-media").isVisible()) === !mobile, `${tag}: the 9:16 scenes ${mobile ? "are hidden" : "show"}`);
   check((await page.locator("#password").count()) === 0, `${tag}: no password field`);
