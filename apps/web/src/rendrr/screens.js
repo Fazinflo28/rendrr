@@ -28,7 +28,7 @@ const isReal = (u) => typeof u === "string" && u !== "" && !u.includes("data-moc
 // A style pack preview is always a sample (it has no file), so it stays a black frame.
 const SAMPLE_BLACK = true;
 
-/* ---------- login, as in the mock (artifact "#/login"): a box over the blurred page. Left, a tall 9:16 scene that
+/* ---------- login, as in the mock (artifact "#/login"): a box over the blurred page. Left, a square scene that
    cross-fades every 5 s with one feature's title and line; right, "Get started with Rendrr": Google (the browser
    login in the desktop app), or an email that gets a 6 digit code. Phones: the form alone. ---------- */
 const LOGIN_SLIDES = [["s1", "Auto captions", "Words pop on the beat, right where they are spoken."], ["s5", "B-roll on the words", "Clips land on the exact word, never a flash between them."],
