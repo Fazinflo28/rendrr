@@ -87,7 +87,7 @@ function LoginPage({ onClose, after }) {
       <div class="lg-form">
         <button type="button" class="lg-x" id="login-close" aria-label="Close" onClick=${onClose}><${Icon} name="x" size="16" /></button>
         <div class=${"lg-in" + (step === 2 ? " is-code" : "")}>
-          <h3>Get started<br />with <span class="lg-brand"><img class="lg-logo" src="/brand/rendrr-icon-128.webp" alt="" width="30" height="30" decoding="async" />Rendrr</span></h3>
+          <h3 class="lg-brand"><img class="lg-icon" src="/brand/rendrr-icon.webp" alt="" width="64" height="64" decoding="async" /><span class="lg-word">Rendrr</span></h3>
           ${step === 1 ? html`<form class="lg-step" novalidate onSubmit=${(e) => { e.preventDefault(); sendCode(); }}>
             ${inApp ? html`<button type="button" class="lg-prov" id="browser-login" disabled=${busy} onClick=${browserLogin}><${Icon} name="globe" size="18" />Log in with your browser</button>
               ${bl?.link && html`<p class="lg-note" id="browser-login-wait">Click <b>Allow</b> in your browser. Rendrr logs in here by itself.<br />Browser did not open? <a href="#" id="browser-login-copy" onClick=${(e) => { e.preventDefault(); copyText(bl.link, toast); }}>Copy the link</a> and paste it into your browser.</p>`}
