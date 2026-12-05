@@ -16,6 +16,7 @@ import { blendFilter, blendText, type BlendMode } from "./blend";
 import { buildStyledAss, captionStyleOf, isMatted, layoutCaptions, styleText, textMatteAss, textPreset, type Card, type CaptionStyle, type StyledCaption, type TextAnim, type TextLayer, type TextStyle } from "./captions";
 import { backgroundScale, backgroundSigma, backgroundText, cardBorderPicture, cardLookText, cardShadowPicture, gradientPicture, hasCard, masksWithCard, patternPicture, ppm, SHADOW_DEFAULTS, type CardLook, type Pattern } from "./cardLook";
 import { adjustText, areaAt, areaPicture, firstKeyAt, buildLut, lutSizeFor, VIGNETTE_AREA, matteBlocks, moving, MATTE_BLOCK, skinActive, skinChromaExpr, skinParams, skinText, SKIN_TONE, subjectText, type Skin, type SkinParams, type Subject, chromaKeyText, cubeText, effectPx, effectsText, gradeFn, gradeIsActive, gradeText, hashOf, hdrLut, hexRgb, maskPicture, masksText, pgm, sdrToHdr, sharpenKernel, spillType, type Area, type ChromaKey, type ClipLook, type Effect, type Grade, type HdrTransfer, type Lut, type Mask } from "./look";
+import { sumExpr } from "./exprSum";
 
 export type RenderKind = "preview" | "final";
 export type SourceInfo = { width: number; height: number; fps: number; seconds: number; hasAudio: boolean; hdr?: boolean; transfer?: HdrTransfer };
@@ -1265,7 +1266,7 @@ export function zoomExpr(zooms: ZoomOp[]): string {
     const ramp = Math.min(0.12, (z.end - z.start) / 3).toFixed(3);
     return `if(between(t,${n3(z.start)},${n3(z.end)}),${s}*min(1,(t-${n3(z.start)})/${ramp})*min(1,(${n3(z.end)}-t)/${ramp}),0)`;
   });
-  return `min(2,1+${terms.join("+")})`;
+  return `min(2,1+${sumExpr(terms)})`;
 }
 /** zoomExpr's value at edit time t (the check uses it to place the face on screen). */
 export function zoomAt(zooms: ZoomOp[], t: number): number {
@@ -2435,7 +2436,7 @@ function overlays(plan: RenderPlan, files: PlanFiles, g: string[], inputs: strin
     v = "vtb";
   }
   if (person) {
-    const on = plan.person!.windows.map((w) => `between(t,${n6(w.start)},${n6(w.end - 0.5 / FPS)})`).join("+");
+    const on = sumExpr(plan.person!.windows.map((w) => `between(t,${n6(w.start)},${n6(w.end - 0.5 / FPS)})`));
     g.push(`[${v}][${person}]overlay=enable='${on}':format=auto${plan.hdr ? `,format=${cc.PF}` : ""}[vpl]`);
     v = "vpl";
   }

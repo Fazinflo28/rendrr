@@ -5,6 +5,7 @@
 //   speed ramps  steps of at most 0.2 s of edit, each at one speed
 //   transitions  where each side is and how opaque, at each moment of the window
 import { z } from "zod";
+import { sumExpr } from "./exprSum";
 
 const unit = z.number().min(0).max(1);
 export const EASES = ["linear", "in", "out", "in-out"] as const;
@@ -170,7 +171,7 @@ export function trackExpr(pts: Track, tv = "t"): string {
     const dt = r6(b.t - a.t);
     terms.push(dt <= 0 ? `${n(dv)}*gte(${tv},${n(a.t)})` : `${n(dv)}*clip((${tv}-${n(a.t)})/${n(dt)},0,1)`);
   }
-  return terms.length === 1 ? terms[0] : `(${terms.join("+")})`;
+  return terms.length === 1 ? terms[0] : `(${sumExpr(terms)})`;
 }
 
 export type KeyTracks = Partial<Record<KeyProp, Track>>;
