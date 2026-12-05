@@ -175,6 +175,21 @@ export const api: any = {
     codeEmail = email.trim();
     return { sent: true };
   },
+  // The login box's email: a 6 digit code that logs in an existing account, or opens a new one when sign ups are open
+  // to this email (the invite list, /auth/signup-check). Not invited: an existing account still gets its code.
+  sendEmailCode: async (email: string) => {
+    const e = (email || "").trim();
+    if (!e) throw fail("Enter your email to continue.");
+    let mayCreate = true;
+    try { await post("/auth/signup-check", { email: e }, { auth: false }); } catch { mayCreate = false; }
+    const { error } = await supa().auth.signInWithOtp({ email: e, options: { shouldCreateUser: mayCreate, emailRedirectTo: here() + "/auth/callback" } });
+    if (error) {
+      if (!mayCreate && /signups? not allowed|not found|user/i.test(error.message || "")) throw fail("Sign ups are invite only for now. Use the email you were invited with.", "invite-only");
+      throw sbFail(error, "We could not send a code. Try again.", "code");
+    }
+    codeEmail = e;
+    return { sent: true };
+  },
   loginWithCode: async (code: string) => {
     if (!codeEmail) throw fail("Ask for a code first.");
     const token = String(code || "").replace(/\s+/g, "");

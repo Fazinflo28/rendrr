@@ -12,7 +12,7 @@ import { api } from "./api";
 import { BrandLogo } from "./brandLogos";
 import { DropboxPanel, GooglePhotosPanel, LinkPanel } from "./cloudSources";
 import { StockPanel, StockConnections } from "./stock";
-import { AppIcon } from "./logo";
+import { AppIcon, Mark } from "./logo";
 import { Breakdown } from "./breakdown";
 import { CREATORS, CR_SAMPLES, CreatorAv, CreatorCard, CreatorRefCard } from "./launch";
 import { McpShowcase } from "./mcp";
@@ -28,24 +28,26 @@ const isReal = (u) => typeof u === "string" && u !== "" && !u.includes("data-moc
 // A style pack preview is always a sample (it has no file), so it stays a black frame.
 const SAMPLE_BLACK = true;
 
-/* ---------- login: a centred box over Explore (a tall 9:16 sample video on the left with just its title and one line,
-   the form on the right). Phones: the form alone, in the middle of the screen. ---------- */
-const SHOWCASE = [["s1", "TALKING HEAD", "Punchy cuts, big captions, zero dead air", "Talking"], ["s3", "LUXURY REEL", "Slow, cinematic, lets the footage breathe", "Luxury"], ["s6", "KINETIC TYPE", "Words that move with the voice", "Kinetic"], ["s17", "BRAINROT", "Stacked, fast, built for the scroll", "Brainrot"]];
-const SOCIAL_ICON = { google: "M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.4Z M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z M6.4 14a6 6 0 0 1 0-3.9V7.5H3.1a10 10 0 0 0 0 9L6.4 14Z M12 5.9c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 0 0 3.1 7.5L6.4 10c.8-2.3 3-4.1 5.6-4.1Z" };
-function LoginPage({ onClose, after, initialMode = "login" }) {
+/* ---------- login, as in the mock (artifact "#/login"): a box over the blurred page. Left, a tall 9:16 scene that
+   cross-fades every 5 s with one feature's title and line; right, "Get started with Rendrr": Google (the browser
+   login in the desktop app), or an email that gets a 6 digit code. Phones: the form alone. ---------- */
+const LOGIN_SLIDES = [["s1", "Auto captions", "Words pop on the beat, right where they are spoken."], ["s5", "B-roll on the words", "Clips land on the exact word, never a flash between them."],
+  ["s3", "Match a look", "Grade every clip from one photo you like."], ["s6", "One video, ten shorts", "Long talks cut into clips with speaker switches."]];
+const G_LOGO = html`<svg class="g-logo" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>`;
+const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
+function LoginPage({ onClose, after }) {
   const { setUser } = useApp();
-  const [mode, setMode] = useState(initialMode); // login | signup | reset | code (log in with a code from email)
-  const [email, setEmail] = useState(""); const [pw, setPw] = useState(""); const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState(null); const [sent, setSent] = useState(false); const [slide, setSlide] = useState(0);
-  const [code, setCode] = useState(""); const [newPw, setNewPw] = useState("");
-  const sq = useAsync(() => api.listStyles(), []);
-  // In the Mac app Google refuses to sign in, so the app logs in through the browser (api.startBrowserLogin).
-  // Its answer shows right under the button: waiting (with the link to copy if no browser opened), too old an app, or an error.
+  const [step, setStep] = useState(1); // 1: Google or email; 2: the 6 digit code
+  const [email, setEmail] = useState(""); const [otp, setOtp] = useState(["", "", "", "", "", ""]);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(null); const [slide, setSlide] = useState(0); const [left, setLeft] = useState(0);
+  const boxes = useRef([]);
+  // In the desktop app Google refuses to sign in, so the app logs in through the browser (api.startBrowserLogin).
   const inApp = !!api.desktopApp(); const [bl, setBl] = useState(null); const toast = useToast();
   const browserLogin = async () => { setErr(null); setBl(null); try { setBl({ link: (await api.startBrowserLogin()).link }); } catch (e) { setBl(e.code === "desktop-old" ? { old: true } : { error: e.message }); } };
   useEffect(() => { const k = (e) => e.key === "Escape" && onClose?.(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
-  useEffect(() => { const t = setInterval(() => setSlide((i) => (i + 1) % SHOWCASE.length), 4000); return () => clearInterval(t); }, []);
-  // The box sits in the middle of the real screen: the scrim is inside #root's 80% zoom, so it is measured from the
+  useEffect(() => { const t = setInterval(() => setSlide((i) => (i + 1) % LOGIN_SLIDES.length), 5000); return () => clearInterval(t); }, []);
+  useEffect(() => { if (left <= 0) return; const t = setTimeout(() => setLeft(left - 1), 1000); return () => clearTimeout(t); }, [left]);
+  // The box sits in the middle of the real screen: the scrim is inside #root's zoom, so it is measured from the
   // visible viewport (the keyboard's room on a phone) into top, height and --vvh, as Modal does.
   const scrim = useRef(null);
   useEffect(() => {
@@ -56,49 +58,60 @@ function LoginPage({ onClose, after, initialMode = "login" }) {
     fit(); vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
     return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
   }, []);
-  // Reset: the email's link, or its code with a new password (which also logs you in).
-  const to = (m) => { setMode(m); setErr(null); setSent(false); setCode(""); };
-  const run = async (fn, done) => { setBusy(true); setErr(null); try { const u = await fn(); if ((mode === "reset" || mode === "code") && !done) setSent(true); else { setUser(u); if (after) after(u); else onClose?.(); } } catch (e) { setErr(e.message); } finally { setBusy(false); } };
-  const submit = (e) => { e.preventDefault(); if (mode === "reset") return sent ? run(() => api.completeReset(code, newPw), true) : run(() => api.sendReset(email));
-    if (mode === "code") return sent ? run(() => api.loginWithCode(code), true) : run(() => api.sendLoginCode(email)); run(() => (mode === "login" ? api.login(email, pw) : api.signup(name, email, pw))); };
-  const title = mode === "login" ? "Welcome back" : mode === "signup" ? "Welcome to Rendrr" : mode === "code" ? "Log in with a code" : "Reset your password";
-  const inForm = mode === "login" || mode === "signup"; // Google, the app's browser login and the password
-  const social = (label, icon) => html`<${Btn} kind="secondary" type="button" id=${icon === "google" ? "google" : undefined} disabled=${busy} onClick=${() => run(() => api.loginWithGoogle())}>${icon === "google" ? html`<svg class="g-logo" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>` : html`<svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d=${SOCIAL_ICON[icon]} /></svg>`}${label}<//>`;
-  const sc = SHOWCASE[slide]; const st = sq.data?.find((x) => x.id === sc[0]);
+  const done = (u) => { setUser(u); if (after) after(u); else onClose?.(); };
+  const sendCode = async () => {
+    if (!validEmail(email)) return setErr("Enter your email to continue.");
+    setBusy(true); setErr(null);
+    try { await api.sendEmailCode(email); setStep(2); setOtp(["", "", "", "", "", ""]); setLeft(30); setTimeout(() => boxes.current[0]?.focus(), 50); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const verify = async (digits) => {
+    setBusy(true); setErr(null);
+    try { done(await api.loginWithCode(digits)); } catch (e) { setErr(e.message); setOtp(["", "", "", "", "", ""]); boxes.current[0]?.focus(); } finally { setBusy(false); }
+  };
+  const putDigits = (at, text) => {
+    const d = text.replace(/\D/g, "").slice(0, 6 - at).split("");
+    if (!d.length) { const n = [...otp]; n[at] = ""; setOtp(n); return; }
+    const n = [...otp]; d.forEach((c, i) => { n[at + i] = c; }); setOtp(n);
+    const next = Math.min(at + d.length, 5); boxes.current[next]?.focus();
+    if (n.every((c) => c)) verify(n.join(""));
+  };
+  const s = LOGIN_SLIDES[slide];
   return html`<div class="scrim login-scrim" ref=${scrim} onMouseDown=${(e) => e.target === e.currentTarget && onClose?.()}>
-    <div class="hmodal login" role="dialog" aria-modal="true" aria-label=${title}>
-      <div class="hshow" aria-hidden="true">
-        ${st && html`<${StyleVideo} key=${st.id} s=${st} ori="9:16" className="fill" />`}
-        <div class="hshade" />
-        <div class="htext" key=${sc[0]}><h2>${sc[1]}</h2><p>${sc[2]}</p></div>
+    <div class="lg-auth" role="dialog" aria-modal="true" aria-label="Get started with Rendrr">
+      <div class="lg-media" aria-hidden="true">
+        ${LOGIN_SLIDES.map((x, i) => html`<div class=${"lg-slide" + (i === slide ? " on" : "")} key=${x[0]}><div class=${"lg-ph " + x[0]} /></div>`)}
+        <div class="lg-shade" />
+        <div class="lg-copy" key=${s[0]}><h3>${s[1]}</h3><p>${s[2]}</p></div>
       </div>
-      <form class="hform" onSubmit=${submit} novalidate>
-        <${Btn} kind="quiet" icon="x" id="login-close" aria-label="Close" type="button" onClick=${onClose} style="position:absolute;top:14px;right:14px;width:36px" />
-        <div class="logo" style="padding:0;margin:0 auto 8px;justify-content:center"><${AppIcon} size=${56} /></div>
-        <h1 class="t-title" style="text-align:center;font-size:28px;line-height:34px">${title}</h1>
-        <p class="muted" style="text-align:center;margin-bottom:6px">${mode === "login" ? html`Log in and keep editing. New here? <a href="#" onClick=${(e) => { e.preventDefault(); setMode("signup"); setErr(null); }}>Sign up</a>.` : mode === "signup" ? html`Sign up and edit for free. <a href="#" onClick=${(e) => { e.preventDefault(); setMode("login"); setErr(null); }}>Back to log in</a>` : html`${mode === "code" ? "We email you a code. No password needed. " : ""}<a href="#" id="back-to-login" onClick=${(e) => { e.preventDefault(); to("login"); }}>Back to log in</a>`}</p>
-        ${inForm && html`
-          ${mode === "signup" && html`<div class="hpromo"><${Icon} name="spark" size="16" /> Sign up with work email and get 3 free renders</div>`}
-          ${inApp ? html`<${Btn} kind="secondary" type="button" icon="globe" id="browser-login" disabled=${busy} onClick=${browserLogin}>Log in with your browser<//>
-            ${bl?.link && html`<p class="bl-note" id="browser-login-wait">Click <b>Allow</b> in your browser. Rendrr logs in here by itself.<br />Browser did not open? <a href="#" id="browser-login-copy" onClick=${(e) => { e.preventDefault(); copyText(bl.link, toast); }}>Copy the link</a> and paste it into your browser.</p>`}
-            ${bl?.old && html`<p class="bl-note bad" role="alert" id="browser-login-old">This Rendrr app is too old to log in with your browser. <a href="https://github.com/Fazinflo28/rendrr/releases/latest" target="_blank" rel="noopener noreferrer">Download the new app</a>, drag it into Applications and choose Replace. Or log in with email below.</p>`}
-            ${bl?.error && html`<p class="bl-note bad" role="alert" id="browser-login-error">${bl.error}</p>`}`
-            : social("Continue with Google", "google")}
-          <div class="or">or</div>`}
-        ${mode === "signup" && html`<${Field} label="Name" id="name"><input id="name" class="input" value=${name} onInput=${(e) => setName(e.target.value)} placeholder="Ronnii K" /><//>`}
-        <${Field} label="Work email" id="email"><input id="email" class="input" type="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="name@company.com" autocomplete="email" /><//>
-        ${inForm && html`<${Field} label="Password" id="password" hint=${mode === "login" ? html`<a href="#" onClick=${(e) => { e.preventDefault(); setMode("reset"); setErr(null); }}>Forgot password?</a>` : null}><input id="password" class="input" type="password" value=${pw} onInput=${(e) => setPw(e.target.value)} placeholder="••••••••" autocomplete="current-password" /><//>`}
-        ${mode === "login" && api.codeLogin && html`<button type="button" class="dlink t-small" id="code-login" style="justify-self:start;padding-left:4px" onClick=${() => to("code")}>Log in with a code from email instead</button>`}
-        ${err && html`<p role="alert" class="t-small" style="padding-left:4px">${err}</p>`}
-        ${sent && mode === "code" && html`<div class="card flat" id="code-sent"><b>Check your inbox.</b><p class="muted t-small">We sent a code to ${email}. Type it below, or open the link in the email on this device.</p></div>
-        <${Field} label="Code" id="login-code"><input id="login-code" class="input" value=${code} onInput=${(e) => setCode(e.target.value)} placeholder="123456" autocomplete="one-time-code" inputmode="numeric" autoFocus /><//>
-        <p class="t-small muted" style="padding-left:4px">No email? Check spam, or <a href="#" id="code-resend" onClick=${(e) => { e.preventDefault(); setSent(false); run(() => api.sendLoginCode(email)); }}>send a new code</a>.</p>`}
-        ${sent && mode === "reset" && html`<div class="card flat"><b>Check your inbox.</b><p class="muted t-small">We sent an email to ${email}. Open its link to set a new password, or type its code below with your new password.</p></div>
-        <${Field} label="Code" id="reset-code"><input id="reset-code" class="input" value=${code} onInput=${(e) => setCode(e.target.value)} placeholder="123456" autocomplete="one-time-code" inputmode="numeric" /><//>
-        <${Field} label="New password" id="new-password"><input id="new-password" class="input" type="password" value=${newPw} onInput=${(e) => setNewPw(e.target.value)} placeholder="••••••••" autocomplete="new-password" /><//>`}
-        <${Btn} type="submit" id="submit" disabled=${busy}>${busy ? "One moment…" : mode === "reset" ? (sent ? "Set new password" : "Send reset code") : mode === "code" ? (sent ? "Log in" : "Email me a code") : "Continue"}<//>
-        <p class="t-small muted" style="text-align:center;margin-top:4px">By continuing you agree to our <a href="#" onClick=${(e) => e.preventDefault()}>Terms</a> and <a href="#" onClick=${(e) => e.preventDefault()}>Privacy Policy</a>.</p>
-      </form>
+      <div class="lg-form">
+        <button type="button" class="lg-x" id="login-close" aria-label="Close" onClick=${onClose}><${Icon} name="x" size="16" /></button>
+        <div class=${"lg-in" + (step === 2 ? " is-code" : "")}>
+          <h3>Get started<br />with <span class="lg-brand"><span class="lg-logo"><${Mark} size=${18} color="#0b0c0e" /></span>Rendrr</span></h3>
+          ${step === 1 ? html`<form class="lg-step" novalidate onSubmit=${(e) => { e.preventDefault(); sendCode(); }}>
+            ${inApp ? html`<button type="button" class="lg-prov" id="browser-login" disabled=${busy} onClick=${browserLogin}><${Icon} name="globe" size="18" />Log in with your browser</button>
+              ${bl?.link && html`<p class="lg-note" id="browser-login-wait">Click <b>Allow</b> in your browser. Rendrr logs in here by itself.<br />Browser did not open? <a href="#" id="browser-login-copy" onClick=${(e) => { e.preventDefault(); copyText(bl.link, toast); }}>Copy the link</a> and paste it into your browser.</p>`}
+              ${bl?.old && html`<p class="lg-note bad" role="alert" id="browser-login-old">This Rendrr app is too old to log in with your browser. <a href="https://github.com/Fazinflo28/rendrr/releases/latest" target="_blank" rel="noopener noreferrer">Download the new app</a>, or log in with email below.</p>`}
+              ${bl?.error && html`<p class="lg-note bad" role="alert" id="browser-login-error">${bl.error}</p>`}`
+            : html`<button type="button" class="lg-prov" id="google" disabled=${busy} onClick=${() => { setErr(null); api.loginWithGoogle().catch((e) => setErr(e.message)); }}>${G_LOGO}Continue with Google</button>`}
+            <div class="lg-or">or continue with email</div>
+            <div class="lg-email"><svg class="lg-at" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg><input class="lg-inp" id="email" type="email" placeholder="Email" autocomplete="email" value=${email} onInput=${(e) => { setEmail(e.target.value); setErr(null); }} /></div>
+            <div class=${"lg-go" + (validEmail(email) ? " show" : "")}><button type="submit" class="lg-btn" id="submit" disabled=${busy || !validEmail(email)}>${busy ? "One moment…" : "Continue"}</button></div>
+            ${err && html`<p class="lg-note bad" role="alert">${err}</p>`}
+            <div class="lg-free"><${Icon} name="spark" size="15" />7 days free, no card needed</div>
+          </form>` : html`<div class="lg-step">
+            <p class="lg-sent">We sent a 6 digit code to <b>${email.trim()}</b></p>
+            <div class="lg-otp" id="login-code">${otp.map((c, i) => html`<input key=${i} ref=${(el) => { boxes.current[i] = el; }} inputmode="numeric" autocomplete=${i === 0 ? "one-time-code" : "off"} maxlength="6" aria-label=${"Digit " + (i + 1)} value=${c} disabled=${busy}
+              onInput=${(e) => putDigits(i, e.target.value)} onPaste=${(e) => { e.preventDefault(); putDigits(0, e.clipboardData.getData("text")); }}
+              onKeyDown=${(e) => { if (e.key === "Backspace" && !otp[i] && i > 0) { const n = [...otp]; n[i - 1] = ""; setOtp(n); boxes.current[i - 1]?.focus(); } }} />`)}</div>
+            ${err && html`<p class="lg-note bad" role="alert">${err}</p>`}
+            ${left > 0 ? html`<span class="lg-resend">Resend code in <b>0:${String(left).padStart(2, "0")}</b></span>`
+              : html`<button type="button" class="lg-resend link" id="code-resend" disabled=${busy} onClick=${sendCode}>Resend code</button>`}
+            <button type="button" class="lg-ghost" id="back-to-login" onClick=${() => { setStep(1); setErr(null); }}>Use another email</button>
+          </div>`}
+          <p class="lg-terms">By continuing, you agree to the <a href="#" onClick=${(e) => e.preventDefault()}>Terms of Use</a> and <a href="#" onClick=${(e) => e.preventDefault()}>Privacy Policy</a>.</p>
+        </div>
+      </div>
     </div>
   </div>`;
 }
