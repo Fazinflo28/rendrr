@@ -1,3 +1,4 @@
+import { plainRenderError } from "@rendrr/shared";
 // Samples (render_samples): a few frames and short clips of an edit, rendered on their own (the worker's sample kind)
 // and shown in the chat's Rendrr app as a storyboard. The user asks for changes on each one: those are comments on the
 // sample render at the sample's edit time, so get_comments and get_samples read them.
@@ -85,7 +86,7 @@ export async function samplesView(userId: string, renderId: string): Promise<App
   return {
     renderId: r.id, project: { id: p.id, name: p.name, aspect: p.aspect, version: p.currentVersion, editorUrl: WEB() ? `${WEB()}/editor/${p.id}` : null },
     version: r.version, status, percent: r.status === "done" ? 100 : Math.round(st?.percent ?? 0), step: st ? st.steps[st.step] ?? null : null, etaSec: st?.etaSec ?? null,
-    error: r.status === "failed" ? r.error || "The samples did not render." : null,
+    error: r.status === "failed" ? plainRenderError(r.error) || "The samples did not render." : null,
     width: sp.width ?? null, height: sp.height ?? null, items, comments, ...(board ? { board } : {}),
   };
 }

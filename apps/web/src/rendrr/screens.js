@@ -385,20 +385,37 @@ function FolderNameModal({ folder, parent, onClose, onSaved }) {
     ${err && html`<p role="alert" class="t-small" id="folder-error">${err}</p>`}
   <//>`;
 }
+function VideoNameModal({ video, onClose, onSaved }) {
+  const [name, setName] = useState(video.name || ""); const [busy, setBusy] = useState(false); const [err, setErr] = useState(null);
+  const save = async () => { setBusy(true); setErr(null); try { await api.renameAsset(video.still ? "image" : "video", video.id, name); onSaved(name.trim()); } catch (e) { setErr(e.message); setBusy(false); } };
+  return html`<${Modal} title=${video.still ? "Rename picture" : "Rename video"} onClose=${onClose}
+    footer=${html`<${Btn} kind="ghost" onClick=${onClose}>Cancel<//><${Btn} id="video-rename-save" disabled=${busy || !name.trim()} onClick=${save}>${busy ? "Saving…" : "Rename"}<//>`}>
+    <${Field} label="Name" id="video-name-input"><input id="video-name-input" class="input" value=${name} maxlength="200" autofocus onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && name.trim() && !busy) save(); }} /><//>
+    ${err && html`<p role="alert" class="t-small">${err}</p>`}
+  <//>`;
+}
 // Where videos go: every folder as a tree (a folder's folders under it, indented).
 const FolderRows = ({ folders, here, disabled, onPick, skip = new Set() }) => {
   const tops = folders.filter((f) => !f.parentId || !folders.some((x) => x.id === f.parentId)).sort(byName);
   return tops.flatMap((t) => subtreeOf(folders, t)).filter((f) => !skip.has(f.id)).map((f) => html`<button key=${f.id} class=${"lfrow" + (here === f.id ? " on" : "")} data-move-to=${f.id} style=${{ paddingLeft: 12 + (depthOf(f) - 1) * 18 + "px" }} disabled=${disabled || here === f.id} onClick=${() => onPick(f)}><${Icon} name="folder" size="16" /><span class="grow">${f.name}</span><span class="t-small muted">${here === f.id ? "Here now" : fcount(f)}</span></button>`);
 };
-function MoveToFolderModal({ videos, folders, onClose, onMoved, into }) {
+// Videos, and folders picked with them (never into themselves or a folder inside them), into one folder.
+function MoveToFolderModal({ videos, folders, onClose, onMoved, into, moving = [] }) {
   const toast = useToast(); const [busy, setBusy] = useState(false); const [name, setName] = useState("");
-  const where = videos.length === 1 ? videos[0].libraryFolderId || null : undefined;
-  const move = async (f) => { setBusy(true); try { await api.moveVideos(videos.map((v) => v.id), f ? f.id : null); onMoved(f); } catch (e) { toast(e.message); setBusy(false); } };
+  const where = videos.length === 1 && !moving.length ? videos[0].libraryFolderId || null : undefined;
+  const skip = new Set(moving.flatMap((f) => subtreeOf(folders, f).map((x) => x.id)));
+  const go = async (f) => {
+    if (videos.length) await api.moveVideos(videos.map((v) => v.id), f ? f.id : null);
+    for (const m of moving) if ((m.parentId || null) !== (f ? f.id : null)) await api.moveLibraryFolder(m.id, f ? f.id : null);
+  };
+  const move = async (f) => { setBusy(true); try { await go(f); onMoved(f); } catch (e) { toast(e.message); setBusy(false); } };
   // A new folder goes where the user is (inside the open folder), like a file manager.
-  const makeAndMove = async () => { setBusy(true); try { const f = await api.createLibraryFolder(name, into?.id); await api.moveVideos(videos.map((v) => v.id), f.id); onMoved(f); } catch (e) { toast(e.message); setBusy(false); } };
-  return html`<${Modal} title=${videos.length === 1 ? "Move " + videos[0].name : "Move " + videos.length + " videos"} sub="Pick the folder they go in." onClose=${onClose}>
+  const makeAndMove = async () => { setBusy(true); try { const f = await api.createLibraryFolder(name, into?.id); await go(f); onMoved(f); } catch (e) { toast(e.message); setBusy(false); } };
+  const n = videos.length + moving.length;
+  const title = n === 1 ? "Move " + (videos[0] || moving[0]).name : "Move " + (moving.length ? n + " items" : n + " videos");
+  return html`<${Modal} title=${title} sub="Pick the folder they go in." onClose=${onClose}>
     <div class="col" id="move-list" style="gap:6px">
-      <${FolderRows} folders=${folders} here=${where} disabled=${busy} onPick=${move} />
+      <${FolderRows} folders=${folders} here=${where} disabled=${busy} onPick=${move} skip=${skip} />
       <button class=${"lfrow" + (where === null ? " on" : "")} id="move-out" disabled=${busy || where === null} onClick=${() => move(null)}><${Icon} name="library" size="16" /><span class="grow">No folder</span><span class="t-small muted">Loose in the Library</span></button>
     </div>
     <div class="row" style="gap:8px;margin-top:12px"><input id="move-new-name" class="input" placeholder=${into ? "New folder in " + into.name : "New folder name"} maxlength="80" value=${name} onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && name.trim() && !busy) makeAndMove(); }} /><${Btn} id="move-new" icon="plus" disabled=${busy || !name.trim()} onClick=${makeAndMove}>Make and move<//></div>
@@ -429,7 +446,7 @@ function LibraryPage({ embedded = false, only = null } = {}) {
   // Library folders: videos of one kind kept together. The open folder is remembered for this tab.
   const fq = useAsync(() => api.listLibraryFolders(), []);
   const [openF, setOpenF] = useState(() => { try { return sessionStorage.getItem("rendrr:libfolder") || null; } catch { return null; } });
-  const openFolder = (id) => { setOpenF(id); setPick([]); try { if (id) sessionStorage.setItem("rendrr:libfolder", id); else sessionStorage.removeItem("rendrr:libfolder"); } catch { /* private window */ } };
+  const openFolder = (id) => { setOpenF(id); setPick([]); setPickF([]); try { if (id) sessionStorage.setItem("rendrr:libfolder", id); else sessionStorage.removeItem("rendrr:libfolder"); } catch { /* private window */ } };
   const folders = fq.data || []; const cur = openF ? folders.find((f) => f.id === openF) || null : null;
   const folderIds = new Set(folders.map((f) => f.id)); const folderName = (id) => { const f = folders.find((x) => x.id === id); return f && (f.path || f.name); };
   // The folders shown as cards: those inside the open folder, or at the top.
@@ -490,14 +507,33 @@ function LibraryPage({ embedded = false, only = null } = {}) {
     setFolderEdit({ ids: use.map((v) => v.id), name: cur.name, sub: left.length ? `Left out (not ready, or a reference): ${left.map((v) => v.name).join(", ")}` : null });
   };
   const [filter, setFilter] = useState("All"); const [search, setSearch] = useState(""); const [over, setOver] = useState(false); const [reconnect, setReconnect] = useState(null); const [remove, setRemove] = useState(null);
-  // Select several videos (the parts of one video, in the order they play) and make one edit of them.
-  const [picking, setPicking] = useState(false); const [pick, setPick] = useState([]); const [np, setNp] = useState(false);
-  const togglePick = (v) => {
-    if (v.status !== "ready") { toast(`"${v.name}" is not ready yet. Wait until it finishes processing.`); return; }
-    if (v.kind === "reference") { toast("A reference is a style to copy, not footage. Mark it as footage on its page to edit it."); return; }
+  // Selection: the tick on a card (or Cmd/Ctrl-click, Shift-click for a run) selects videos and folders; then a click
+  // on any card adds or removes it. The bar moves or deletes them all, or makes one edit of the videos in the order
+  // they were picked (the parts of one video).
+  const [pick, setPick] = useState([]); const [pickF, setPickF] = useState([]); const [np, setNp] = useState(false);
+  const [rename, setRename] = useState(null); const [delMany, setDelMany] = useState(null);
+  const shown = useRef({ list: [], folders: [] }); const lastPick = useRef(null);
+  const picking = pick.length + pickF.length > 0;
+  const togglePick = (v, e) => {
+    if (e?.shiftKey && lastPick.current) {
+      const l = shown.current.list, a = l.findIndex((x) => x.id === lastPick.current), b = l.findIndex((x) => x.id === v.id);
+      if (a >= 0 && b >= 0) { const run = l.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.id); setPick((x) => [...x, ...run.filter((i) => !x.includes(i))]); lastPick.current = v.id; return; }
+    }
+    lastPick.current = v.id;
     setPick((x) => (x.includes(v.id) ? x.filter((i) => i !== v.id) : [...x, v.id]));
   };
-  const stopPicking = () => { setPicking(false); setPick([]); };
+  const toggleFolder = (f) => setPickF((x) => (x.includes(f.id) ? x.filter((i) => i !== f.id) : [...x, f.id]));
+  const stopPicking = () => { setPick([]); setPickF([]); lastPick.current = null; };
+  const pickedVideos = () => pick.map((id) => (q.data || []).find((v) => v.id === id)).filter(Boolean);
+  const pickedFolders = () => pickF.map((id) => folders.find((f) => f.id === id)).filter(Boolean);
+  const selectAll = () => { setPick(shown.current.list.map((v) => v.id)); setPickF(shown.current.folders.map((f) => f.id)); };
+  const editPicked = () => {
+    const vs = pickedVideos(), bad = vs.find((v) => v.status !== "ready" || v.kind === "reference");
+    if (bad) return toast(bad.kind === "reference" ? `"${bad.name}" is a reference: a style to copy, not footage.` : `"${bad.name}" is not ready yet.`);
+    setNp(true);
+  };
+  const deletePicked = () => { const fs = pickedFolders(); if (fs.length) setDelMany({ videos: pickedVideos(), folders: fs }); else toTrash(pickedVideos()).then(stopPicking); };
+  useEffect(() => { if (!picking) return; const k = (e) => { if (e.key === "Escape" && !document.querySelector(".modal")) stopPicking(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [picking]);
   useEffect(() => { const o = (e) => { if (typeof e.detail === "string") { openFolder(e.detail || null); setSearch(""); } fq.reload(); }; window.addEventListener("rendrr:openfolder", o); return () => window.removeEventListener("rendrr:openfolder", o); }, []);
   useEffect(() => { const k = () => { q.reload(); fq.reload(); }; window.addEventListener("rendrr:library", k); return () => window.removeEventListener("rendrr:library", k); }, []);
   // Local previews are made in this tab: if it goes away mid preview, they pause until the user comes back.
@@ -546,43 +582,67 @@ function LibraryPage({ embedded = false, only = null } = {}) {
       ${cur && html`<${Btn} kind="ghost" size="sm" icon="refresh" id="folder-resync" disabled=${resyncing} onClick=${resync}>${resyncing ? "Resyncing…" : "Resync"}<//>`}
       <${Btn} kind="ghost" size="sm" icon="folder" id="new-folder" onClick=${() => setNameModal({ parent: cur })}>New folder<//>
       ${cur && html`<${Btn} kind="ghost" size="sm" icon="plus" id="folder-add" onClick=${() => openAdd("footage", cur)}>Add videos<//>${folderMore}`}</div></div>`}
-    ${picking && html`<div class="bulk pickbar" id="pick-bar" role="region" aria-label="Selected videos"><span class="grow t-small">${pick.length ? html`<b id="pick-count">${pick.length} selected</b> · ${fmtLen(pick.reduce((a, id) => a + ((q.data || []).find((v) => v.id === id)?.seconds || 0), 0))} · they play in the order you picked them` : "Click videos in the order they play. A video filmed in parts becomes one edit."}</span>
-      ${pick.length > 0 && html`<${Btn} kind="ghost" size="sm" onClick=${() => setPick([])}>Clear<//><${Btn} kind="ghost" size="sm" icon="folder" id="pick-move" onClick=${() => setMoveOf(pick.map((id) => (q.data || []).find((v) => v.id === id)).filter(Boolean))}>Move to folder<//><${Btn} kind="ghost" size="sm" icon="trash" id="pick-delete" onClick=${() => toTrash(pick.map((id) => (q.data || []).find((v) => v.id === id)).filter(Boolean)).then(stopPicking)}>Delete<//>`}<${Btn} size="sm" icon="scissors" id="pick-make" disabled=${!pick.length} onClick=${() => setNp(true)}>${pick.length > 1 ? "Make one edit" : "Make an edit"}<//></div>`}
+    ${picking && html`<div class="bulk pickbar selbar" id="pick-bar" role="region" aria-label="Selected items">
+      <button class="selx" type="button" id="pick-clear" aria-label="Clear selection" title="Clear (Esc)" onClick=${stopPicking}><${Icon} name="x" size="16" /></button>
+      <b id="pick-count" class="t-small">${[pickF.length && `${pickF.length} ${pickF.length === 1 ? "folder" : "folders"}`, pick.length && `${pick.length} ${pick.length === 1 ? "video" : "videos"}`].filter(Boolean).join(", ")} selected</b>
+      ${pick.length > 0 && html`<span class="t-small muted selsum">${fmtLen(pickedVideos().reduce((a, v) => a + (v.seconds || 0), 0))}</span>`}
+      <button class="dlink t-small" type="button" id="pick-all" onClick=${selectAll}>Select all</button>
+      <span class="grow" />
+      <button class="btn sm b-quiet lt" type="button" id="pick-move" onClick=${() => setMoveOf({ videos: pickedVideos(), folders: pickedFolders() })}><${Icon} name="folder" size="15" />Move</button>
+      <button class="btn sm b-quiet lt" type="button" id="pick-delete" onClick=${deletePicked}><${Icon} name="trash" size="15" />Delete</button>
+      ${pick.length > 0 && !pickF.length && html`<button class="btn sm primary lt" type="button" id="pick-make" title="The videos play in the order you picked them" onClick=${editPicked}><${Icon} name="scissors" size="15" />${pick.length > 1 ? "Make one edit" : "Make an edit"}</button>`}
+    </div>`}
     <${Async} q=${fq.status === "loading" && q.status !== "error" ? { ...q, status: "loading" } : q} skeleton=${html`<${LibrarySkeleton} folders=${!!fq.data && childFolders.length > 0} />`} whenEmpty=${html`<div class=${"drop" + (over ? " over" : "")} id="drop" onClick=${openAdd}><div class="ico"><${Icon} name="plus" /></div><h2 class="t-heading">Add your first footage</h2><p class="muted">From Google Drive or your computer.</p><div class="row"><${Btn} onClick=${(e) => { e.stopPropagation(); openAdd(); }}>Add footage<//></div></div>`}>
       ${(videos) => {
         // In a folder: its videos in name order. At the top: the videos in no folder (a search looks in every folder).
         const here = (v) => (openF ? v.libraryFolderId === openF : !!search || !v.libraryFolderId || !folderIds.has(v.libraryFolderId));
         const list = videos.filter((v) => (only !== "videos" || !v.still) && here(v) && filt(v) && v.name.toLowerCase().includes(search.toLowerCase()));
         if (openF) list.sort(byName);
+        shown.current = { list, folders: search ? [] : childFolders };
         return html`<div class="col" style="gap:16px">
           ${!search && childFolders.length > 0 && html`<div class="col" id="lib-folders" style="gap:10px">
               <b class=${embedded ? "ax-lbl" : "t-label"}>Folders</b>
-              ${childFolders.length > 0 && html`<div class="lfgrid">${childFolders.map((f) => html`<button key=${f.id} class="lfcard" data-folder=${f.id} draggable="true" onClick=${() => openFolder(f.id)} aria-label=${"Open folder " + f.name}
+              ${childFolders.length > 0 && html`<div class="lfgrid">${childFolders.map((f) => { const on = pickF.includes(f.id); return html`<button key=${f.id} class=${"lfcard" + (on ? " picked" : "") + (picking ? " picking" : "")} data-folder=${f.id} draggable=${!picking} aria-pressed=${picking ? on : undefined} onClick=${(e) => (picking || e.metaKey || e.ctrlKey ? toggleFolder(f) : openFolder(f.id))} aria-label=${"Open folder " + f.name}
                   onDragStart=${(e) => { e.dataTransfer.setData("text/rendrr-folder", f.id); e.dataTransfer.effectAllowed = "move"; }}
                   onDragOver=${(e) => { const k = dragKinds(e); if (k.includes("text/rendrr-video") || k.includes("text/rendrr-folder")) { e.preventDefault(); e.currentTarget.classList.add("over"); } }} onDragLeave=${(e) => e.currentTarget.classList.remove("over")} onDrop=${dropOnFolder(f)}>
-                <span class="lfico">${FOLDER_SVG}${folderSources(f).slice(0, 1).map((x) => html`<span class="lfsrc" data-src=${x.key} title=${SRC_NAME[x.key]}>${srcMark(x.key, 12)}</span>`)}</span><span class="col" style="gap:2px;min-width:0"><b class="t-label lfname" title=${f.name}>${f.name}</b><span class="lfmeta muted" title=${fcount(f) + ((f.totalSeconds ?? f.seconds) ? " · " + fmtLen(f.totalSeconds ?? f.seconds) : "") + (folderSources(f).length ? " · " + folderSources(f).map((x) => SRC_NAME[x.key]).join(", ") : "")}>${fcount(f)}${(f.totalSeconds ?? f.seconds) ? " · " + fmtShort(f.totalSeconds ?? f.seconds) : ""}</span>${folderSources(f).length > 0 && html`<span class="lfsrcs" data-sources=${folderSources(f).map((x) => x.key).join(",")}>${folderSources(f).slice(0, 3).map((x) => html`<span class="lfs">${srcMark(x.key, 11)}${SRC_NAME[x.key]}</span>`)}${folderSources(f).length > 3 ? html`<span class="lfs">+${folderSources(f).length - 3}</span>` : null}</span>`}</span></button>`)}</div>`}
+                <span role="checkbox" tabindex="0" class=${"selchk lfchk" + (on ? " on" : "")} data-select-folder=${f.id} aria-checked=${on} aria-label=${"Select " + f.name} onClick=${(e) => { e.stopPropagation(); toggleFolder(f); }} onKeyDown=${(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); toggleFolder(f); } }}>${on && html`<${Icon} name="check" size="12" />`}</span><span class="lfico">${FOLDER_SVG}${folderSources(f).slice(0, 1).map((x) => html`<span class="lfsrc" data-src=${x.key} title=${SRC_NAME[x.key]}>${srcMark(x.key, 12)}</span>`)}</span><span class="col" style="gap:2px;min-width:0"><b class="t-label lfname" title=${f.name}>${f.name}</b><span class="lfmeta muted" title=${fcount(f) + ((f.totalSeconds ?? f.seconds) ? " · " + fmtLen(f.totalSeconds ?? f.seconds) : "") + (folderSources(f).length ? " · " + folderSources(f).map((x) => SRC_NAME[x.key]).join(", ") : "")}>${fcount(f)}${(f.totalSeconds ?? f.seconds) ? " · " + fmtShort(f.totalSeconds ?? f.seconds) : ""}</span>${folderSources(f).length > 0 && html`<span class="lfsrcs" data-sources=${folderSources(f).map((x) => x.key).join(",")}>${folderSources(f).slice(0, 3).map((x) => html`<span class="lfs">${srcMark(x.key, 11)}${SRC_NAME[x.key]}</span>`)}${folderSources(f).length > 3 ? html`<span class="lfs">+${folderSources(f).length - 3}</span>` : null}</span>`}</span>${!picking && html`<span class="lfmore" onClick=${(e) => e.stopPropagation()}><${MoreMenu} id=${"folder-more-" + f.id} size="xs" label=${"Actions for " + f.name} items=${[
+                  { id: "fm-rename", label: "Rename", icon: "edit", onClick: () => setNameModal({ folder: f }) },
+                  { id: "fm-move", label: "Move", icon: "folder", onClick: () => setMoveFolder(f) },
+                  { id: "fm-select", label: "Select", icon: "check", onClick: () => toggleFolder(f) },
+                  { id: "fm-delete", label: "Delete folder", icon: "trash", danger: true, onClick: () => setDelFolder(f) },
+                ]} /></span>`}</button>`; })}</div>`}
             </div>`}
           ${over && html`<div class="drop over"><div class="ico"><${Icon} name="laptop" /></div><h2 class="t-heading">Drop to add from your computer</h2><p class="muted t-small">Videos, or a whole folder${cur ? ` (it goes inside ${cur.name})` : ""}.</p></div>`}
           ${list.length === 0 && cur && filter === "All" && !search ? (childFolders.length ? html`<p class="t-small muted" id="folder-no-videos">No videos here yet.</p>` : html`<${EmptyState} icon="folder" title="This folder is empty" action=${html`<${Btn} size="sm" icon="plus" id="folder-empty-add" onClick=${() => openAdd("footage", cur)}>Add videos<//>`} />`)
             : list.length === 0 ? (filter === "References" && !search ? html`<${EmptyState} icon="spark" title="No references yet" text="A video whose style your AI copies." action=${html`<${Btn} size="sm" icon="plus" id="add-reference" onClick=${() => openAdd("reference")}>Add a reference<//>`} />`
             : html`<${EmptyState} icon="search" title="No footage matches" action=${html`<${Btn} kind="secondary" size="sm" onClick=${() => { setFilter("All"); setSearch(""); }}>Clear filters<//>`} />`) : html`<div class="grid">
-            ${list.map((v) => { const n = pick.indexOf(v.id); return html`<button key=${v.id} class=${"vcard" + (v.status !== "ready" ? " busy" : "") + (picking ? " picking" : "") + (n >= 0 ? " picked" : "")} data-id=${v.id} draggable=${!picking} onDragStart=${(e) => { e.dataTransfer.setData("text/rendrr-video", v.id); e.dataTransfer.effectAllowed = "move"; }} data-status=${v.status} aria-pressed=${picking ? n >= 0 : undefined} onClick=${() => (picking ? togglePick(v) : v.status === "ready" && go("/library/" + v.id))} aria-label=${v.name}>
-              <div class="thumb"><${Thumb} src=${v.thumb} art=${v.art} />${picking && html`<span class=${"vpick" + (n >= 0 ? " on" : "")} aria-hidden="true">${n >= 0 ? n + 1 : ""}</span>`}${!picking && html`<span role="button" tabindex="0" class=${"as-act vfav" + (v.favorite ? " on" : "")} data-fav=${v.id} aria-pressed=${!!v.favorite} aria-label=${v.favorite ? "Remove " + v.name + " from favorites" : "Add " + v.name + " to favorites"} title=${v.favorite ? "Favorite" : "Add to favorites"} onClick=${(e) => toggleFav(e, v)} onKeyDown=${(e) => (e.key === "Enter" || e.key === " ") && toggleFav(e, v)}><${FavHeart} on=${!!v.favorite} size=${14} /></span>`}<div class="len"><${Chip} tone="neutral" size="sm" style="background:rgba(0,0,0,.5);color:#fff">${fmtLen(v.seconds)}<//></div>${!openF && videoSource(v) && SRC_NAME[videoSource(v)] && html`<span class="vsrc" data-src=${videoSource(v)} title=${"From " + SRC_NAME[videoSource(v)]}>${srcMark(videoSource(v), 11)}${SRC_NAME[videoSource(v)]}</span>`}
+            ${list.map((v) => { const n = pick.indexOf(v.id), on = n >= 0;
+              const fix = v.status === "failed" ? { icon: "refresh", label: "Try again", run: (e) => act(e, () => api.retryVideo(v.id), "Trying again") }
+                : v.status === "paused" ? { icon: "play", label: "Resume", run: (e) => act(e, () => api.resumeLocalPreview(v.id), "Resumed") }
+                : v.status === "missing" ? { icon: "drive", label: "Reconnect file", run: (e) => { e.stopPropagation(); setReconnect(v); } }
+                : v.status === "expired" ? { icon: "refresh", label: "Make the preview again", run: (e) => act(e, () => api.rebuildPreview(v.id), "Making the preview again") } : null;
+              const items = [
+                fix && { id: "vm-fix", label: fix.label, icon: fix.icon, onClick: () => fix.run({ stopPropagation() {} }) },
+                { id: "vm-rename", label: "Rename", icon: "edit", onClick: () => setRename(v) },
+                { id: "vm-move", label: "Move to folder", icon: "folder", onClick: () => setMoveOf({ videos: [v], folders: [] }) },
+                { id: "vm-select", label: "Select", icon: "check", onClick: () => togglePick(v) },
+                { id: "vm-delete", label: "Move to Trash", icon: "trash", danger: true, onClick: () => toTrash([v]) },
+              ];
+              return html`<button key=${v.id} class=${"vcard" + (v.status !== "ready" ? " busy" : "") + (picking ? " picking" : "") + (on ? " picked" : "")} data-id=${v.id} draggable=${!picking} onDragStart=${(e) => { e.dataTransfer.setData("text/rendrr-video", v.id); e.dataTransfer.effectAllowed = "move"; }} data-status=${v.status} aria-pressed=${picking ? on : undefined} onClick=${(e) => (picking || e.metaKey || e.ctrlKey || e.shiftKey ? togglePick(v, e) : v.status === "ready" && go("/library/" + v.id))} aria-label=${v.name}>
+              <div class="thumb"><${Thumb} src=${v.thumb} art=${v.art} />
+                <span role="checkbox" tabindex="0" class=${"selchk" + (on ? " on" : "")} data-select=${v.id} aria-checked=${on} aria-label=${"Select " + v.name} onClick=${(e) => { e.stopPropagation(); togglePick(v, e); }} onKeyDown=${(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); togglePick(v, e); } }}>${on ? (pick.length > 1 ? n + 1 : html`<${Icon} name="check" size="12" />`) : ""}</span>
+                ${!picking && html`<span role="button" tabindex="0" class=${"as-act vfav" + (v.favorite ? " on" : "")} data-fav=${v.id} aria-pressed=${!!v.favorite} aria-label=${v.favorite ? "Remove " + v.name + " from favorites" : "Add " + v.name + " to favorites"} title=${v.favorite ? "Favorite" : "Add to favorites"} onClick=${(e) => toggleFav(e, v)} onKeyDown=${(e) => (e.key === "Enter" || e.key === " ") && toggleFav(e, v)}><${FavHeart} on=${!!v.favorite} size=${14} /></span>`}<div class="len"><${Chip} tone="neutral" size="sm" style="background:rgba(0,0,0,.5);color:#fff">${fmtLen(v.seconds)}<//></div>${!openF && videoSource(v) && SRC_NAME[videoSource(v)] && html`<span class="vsrc" data-src=${videoSource(v)} title=${"From " + SRC_NAME[videoSource(v)]}>${srcMark(videoSource(v), 11)}${SRC_NAME[videoSource(v)]}</span>`}
                 ${BUSY.includes(v.status) && html`<div class="veil"><span class="dot brand pulse" /><b class="t-small">${v.stepName}${v.progress != null && (v.status === "previewing" || v.status === "uploading") ? " " + v.progress + "%" : ""}</b>${(v.status === "previewing" || v.status === "uploading") && html`<div class="bar"><i style=${{ width: v.progress + "%" }} /></div>`}</div>`}
-                ${v.status === "paused" && html`<div class="veil"><${Icon} name="clock" size="22" /><b class="t-small">Paused. Open this tab to continue</b></div>`}
-                ${v.status === "failed" && html`<div class="veil"><${Icon} name="alert" size="22" /><b class="t-small">Failed</b></div>`}
-                ${v.status === "missing" && html`<div class="veil"><${Icon} name="drive" size="22" /><b class="t-small">Source missing</b><span class="t-small" style="opacity:.7">Moved or deleted in Drive</span></div>`}
-                ${v.status === "expired" && html`<div class="veil"><${Icon} name="clock" size="22" /><b class="t-small">Preview expired</b><span class="t-small" style="opacity:.7">30 days passed</span></div>`}
+                ${v.status === "paused" && html`<div class="veil"><${Icon} name="clock" size="22" /><b class="t-small">Paused</b><span class="t-small vsub">Open this tab to continue</span></div>`}
+                ${v.status === "failed" && html`<div class="veil"><${Icon} name="alert" size="22" /><b class="t-small">Couldn't prepare this video</b></div>`}
+                ${v.status === "missing" && html`<div class="veil"><${Icon} name="drive" size="22" /><b class="t-small">Source missing</b><span class="t-small vsub">Moved or deleted in Drive</span></div>`}
+                ${v.status === "expired" && html`<div class="veil"><${Icon} name="clock" size="22" /><b class="t-small">Preview expired</b><span class="t-small vsub">30 days passed</span></div>`}
               </div>
-              <div class="meta"><div class="row between"><b class="t-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v.name}</b>${v.status !== "ready" && html`<${StatusChip} status=${v.status} />`}</div>
-                <div class="row between" style="gap:8px">${v.kind === "reference" && html`<span class="tag accent" data-ref=${v.id}>Reference</span>`}
-                  ${v.status === "failed" ? html`<${Btn} kind="ghost" size="xs" onClick=${(e) => act(e, () => api.retryVideo(v.id), "Trying again")}>Retry<//>`
-                  : v.status === "paused" ? html`<${Btn} size="xs" icon="play" data-resume=${v.id} onClick=${(e) => act(e, () => api.resumeLocalPreview(v.id), "Resumed")}>Resume<//>`
-                  : v.status === "missing" ? html`<${Btn} size="xs" icon="drive" data-reconnect=${v.id} onClick=${(e) => { e.stopPropagation(); setReconnect(v); }}>Reconnect file<//>`
-                  : v.status === "expired" ? html`<${Btn} size="xs" icon="refresh" data-rebuild=${v.id} onClick=${(e) => act(e, () => api.rebuildPreview(v.id), "Rebuilding the preview")}>Rebuild preview<//>`
-                  : html`<span class="t-small muted">${fmtAgo(v.date)}${v.size ? " · " + v.size : ""}</span>`}
-                  <span class="row" style="gap:2px;flex:none"><${Btn} kind="quiet" size="xs" icon="folder" aria-label=${"Move " + v.name + " to a folder"} title="Move to a folder" data-move=${v.id} onClick=${(e) => { e.stopPropagation(); setMoveOf([v]); }} /><${Btn} kind="quiet" size="xs" icon="trash" aria-label=${"Delete " + v.name} title="Move to the Trash" data-delete=${v.id} onClick=${(e) => { e.stopPropagation(); toTrash([v]); }} /></span></div>
-                ${v.status === "failed" && html`<span class="t-small muted">${v.error}</span>`}
+              <div class="meta vmeta">
+                <div class="vline"><b class="t-label vname" title=${v.name}>${v.name}</b>
+                  ${fix && !picking && html`<button type="button" class="vfix" data-fix=${v.id} data-reconnect=${v.status === "missing" ? v.id : undefined} data-rebuild=${v.status === "expired" ? v.id : undefined} data-resume=${v.status === "paused" ? v.id : undefined} aria-label=${fix.label} title=${fix.label} onClick=${fix.run}><${Icon} name=${fix.icon} size="15" /></button>`}
+                  ${!picking && html`<span class="vmore" onClick=${(e) => e.stopPropagation()}><${MoreMenu} id=${"video-more-" + v.id} size="xs" label=${"Actions for " + v.name} items=${items} /></span>`}</div>
+                <div class="vline sub">${v.kind === "reference" && html`<span class="tag accent" data-ref=${v.id}>Reference</span>`}<span class="t-small muted vwhen">${fmtAgo(v.date)}${v.size ? " · " + v.size : ""}</span></div>
               </div>
             </button>`; })}
           </div>`}
@@ -591,7 +651,9 @@ function LibraryPage({ embedded = false, only = null } = {}) {
     <//>
     ${remove && html`<${DeleteVideoModal} videos=${remove} onClose=${() => setRemove(null)} onDeleted=${() => { const many = remove.length > 1; setRemove(null); if (many) stopPicking(); else setPick((p) => p.filter((id) => id !== remove[0].id)); reloadAll(); }} />`}
     ${nameModal && html`<${FolderNameModal} folder=${nameModal.folder} parent=${nameModal.parent} onClose=${() => setNameModal(null)} onSaved=${(f, made) => { setNameModal(null); toast(made ? `Folder "${f.name}" made` : "Renamed", { icon: "folder", tone: "brand" }); fq.reload(); if (made && nameModal.then) nameModal.then(f); }} />`}
-    ${moveOf && html`<${MoveToFolderModal} videos=${moveOf} folders=${folders} into=${cur} onClose=${() => setMoveOf(null)} onMoved=${(f) => { setMoveOf(null); stopPicking(); toast(f ? `Moved to ${f.name}` : "Taken out of the folder", { icon: "folder", tone: "brand" }); reloadAll(); }} />`}
+    ${moveOf && html`<${MoveToFolderModal} videos=${moveOf.videos} moving=${moveOf.folders} folders=${folders} into=${cur} onClose=${() => setMoveOf(null)} onMoved=${(f) => { setMoveOf(null); stopPicking(); toast(f ? `Moved to ${f.name}` : "Moved to the top", { icon: "folder", tone: "brand" }); reloadAll(); }} />`}
+    ${rename && html`<${VideoNameModal} video=${rename} onClose=${() => setRename(null)} onSaved=${(name) => { const id = rename.id; setRename(null); q.setData((x) => (x || []).map((y) => (y.id === id ? { ...y, name } : y))); toast("Renamed", { icon: "edit", tone: "brand" }); }} />`}
+    ${delMany && html`<${Modal} title=${`Delete ${[delMany.folders.length && `${delMany.folders.length} ${delMany.folders.length === 1 ? "folder" : "folders"}`, delMany.videos.length && `${delMany.videos.length} ${delMany.videos.length === 1 ? "video" : "videos"}`].filter(Boolean).join(" and ")}?`} sub=${`${delMany.videos.length ? "The videos go to the Trash (you can restore them). " : ""}The folders go; what is inside them moves up a level, nothing in them is deleted.`} onClose=${() => setDelMany(null)} footer=${html`<${Btn} kind="ghost" onClick=${() => setDelMany(null)}>Cancel<//><${Btn} id="pick-delete-ok" onClick=${async () => { const d = delMany; setDelMany(null); try { for (const f of d.folders) await api.deleteLibraryFolder(f.id); if (d.videos.length) await toTrash(d.videos); else toast(d.folders.length === 1 ? "Folder deleted" : `${d.folders.length} folders deleted`, { icon: "folder" }); } catch (e) { toast(e.message); } stopPicking(); reloadAll(); }}>Delete<//>`} />`}
     ${delFolder && html`<${Modal} title=${"Delete " + delFolder.name + "?"} sub=${`The folder goes. Its videos${delFolder.folders ? " and folders" : ""} move up into ${parentOf(delFolder) ? `"${parentOf(delFolder).name}"` : "the Library"}; nothing is deleted.`} onClose=${() => setDelFolder(null)} footer=${html`<${Btn} kind="ghost" onClick=${() => setDelFolder(null)}>Cancel<//><${Btn} id="folder-delete-ok" onClick=${async () => { const up = parentOf(delFolder); try { await api.deleteLibraryFolder(delFolder.id); toast(`Folder deleted. What was in it is in ${up ? up.name : "the Library"}.`, { icon: "folder" }); setDelFolder(null); openFolder(up ? up.id : null); reloadAll(); } catch (e) { toast(e.message); } }}>Delete folder<//>`} />`}
     ${moveFolder && html`<${MoveFolderModal} folder=${moveFolder} folders=${folders} onClose=${() => setMoveFolder(null)} onMoved=${(to) => { setMoveFolder(null); toast(to ? `Moved into ${to.name}` : "Moved to the top of the Library", { icon: "folder", tone: "brand" }); fq.reload(); }} />`}
     ${folderEdit && html`<${NewProjectModal} videoIds=${folderEdit.ids} defaultName=${folderEdit.name} title=${"Edit " + folderEdit.name} sub=${folderEdit.sub} onClose=${() => setFolderEdit(null)} onCreated=${(p) => { setFolderEdit(null); toast("Edit created from the folder. Opening the editor.", { icon: "check", tone: "brand" }); go("/editor/" + p.id); }} />`}

@@ -1,3 +1,4 @@
+import { plainRenderError, plainWhy } from "@rendrr/shared";
 // The AI tools, implemented on the API server. The MCP server forwards each call here with the user it verified.
 // Every response is small text; images only when asked for (images: true, get_frames, get_preview_frames).
 // Every write goes through applyTimelineChange.
@@ -382,13 +383,13 @@ async function originalMissing(userId: string, projectId: string): Promise<boole
 function switchedLine(r: { made: Render["made"] }): string {
   const made = r.made && typeof r.made === "object" ? (r.made as { on?: string; why?: string | null }) : null;
   if (!made || made.on === "mac" || !made.why) return "";
-  return `\nSwitched to ${CLOUD_WORDS}: the user's computer could not make this render (${made.why}). Tell the user in one line, in words like: "Switching to the cloud server: your computer couldn't make this render." It used their cloud minutes. If it keeps failing, Rendrr sends the next renders to the cloud by itself.`;
+  return `\nSwitched to ${CLOUD_WORDS}: the user's computer could not make this render (${plainWhy(made.why) ?? made.why}). Tell the user in one line, in words like: "Switching to the cloud server: your computer couldn't make this render." It used their cloud minutes. If it keeps failing, Rendrr sends the next renders to the cloud by itself.`;
 }
 
 async function renderOut(renderId: string): Promise<ToolOut> {
   const r = await prisma.render.findUniqueOrThrow({ where: { id: renderId } });
   if (r.kind === "sample") return samplesAnswer(r.userId, r.id, false);
-  if (r.status === "failed") return { text: `The ${r.kind} render failed: ${r.error || "unknown error"}${r.errorCode === "need-original" ? "\nAsk the user to open the edit in Rendrr and press Export final; the app will ask for the original file." : ""}${driveLine(r) ? `\n${driveLine(r)}` : ""}\nWhere: ${renderWhere(r).renders === "mac" ? "the user's Mac (the Rendrr Mac app)" : CLOUD_WORDS}; nothing was lost.` };
+  if (r.status === "failed") return { text: `The ${r.kind} render failed: ${plainRenderError(r.error) || "unknown error"}${r.errorCode === "need-original" ? "\nAsk the user to open the edit in Rendrr and press Export final; the app will ask for the original file." : ""}${driveLine(r) ? `\n${driveLine(r)}` : ""}\nWhere: ${renderWhere(r).renders === "mac" ? "the user's Mac (the Rendrr Mac app)" : CLOUD_WORDS}; nothing was lost.` };
   if (r.status !== "done") {
     // Phase 7: where it is and the time left (the worker's estimate), so the AI can say when to look again.
     const st = await renderStatus(r);
