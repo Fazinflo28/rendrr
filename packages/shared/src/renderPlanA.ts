@@ -9,6 +9,7 @@ import {
   buildAss, DEFAULT_CAPTION_RULES, outputSize, RenderPlanError, zoomExpr,
   type AudioOp, type CaptionEvent, type CaptionRules, type OverlayOp, type PlanFiles, type PlanInput, type RenderPlan, type SourceInfo, type ZoomOp,
 } from "./renderPlan";
+import { sumExpr } from "./exprSum";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const FPS = 30;
@@ -262,7 +263,7 @@ export function ffmpegArgsA(plan: RenderPlan, files: PlanFiles, source: SourceIn
   g.push(`[${v}]format=yuv420p[vout]`);
 
   // 7. Audio: dialogue (with muted gaps), music ducked under speech, sound effects.
-  const mute = plan.dialogueMutes.length ? `,volume=volume=0:enable='${plan.dialogueMutes.map((m) => `between(t,${n3(m.start)},${n3(m.end)})`).join("+")}'` : "";
+  const mute = plan.dialogueMutes.length ? `,volume=volume=0:enable='${sumExpr(plan.dialogueMutes.map((m) => `between(t,${n3(m.start)},${n3(m.end)})`))}'` : "";
   g.push(`[acat]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo${mute}[dlg]`);
   const music = plan.audio.filter((a) => a.kind === "music" && files.audio?.[a.clipId]);
   const sfx = plan.audio.filter((a) => a.kind === "sfx" && files.audio?.[a.clipId]);

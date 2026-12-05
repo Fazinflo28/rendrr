@@ -5,6 +5,7 @@ import { z } from "zod";
 import { editOf, type Range, type SequenceView } from "./sequence";
 import type { Cleanup } from "./timeline";
 import type { Word } from "./transcript";
+import { sumExpr } from "./exprSum";
 // The cleanup presets and the studio voice's blocks: a module of their own (no imports that come back here), so the
 // render's limits (look.ts) can read them.
 export * from "./cleanup";
@@ -74,7 +75,7 @@ export function duckExpr(ranges: Range[], from = -Infinity, to = Infinity): stri
   const near = ranges.filter((r) => r.end + DUCK_RELEASE > from && r.start - DUCK_ATTACK < to);
   if (!near.length) return "0";
   const terms = near.map((r) => `clip(min((t-${n4(r.start - DUCK_ATTACK)})/${n4(DUCK_ATTACK)},(${n4(r.end + DUCK_RELEASE)}-t)/${n4(DUCK_RELEASE)}),0,1)`);
-  return `min(1,${terms.join("+")})`;
+  return `min(1,${sumExpr(terms)})`;
 }
 /** FFmpeg expression of dialogueGain (empty: null, nothing to do). */
 export function dialogueExpr(spans: DialogueSpan[]): string | null {
@@ -86,7 +87,7 @@ export function dialogueExpr(spans: DialogueSpan[]): string | null {
     if (s.keys?.length) parts.push(`pow(10,(${keyExpr(s.keys)})/20)`);
     return `gte(t,${n4(s.start)})*lt(t,${n4(s.end)})*(${parts.join("*")}-1)`;
   });
-  return `1+${terms.join("+")}`;
+  return `1+${sumExpr(terms)}`;
 }
 /** Music's own fades when a clip sets none (as before Phase 3): in over a quarter of it up to 0.6 s, out up to 1.2 s. */
 export const autoMusicFades = (length: number) => ({ fadeIn: Math.min(0.6, length / 4), fadeOut: Math.min(1.2, length / 4) });
@@ -121,7 +122,7 @@ export function keyGainDb(keys: AudioKey[], t: number): number {
 export function keyExpr(keys: AudioKey[]): string {
   if (!keys.length) return "0";
   const steps = keys.slice(1).map((b, i) => { const a = keys[i], d = b.t - a.t; return d > 1e-6 ? `${(b.gainDb - a.gainDb).toFixed(3)}*clip((t-${n4(a.t)})/${n4(d)},0,1)` : `${(b.gainDb - a.gainDb).toFixed(3)}*gte(t,${n4(b.t)})`; });
-  return [keys[0].gainDb.toFixed(3), ...steps].join("+");
+  return sumExpr([keys[0].gainDb.toFixed(3), ...steps]);
 }
 /** Pan -1 (left) to 1 (right) as a balance: the far side goes down, the near side stays (the middle is as it was). */
 export const panGains = (p: number): [number, number] => [Math.min(1, 1 - p), Math.min(1, 1 + p)];
