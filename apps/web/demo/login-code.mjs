@@ -1,6 +1,6 @@
 // The login box, as in the mock: "Get started with Rendrr", Google, or an email that gets a 6 digit code. Continue
 // shows only for a real email; the code boxes take typing and a paste; a wrong code is said and the boxes clear;
-// "Resend code" waits 30 s; "Use another email" goes back; the right code logs in. Desktop shows the square scenes,
+// "Resend code" waits 30 s; "Use another email" goes back; the right code logs in. Desktop shows the tall scenes,
 // phones the form alone. Runs on the demo build (node demo/build.mjs first).   node demo/login-code.mjs   (from apps/web)
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -30,7 +30,7 @@ for (const [tag, w, h, mobile] of [["desktop", 1440, 900, false], ["phone", 390,
   await page.goto(base + "/login"); await page.locator("#email").waitFor(); await sleep(900);
   check((await text(page, ".lg-in h3")) === "Rendrr" && (await page.locator(".lg-icon").count()) === 1, `${tag}: the heading is the Rendrr icon and word, as on the Download page`);
   check(await page.locator("#google").isVisible() && /or continue with email/.test(await text(page, ".lg-or")) && /7 days free, no card needed/.test(await text(page, ".lg-free")), `${tag}: Google, the email divider and the free line show`);
-  check((await page.locator(".lg-media").isVisible()) === !mobile, `${tag}: the square scenes ${mobile ? "are hidden" : "show"}`);
+  check((await page.locator(".lg-media").isVisible()) === !mobile, `${tag}: the tall scenes ${mobile ? "are hidden" : "show"}`);
   check((await page.locator("#password").count()) === 0, `${tag}: no password field`);
   if (shots) await page.screenshot({ path: `${shots}/login-${tag}.png` });
 
