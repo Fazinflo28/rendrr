@@ -588,6 +588,14 @@
 .mkp .axa:hover .axa-th > .ph{transform: scale(1.04);}
 .mkp .axa.t-image .axa-th{aspect-ratio: 1 / 1;}
 .mkp .axa:focus-visible .axa-th{box-shadow: 0 0 0 2px var(--ink-3);}
+/* Style files (Assets > Style files): a peek of the code on the card, the whole code in the viewer. */
+.mkp .sf-th{background: var(--surface-1, var(--surface-2));}
+.mkp .sf-peek{margin: 0; padding: 12px 40px 12px 14px; font: 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-3); white-space: pre; overflow: hidden; height: 100%; -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent);}
+.sf-code{margin: 0; max-height: 60vh; overflow: auto; padding: 14px 16px; border-radius: 10px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word;}
+.mkp .sf-card .axa-m small{display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;}
+.sf-how{margin: 0 0 10px; color: var(--ink-2);}
+.sf-name{font: inherit; color: inherit; background: transparent; border: 0; border-bottom: 1px dashed var(--line); padding: 0 2px; width: min(420px, 100%);}
+.sf-name:focus{outline: none; border-bottom-color: var(--ink-3);}
 .mkp .axa .chk{position: absolute; top: 8px; left: 8px; z-index: 2; width: 22px; height: 22px; border-radius: 7px; background: rgba(0, 0, 0, 0.45); box-shadow: rgba(255, 255, 255, 0.7) 0px 0px 0px 1.5px inset; display: grid; place-items: center; opacity: 0; transition: opacity var(--t-fast),background-color var(--t-fast);}
 .mkp .axa:hover .chk{opacity: 1;}
 .mkp .axa-fav{position: absolute; top: 6px; right: 6px; z-index: 2; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); color: rgb(255, 255, 255); opacity: 0; transition: opacity var(--t-fast),color var(--t-fast);}

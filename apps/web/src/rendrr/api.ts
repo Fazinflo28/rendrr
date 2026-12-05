@@ -253,6 +253,11 @@ export const api: any = {
   listElements: () => get("/elements"),
   listSounds: () => get("/sounds"),
   listTrash: () => get("/trash"),
+  // Style files the user's AI saved from their edits (save_style fromProjectId).
+  listStyleFiles: () => get("/style-files"),
+  getStyleFile: (id: string) => get(`/style-files/${enc(id)}`),
+  updateStyleFile: (id: string, body: { name?: string; favorite?: boolean }) => patch(`/style-files/${enc(id)}`, body),
+  deleteStyleFile: (id: string) => del(`/style-files/${enc(id)}`),
   favoriteAsset: (type: string, id: string, favorite: boolean) => patch(`/assets/${enc(type)}/${enc(id)}`, { favorite }),
   renameAsset: (type: string, id: string, name: string) => {
     if (!name?.trim()) throw fail("Give it a name.");

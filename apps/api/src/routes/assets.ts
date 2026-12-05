@@ -7,6 +7,7 @@ import { videoOut } from "../serialize";
 import { elementOut } from "../services/elements";
 import { footageUploadLink } from "../services/footage";
 import { soundUploadLink } from "../services/sounds";
+import { editStyleView, ownedEditStyle } from "../services/editStyles";
 
 // The Assets page (once "Library"): videos and pictures (Video rows; a still is a picture), elements (graphics of kind
 // "element": logos and overlays), audio (Sound rows); a heart on each, and the Trash (deletedAt; gone for good
@@ -59,7 +60,7 @@ export default async function assets(app: FastifyInstance) {
     a.get("/assets/summary", async (req) => {
       const userId = req.user!.id;
       const live = { userId, deletedAt: null, kind: { not: "canvas" } };
-      const [videos, images, elements, audio, favV, favE, favA, trV, trE, trA] = await Promise.all([
+      const [videos, images, elements, audio, favV, favE, favA, trV, trE, trA, styles] = await Promise.all([
         prisma.video.count({ where: { ...live, still: false } }),
         prisma.video.count({ where: { ...live, still: true } }),
         prisma.graphic.count({ where: { ownerId: userId, kind: "element", deletedAt: null } }),
@@ -70,8 +71,9 @@ export default async function assets(app: FastifyInstance) {
         prisma.video.count({ where: { userId, deletedAt: { not: null } } }),
         prisma.graphic.count({ where: { ownerId: userId, kind: "element", deletedAt: { not: null } } }),
         prisma.sound.count({ where: { userId, deletedAt: { not: null } } }),
+        prisma.editStyle.count({ where: { userId, deletedAt: null } }),
       ]);
-      return { all: videos + images + elements + audio, videos, images, elements, audio, favorites: favV + favE + favA, trash: trV + trE + trA };
+      return { all: videos + images + elements + audio, videos, images, elements, audio, styles, favorites: favV + favE + favA, trash: trV + trE + trA };
     });
 
     a.get("/elements", async (req) => {
@@ -82,6 +84,26 @@ export default async function assets(app: FastifyInstance) {
     a.get("/sounds", async (req) => {
       const ss = await prisma.sound.findMany({ where: { userId: req.user!.id, deletedAt: null }, orderBy: { createdAt: "desc" }, take: 500 });
       return Promise.all(ss.map(soundOutWeb));
+    });
+
+    // Style files (save_style fromProjectId): the user's AI saves them from an edit; here they are read, copied, renamed, deleted.
+    a.get("/style-files", async (req) => {
+      const ss = await prisma.editStyle.findMany({ where: { userId: req.user!.id, deletedAt: null }, orderBy: { createdAt: "desc" }, take: 500 });
+      return ss.map(editStyleView);
+    });
+    a.get("/style-files/:id", async (req) => editStyleView(await ownedEditStyle(req.user!.id, (req.params as { id: string }).id)));
+    a.patch("/style-files/:id", async (req) => {
+      const s = await ownedEditStyle(req.user!.id, (req.params as { id: string }).id);
+      const b = (req.body ?? {}) as { favorite?: unknown; name?: unknown };
+      const data: { favorite?: boolean; name?: string } = {};
+      if (typeof b.favorite === "boolean") data.favorite = b.favorite;
+      if (typeof b.name === "string") { const n = b.name.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 120); if (!n) throw new AppError("Give it a name.", 400, "bad-name"); data.name = n; }
+      return editStyleView(await prisma.editStyle.update({ where: { id: s.id }, data }));
+    });
+    a.delete("/style-files/:id", async (req) => {
+      const s = await ownedEditStyle(req.user!.id, (req.params as { id: string }).id);
+      await prisma.editStyle.delete({ where: { id: s.id } });
+      return { ok: true };
     });
 
     // Everything in the Trash, newest first, with the days left.

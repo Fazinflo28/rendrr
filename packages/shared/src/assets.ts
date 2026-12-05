@@ -13,6 +13,8 @@ export const ASSET_SECTIONS = [
   { id: "images", label: "Images", icon: "image", type: "image" },
   { id: "elements", label: "Elements", icon: "spark", type: "element" },
   { id: "audio", label: "Audio", icon: "wave", type: "audio" },
+  /** Style files the user's AI saved from their edits (save_style fromProjectId): a skill file with code, to give the next video the same edit. */
+  { id: "styles", label: "Style files", icon: "code" },
   { id: "favorites", label: "Favorites", icon: "heart" },
   { id: "trash", label: "Trash", icon: "trash" },
 ] as const;

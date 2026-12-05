@@ -39,6 +39,7 @@ import { listMotionTemplates, recreateMotionTemplate, saveMotionTemplate, templa
 import { motionTemplateText, copyWords, type CopyChoices } from "@rendrr/shared";
 import { addLibraryItem, getLibraryItem, listLibrary, searchIcons, withIcons } from "./services/library";
 import { analyzeReference, styleFileLines, styleFileOut } from "./services/styleFiles";
+import { editStyleLines, editStyleParts, findEditStyle, saveEditStyle } from "./services/editStyles";
 import { openProjects } from "./services/claudeApp";
 import { cameraOut, compareToReference, filmstrip, referenceCheckLine, specOut } from "./services/recreate";
 import { allowSavingText, askDriveSave, driveLine, driveTarget, fileNameFor, latestFinal } from "./services/driveSave";
@@ -225,6 +226,21 @@ async function applyEdits(c: Ctx, projectId: string, edits: EditOp[], note: stri
   }
   edits = edits.filter((e) => e.op !== "set_reference");
   if (refs.length && !edits.length) return { text: refText, data: { version: p0.currentVersion } };
+  // apply_style with a style file of the user's own edit (save_style fromProjectId): its fixed settings in its place,
+  // and its checklist with the result for the AI to carry out on this video's own words.
+  const styleFileNotes: string[] = [];
+  if (edits.some((e) => e.op === "apply_style")) {
+    const out: EditOp[] = [];
+    for (const e of edits) {
+      const f = e.op === "apply_style" ? await findEditStyle(c.userId, e.styleId) : null;
+      if (!f) { out.push(e); continue; }
+      const { recipe, ops, checklist } = editStyleParts(f);
+      out.push(...ops);
+      styleFileNotes.push(`Style file "${f.name}": set ${ops.map((o) => o.op).join(", ") || "nothing"}. Now carry out its checklist on this video's own words (read it whole first), in one apply_edits:`, ...checklist.map((l) => `- ${l}`), ...(recipe.notes?.length ? ["How the original edit was made:", ...recipe.notes.map((n) => `- ${n}`)] : []));
+    }
+    edits = out;
+    if (!edits.length) return { text: styleFileNotes.join("\n"), data: { version: p0.currentVersion } };
+  }
   // The activity log keeps the edits, but long lists (clips, word ids) only as counts.
   const logged = { ...(input as object), edits: edits.map((e) => (e.op === "set_clips" ? { ...e, clips: e.clips.length } : "wordIds" in e && (e.wordIds?.length ?? 0) > 50 ? { ...e, wordIds: e.wordIds!.length } : e.op === "set_grade" && e.lut?.cube ? { ...e, lut: { ...e.lut, cube: `${e.lut.cube.length} characters` } } : e)) };
   // Phase 6: match_color gets the clips' measured frames (the worker reads them; a failure stops here, loudly).
@@ -248,6 +264,7 @@ async function applyEdits(c: Ctx, projectId: string, edits: EditOp[], note: stri
   // Graphics placed: each placement's recording (ready, waiting its turn, recording N%, failed).
   const places = edits.some((e) => e.op === "add_graphic" || e.op === "set_clips") ? (await placementStatus(c.userId, r.snapshot.timeline).catch(() => ({ line: "" }))).line : "";
   if (looked.notes.length) refText = [refText, ...looked.notes].filter(Boolean).join("\n");
+  if (styleFileNotes.length) refText = [refText, ...styleFileNotes].filter(Boolean).join("\n");
   return { text: `${refText ? refText + "\n" : ""}Done (v${r.version}, ${out.toFixed(1)}s of ${r.snapshot.timeline.duration.toFixed(1)}s): ${r.summary}.${flags ? `\nEdit check (nothing rendered): ${flags}${flags === "Flags: none" ? "" : " (check_edit lists where)"}.` : ""}${places ? `\n${places}` : ""}`, data: { version: r.version } };
 }
 
@@ -680,7 +697,8 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
   async list_styles(c) {
     const ss = await prisma.style.findMany({ where: { OR: [{ ownerId: null }, { ownerId: c.userId }] }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
     const files = await styleFileLines(c.userId);
-    return { text: "Styles (id | name | type | vibe | shapes | platforms):\n" + ss.map((s) => `${s.id} | ${s.name} | ${s.type} | ${s.vibe} | ${s.ori.join(" ")} | ${s.platforms.join(" ")}`).join("\n") + (files.length ? `\nStyle files (analyze_reference; read with get_style):\n${files.join("\n")}` : "") };
+    const own = await editStyleLines(c.userId);
+    return { text: "Styles (id | name | type | vibe | shapes | platforms):\n" + ss.map((s) => `${s.id} | ${s.name} | ${s.type} | ${s.vibe} | ${s.ori.join(" ")} | ${s.platforms.join(" ")}`).join("\n") + (files.length ? `\nStyle files (analyze_reference; read with get_style):\n${files.join("\n")}` : "") + (own.length ? `\nStyle files of the user's own edits (apply_edits apply_style styleId; get_style shows the code):\n${own.join("\n")}` : "") };
   },
 
   async get_style(c, i) {
@@ -688,6 +706,8 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
     if (i.camera) { const cam = await cameraOut(c.userId, i.styleId, { from: i.from, to: i.to }); if (cam) return { text: cam }; }
     const file = await styleFileOut(c.userId, i.styleId);
     if (file) return { text: file };
+    const own = await findEditStyle(c.userId, i.styleId);
+    if (own) return { text: `Style file ${own.id} "${own.name}" (of one of the user's edits; apply_edits apply_style with this id applies it):\n\n${own.code}` };
     const s = await prisma.style.findFirst({ where: { id: i.styleId, OR: [{ ownerId: null }, { ownerId: c.userId }] } });
     if (!s) throw notFound("That style does not exist. Use list_styles for the ids.");
     return { text: [`${s.name} (${s.id}), ${s.type}: ${s.vibe}`, `Cut pace: ${s.cutPace}. Captions: ${s.captionRule} (${s.captionLook}). Zooms: ${s.zoomRules}. Music: ${s.musicVibe}.`, `apply_style sets its captions only. Its other rules, for you to carry out with explicit edits: ${styleGuidance(StyleRulesSchema.parse(s.rules)).join("; ") || "none"}.`, `Rules: ${JSON.stringify(s.rules)}`].join("\n") };
@@ -1161,6 +1181,13 @@ export const TOOL_HANDLERS: Record<string, (c: Ctx, input: any) => Promise<ToolO
   },
 
   async save_style(c, i) {
+    // A style file of one of the user's edits: its recipe and skill file (Assets > Style files).
+    if (i.fromProjectId) {
+      const f = await saveEditStyle(c.userId, i.fromProjectId, i.name, i.notes);
+      const { ops, checklist } = editStyleParts(f);
+      return { text: [`Saved style file ${f.id} "${f.name}" (the user sees it in Assets > Style files): ${f.summary}`, `Fixed settings it sets (${ops.length}): ${ops.map((o) => o.op).join(", ") || "none"}.`, "Checklist for the next video:", ...checklist.map((l) => `- ${l}`), i.notes?.length ? "" : "No notes were given: save it again with notes on how the edit was made (what the numbers cannot hold) to make the file better.", `Apply it to another edit with apply_edits [{"op":"apply_style","styleId":"${f.id}"}].`].filter(Boolean).join("\n"), data: { styleFileId: f.id } };
+    }
+    if (!i.rules) throw new AppError("Send rules for a style, or fromProjectId for a style file of an edit.", 400, "invalid-rules");
     let base = PLAIN_RULES;
     if (i.baseStyleId) {
       const b = await prisma.style.findFirst({ where: { id: i.baseStyleId, OR: [{ ownerId: null }, { ownerId: c.userId }] } });

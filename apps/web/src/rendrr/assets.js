@@ -10,7 +10,7 @@ import { LibraryPage, DeleteVideoModal } from "./screens";
 // Only mock media is black (no file, or a placeholder data: picture); real uploads show their real frames.
 const isReal = (u) => typeof u === "string" && u !== "" && !u.includes("data-mock");
 // The side bar's coloured tiles, as the mock.
-const TILE = { all: ["layers", "ti-lime"], videos: ["vid", "ti-blue"], images: ["img", "ti-purple"], audio: ["music", "ti-dark"], elements: ["wand", "ti-dark"], favorites: ["star", "ti-dark"], trash: ["trash", "ti-dark"] };
+const TILE = { all: ["layers", "ti-lime"], videos: ["vid", "ti-blue"], images: ["img", "ti-purple"], audio: ["music", "ti-dark"], elements: ["wand", "ti-dark"], styles: ["term", "ti-dark"], favorites: ["star", "ti-dark"], trash: ["trash", "ti-dark"] };
 import { RENDRR_ICONS } from "./rendrrIcons";
 const DI = ({ n }) => { const d = RENDRR_ICONS[n]; return d ? html`<svg class="i" viewBox=${d[0]} aria-hidden="true" dangerouslySetInnerHTML=${{ __html: d[1] }} />` : null; };
 
@@ -50,7 +50,7 @@ export function AssetsPage({ section = "all" }) {
       <span class=${"tile-ic " + t[1]}><${DI} n=${t[0]} /></span>${id === "favorites" ? "Favourites" : s.label}${n[id] != null && html`<span class="n as-count" data-count=${id}>${n[id] > 999 ? "999+" : n[id]}</span>`}</button>`; };
   return html`<div class="page mkp"><div class="mk-page ax-page"><div class="ax assets" id="assets-page">
     <aside class="ax-side as-side" aria-label="Assets">
-      ${["all", "videos", "images", "audio", "elements"].map(item)}
+      ${["all", "videos", "images", "audio", "elements", "styles"].map(item)}
       <div class="ax-hr" />
       ${["favorites", "trash"].map(item)}
       <div class="ax-foot" id="assets-foot">
@@ -59,6 +59,7 @@ export function AssetsPage({ section = "all" }) {
     </aside>
     <section class="ax-main as-main">${section === "videos"
       ? html`<${LibraryPage} embedded only="videos" />`
+      : section === "styles" ? html`<${StyleFilesPane} onChange=${() => sq.reload()} />`
       : html`<${AssetGrid} key=${section} section=${section} folders=${section === "all" ? tops : []} onFolder=${openFolder} onNewFolder=${() => setNewF("")} onChange=${() => sq.reload()} />`}</section>
     ${newF != null && html`<${Modal} title="New folder" onClose=${() => setNewF(null)} footer=${html`<${Btn} kind="ghost" onClick=${() => setNewF(null)}>Cancel<//><${Btn} id="assets-create-folder" disabled=${!newF.trim()} onClick=${makeFolder}>Create folder<//>`}><input class="input" autoFocus id="assets-folder-name" value=${newF} placeholder="B-roll" onInput=${(e) => setNewF(e.target.value)} onKeyDown=${(e) => e.key === "Enter" && makeFolder()} aria-label="Folder name" /><//>`}
   </div></div></div>`;
@@ -201,6 +202,52 @@ function AssetThumb({ x }) {
   if (x.type === "audio") return html`<${AudioThumb} x=${x} />`;
   if (x.type === "element") return html`<div class="ax-el">${isReal(x.thumb) ? html`<img src=${x.thumb} alt="" loading="lazy" />` : html`<div class="ph" />`}</div>`;
   return isReal(x.thumb) ? html`<img src=${x.thumb} alt="" loading="lazy" />` : html`<div class="ph" />`;
+}
+
+// Style files: what the user's AI saved from an edit when asked ("make a style file of this video"). Each is a skill
+// file with code: the fixed settings as edits and a checklist, so the next video gets the same edit. Read, copy,
+// download (.md), rename, heart, delete; the AI applies one with apply_edits apply_style.
+function StyleFilesPane({ onChange }) {
+  const toast = useToast();
+  const q = useAsync(() => api.listStyleFiles(), []);
+  const [search, setSearch] = useState(""); const [open, setOpen] = useState(null); const [ask, setAsk] = useState(null);
+  const items = (q.data || []).filter((x) => (x.name + " " + x.summary).toLowerCase().includes(search.trim().toLowerCase()));
+  const setItem = (id, f) => q.setData((xs) => (xs || []).map((x) => (x.id === id ? f(x) : x)));
+  const fav = async (x) => { setItem(x.id, (y) => ({ ...y, favorite: !x.favorite })); try { await api.updateStyleFile(x.id, { favorite: !x.favorite }); } catch (e) { setItem(x.id, (y) => ({ ...y, favorite: x.favorite })); toast(e.message); } };
+  const remove = async (x) => { try { await api.deleteStyleFile(x.id); q.setData((xs) => xs.filter((y) => y.id !== x.id)); setAsk(null); setOpen(null); onChange?.(); toast(`"${x.name}" deleted`, { icon: "trash" }); } catch (e) { toast(e.message); } };
+  const rename = async (x, name) => { try { await api.updateStyleFile(x.id, { name }); setItem(x.id, (y) => ({ ...y, name })); } catch (e) { toast(e.message); } };
+  return html`<div class="as-pane" id="assets-styles">
+    <div class="ax-h as-head">
+      <h2 id="assets-title">Style files <span id="assets-sub">${q.data ? `${q.data.length} ${q.data.length === 1 ? "file" : "files"}` : ""}</span></h2>
+      <div class="ax-tools"><label class="fsearch2"><${DI} n="search" /><input id="assets-search" placeholder="Search style files" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Search style files" /></label></div>
+    </div>
+    <p class="ax-sub">Ask your AI to "make a style file of this video": it saves the edit as code, and gives your next video the same edit.</p>
+    <${Async} q=${q} skeleton=${html`<div class="axa-g">${[0, 1, 2, 3].map((i) => html`<div key=${i} class="skeleton" style="aspect-ratio:16/10;border-radius:8px" />`)}</div>`}
+      whenEmpty=${html`<${EmptyState} icon="text" title="No style files yet" text='When an edit is just right, tell your AI "make a style file of this video". It shows up here, ready for the next video.' />`}>
+      ${() => items.length === 0 ? html`<${EmptyState} icon="search" title="Nothing matches" action=${html`<${Btn} kind="secondary" size="sm" onClick=${() => setSearch("")}>Clear search<//>`} />`
+        : html`<div class="axa-g as-grid sf-grid" id="style-files">${items.map((x) => html`<div key=${x.id} class="axa as-card sf-card" data-style-file=${x.id} role="button" tabindex="0" aria-label=${x.name} onClick=${() => setOpen(x)} onKeyDown=${(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setOpen(x))}>
+            <div class="axa-th sf-th"><pre class="sf-peek" aria-hidden="true">${x.code.split("\n").filter((l) => l && l !== "---").slice(0, 9).join("\n")}</pre>
+              <button class=${"axa-fav" + (x.favorite ? " on" : "")} type="button" aria-pressed=${x.favorite} aria-label=${x.favorite ? "Remove from favourites" : "Add to favourites"} onClick=${(e) => { e.stopPropagation(); fav(x); }}><${FavHeart} on=${x.favorite} size=${15} /></button></div>
+            <div class="axa-m"><b>${x.name}</b><small>${x.summary || "Style file"} · ${fmtAgo(new Date(x.createdAt).getTime())}</small></div>
+          </div>`)}</div>`}
+    <//>
+    ${open && html`<${StyleFileViewer} x=${(q.data || []).find((y) => y.id === open.id) || open} onClose=${() => setOpen(null)} onDelete=${(x) => setAsk(x)} onRename=${rename} />`}
+    ${ask && html`<${Modal} title=${`Delete "${ask.name}"?`} sub="The style file goes for good. Edits made with it stay as they are." onClose=${() => setAsk(null)} footer=${html`<${Btn} kind="ghost" onClick=${() => setAsk(null)}>Keep it<//><${Btn} icon="trash" id="style-file-delete-yes" onClick=${() => remove(ask)}>Delete<//>`} />`}
+  </div>`;
+}
+
+function StyleFileViewer({ x, onClose, onDelete, onRename }) {
+  const toast = useToast();
+  const [name, setName] = useState(x.name);
+  const file = (x.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "style") + ".md";
+  const copy = async () => { try { await navigator.clipboard.writeText(x.code); toast("Code copied", { icon: "check", tone: "brand" }); } catch { toast("Could not copy"); } };
+  const download = () => { const u = URL.createObjectURL(new Blob([x.code], { type: "text/markdown" })); const a = document.createElement("a"); a.href = u; a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); };
+  const save = () => { const n = name.trim(); if (n && n !== x.name) onRename(x, n); };
+  return html`<${Modal} wide title=${html`<input class="sf-name" id="style-file-name" value=${name} aria-label="Name" onInput=${(e) => setName(e.target.value)} onBlur=${save} onKeyDown=${(e) => e.key === "Enter" && e.target.blur()} />`} sub=${x.summary} onClose=${onClose}
+    footer=${html`<${Btn} kind="ghost" icon="trash" id="style-file-delete" onClick=${() => onDelete(x)}>Delete<//><span style="flex:1" /><${Btn} kind="secondary" icon="copy" id="style-file-copy" onClick=${copy}>Copy code<//><${Btn} icon="upload" id="style-file-download" onClick=${download}>Download ${file}<//>`}>
+    <p class="sf-how">To use it, tell your AI: <b>"apply my style file ${x.name} to this edit"</b>.</p>
+    <pre class="sf-code" id="style-file-code">${x.code}</pre>
+  <//>`;
 }
 
 function AssetCard({ x, onOpen, onFav, onTrash }) {

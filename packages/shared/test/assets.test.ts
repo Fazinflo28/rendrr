@@ -3,7 +3,7 @@ import { ASSET_SECTIONS, elementKeys, isAssetSection, isAssetType, TRASH_DAYS, t
 
 describe("the Assets page", () => {
   it("has the sections in the side bar's order", () => {
-    expect(ASSET_SECTIONS.map((s) => s.id)).toEqual(["all", "videos", "images", "elements", "audio", "favorites", "trash"]);
+    expect(ASSET_SECTIONS.map((s) => s.id)).toEqual(["all", "videos", "images", "elements", "audio", "styles", "favorites", "trash"]);
     expect(isAssetSection("elements")).toBe(true); expect(isAssetSection("library")).toBe(false);
     expect(isAssetType("audio")).toBe(true); expect(isAssetType("graphic")).toBe(false);
     expect(videoSection({ still: true })).toBe("images"); expect(videoSection({ still: false })).toBe("videos");

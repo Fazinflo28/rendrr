@@ -1,6 +1,6 @@
 // Rendrr database. Field names follow the UI's fake `db` object where it has them.
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
   binaryTargets = ["native", "debian-openssl-3.0.x", "linux-musl-openssl-3.0.x", "rhel-openssl-3.0.x"] // rhel: Vercel Functions
 }
 
@@ -10,84 +10,85 @@ datasource db {
 }
 
 model User {
-  id             String   @id @default(cuid())
-  clerkId        String   @unique
-  email          String
-  name           String   @default("")
-  photoKey       String?  // storage key; the API returns a signed URL as `photo`
-  logoKey        String?  // storage key; the API returns a signed URL as `logo`
+  id                   String    @id @default(cuid())
+  clerkId              String    @unique
+  email                String
+  name                 String    @default("")
+  photoKey             String? // storage key; the API returns a signed URL as `photo`
+  logoKey              String? // storage key; the API returns a signed URL as `logo`
   // Billing: plan trial (7 days, small allowance) | starter ($5 a month + pay as you go) | comp (granted, no limits).
-  plan           String   @default("trial")
-  planRenewsAt   DateTime @default(dbgenerated("(now() + interval '30 days')"))
-  credits        Int      @default(0)
-  storageLimitGB Float    @default(5)
+  plan                 String    @default("trial")
+  planRenewsAt         DateTime  @default(dbgenerated("(now() + interval '30 days')"))
+  credits              Int       @default(0)
+  storageLimitGB       Float     @default(5)
   // trialing | active | past_due | canceled | expired (trial over, no plan)
-  billingStatus  String   @default("trialing")
-  trialEndsAt    DateTime @default(dbgenerated("(now() + interval '7 days')"))
+  billingStatus        String    @default("trialing")
+  trialEndsAt          DateTime  @default(dbgenerated("(now() + interval '7 days')"))
   // The billing period now: the trial, a Stripe subscription period, or 30-day periods for a granted plan.
-  periodStart    DateTime @default(now())
-  periodEnd      DateTime @default(dbgenerated("(now() + interval '7 days')"))
-  stripeCustomerId     String? @unique
+  periodStart          DateTime  @default(now())
+  periodEnd            DateTime  @default(dbgenerated("(now() + interval '7 days')"))
+  stripeCustomerId     String?   @unique
   stripeSubscriptionId String?
   // The most pay-as-you-go usage a period may run up (cents), set by the user; 0: none beyond the plan.
-  spendLimitCents Int     @default(2000)
+  spendLimitCents      Int       @default(2000)
   // Granted by an admin, used before pay as you go (this period and later until used).
-  bonusExportMinutes  Float @default(0)
-  bonusFootageMinutes Float @default(0)
-  role           String   @default("user") // user | admin
-  lastActiveAt   DateTime?
-  billingNotes   Json     @default("{}") // alerts sent this period, the last payment error
-  settings       Json     @default("{\"autoDelete\": true, \"theme\": \"system\"}")
+  bonusExportMinutes   Float     @default(0)
+  bonusFootageMinutes  Float     @default(0)
+  role                 String    @default("user") // user | admin
+  lastActiveAt         DateTime?
+  billingNotes         Json      @default("{}") // alerts sent this period, the last payment error
+  settings             Json      @default("{\"autoDelete\": true, \"theme\": \"system\"}")
   // Refer and earn: the 8-character code this account shares, and the account whose code it signed up with.
-  referralCode   String?  @unique
-  referredById   String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  referralCode         String?   @unique
+  referredById         String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
-  drive       DriveConnection?
-  driveRemoved DriveRemoved[]
-  videos      Video[]
+  drive            DriveConnection?
+  driveRemoved     DriveRemoved[]
+  videos           Video[]
   stockConnections StockConnection[]
-  folders     Folder[]
-  libraryFolders LibraryFolder[]
-  projects    Project[]
-  styles      Style[]
-  references  Reference[]
-  graphics    Graphic[]
-  reviews     Review[]
-  gallery     GalleryItem[]
-  likes       GalleryLike[]
-  templateSaves TemplateSave[]
-  usage       UsageEvent[]
-  aiClients   AiConnection[]
-  renders     Render[]
-  chat        AiChatMessage[]
-  notes       ProjectComment[]
-  handoffs    AiHandoff[]
-  logins      UserLogin[]
-  luts        Lut[]
-  fonts       Font[]
-  styleFiles  StyleFile[]
-  sounds      Sound[]
-  usageRecords UsageRecord[]
-  invoices    BillingInvoice[]
+  folders          Folder[]
+  libraryFolders   LibraryFolder[]
+  projects         Project[]
+  styles           Style[]
+  references       Reference[]
+  graphics         Graphic[]
+  reviews          Review[]
+  gallery          GalleryItem[]
+  likes            GalleryLike[]
+  templateSaves    TemplateSave[]
+  usage            UsageEvent[]
+  aiClients        AiConnection[]
+  renders          Render[]
+  chat             AiChatMessage[]
+  notes            ProjectComment[]
+  handoffs         AiHandoff[]
+  logins           UserLogin[]
+  luts             Lut[]
+  fonts            Font[]
+  styleFiles       StyleFile[]
+  editStyles       EditStyle[]
+  sounds           Sound[]
+  usageRecords     UsageRecord[]
+  invoices         BillingInvoice[]
   // Community (relations only)
-  profile        Profile?
-  following      Follow[]          @relation("follower")
-  followers      Follow[]          @relation("followed")
-  posts          Post[]
-  postLikes      PostLike[]
-  chatMessages   ChatMessage[]
-  reactions      MessageReaction[]
-  dmsA           DmThread[]        @relation("dmA")
-  dmsB           DmThread[]        @relation("dmB")
-  chatReads      ChatRead[]
+  profile          Profile?
+  following        Follow[]          @relation("follower")
+  followers        Follow[]          @relation("followed")
+  posts            Post[]
+  postLikes        PostLike[]
+  chatMessages     ChatMessage[]
+  reactions        MessageReaction[]
+  dmsA             DmThread[]        @relation("dmA")
+  dmsB             DmThread[]        @relation("dmB")
+  chatReads        ChatRead[]
   // Refer and earn, the creator program and what was paid out
-  referralsMade  Referral[]        @relation("referrer")
-  referredBy     Referral?         @relation("referred")
-  creatorVideos  CreatorVideo[]
-  creatorBatches CreatorBatch[]
-  payouts        Payout[]
+  referralsMade    Referral[]        @relation("referrer")
+  referredBy       Referral?         @relation("referred")
+  creatorVideos    CreatorVideo[]
+  creatorBatches   CreatorBatch[]
+  payouts          Payout[]
 }
 
 // More logins that open the same Rendrr account: for example the Google account someone used for the AI connector
@@ -105,7 +106,7 @@ model DriveConnection {
   userId       String   @id
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   googleEmail  String
-  refreshToken String   // AES-256-GCM encrypted, never logged
+  refreshToken String // AES-256-GCM encrypted, never logged
   scopes       String
   stub         Boolean  @default(false) // true when Google keys are not set: a fake Drive with sample files
   connectedAt  DateTime @default(now())
@@ -116,47 +117,47 @@ model DriveConnection {
 model DriveRemoved {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  itemId    String   // the Drive file or folder id
+  itemId    String // the Drive file or folder id
   createdAt DateTime @default(now())
 
   @@id([userId, itemId])
 }
 
 model Video {
-  id               String    @id @default(cuid())
+  id               String         @id @default(cuid())
   userId           String
-  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   name             String
-  seconds          Float     @default(0)
-  sizeBytes        BigInt    @default(0)
-  orientation      String    @default("Landscape")
+  seconds          Float          @default(0)
+  sizeBytes        BigInt         @default(0)
+  orientation      String         @default("Landscape")
   fps              Float?
   width            Int?
   height           Int?
-  hasAudio         Boolean   @default(true)
-  kind             String    @default("footage") // footage | reference (a video whose style to copy)
-  source           String    // drive | local
-  sample           Boolean   @default(false) // built-in sample footage: original kept in our storage
-  still            Boolean   @default(false) // an image (add_footage): kept as a still clip (STILL_SECONDS long) so it plays like any video
+  hasAudio         Boolean        @default(true)
+  kind             String         @default("footage") // footage | reference (a video whose style to copy)
+  source           String // drive | local
+  sample           Boolean        @default(false) // built-in sample footage: original kept in our storage
+  still            Boolean        @default(false) // an image (add_footage): kept as a still clip (STILL_SECONDS long) so it plays like any video
   driveFileId      String?
   originalName     String?
   originalSize     BigInt?
-  sourceKey        String?   // storage key of an original we are allowed to keep (samples only)
-  status           String    // linking | preview | previewing | uploading | paused | processing | ready | failed | missing | expired
+  sourceKey        String? // storage key of an original we are allowed to keep (samples only)
+  status           String // linking | preview | previewing | uploading | paused | processing | ready | failed | missing | expired
   step             Int?
   progress         Int?
   error            String?
-  art              String    @default("a")
+  art              String         @default("a")
   proxyKey         String?
-  hdr              String?   // pq | hlg: the original is HDR (null: SDR or not known yet)
+  hdr              String? // pq | hlg: the original is HDR (null: SDR or not known yet)
   // Where its footage steps ran, for the usage page: { preview, transcript }, each { on: computer | cloud, device,
   // platform, by (app | browser | ffmpeg | whisper | assemblyai), why (it ran on the cloud though a computer was open), at }.
-  madeOn      Json?
-  macOriginal Json?   // the original kept on the user's Mac (added there, never uploaded): { device, size, name, width, height, fps, seconds, hasAudio, transfer, at }
-  timecode         String?   // Phase 22: start timecode HH:MM:SS:FF ("" = read, none; null = not read yet)
+  madeOn           Json?
+  macOriginal      Json? // the original kept on the user's Mac (added there, never uploaded): { device, size, name, width, height, fps, seconds, hasAudio, transfer, at }
+  timecode         String? // Phase 22: start timecode HH:MM:SS:FF ("" = read, none; null = not read yet)
   audioKey         String?
   thumbKey         String?
-  previewSizeBytes BigInt    @default(0)
+  previewSizeBytes BigInt         @default(0)
   previewExpiresAt DateTime?
   // A reference from a YouTube, TikTok or Instagram link (downloaded by the worker): the link, and when it and its files
   // are deleted for good (LINK_KEEP_DAYS after it came in). Kept as a reference only, never footage.
@@ -166,17 +167,17 @@ model Video {
   libraryFolderId  String?
   libraryFolder    LibraryFolder? @relation(fields: [libraryFolderId], references: [id], onDelete: SetNull)
   // Assets page: a heart, and the Trash (deletedAt set: hidden from the library; gone for good TRASH_DAYS later).
-  favorite         Boolean   @default(false)
+  favorite         Boolean        @default(false)
   deletedAt        DateTime?
   // A copy of a By creator video (CreatorReference.id) in this user's library: made once, used again after.
   creatorRefId     String?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
-  analysis  FootageAnalysis?
+  analysis     FootageAnalysis?
   catalogEntry CreatorReference? // set on the admin's measured original, not on users' copies
-  projects  Project[]
-  originals TempOriginal[]
+  projects     Project[]
+  originals    TempOriginal[]
 
   @@index([userId, createdAt])
   @@index([userId, deletedAt])
@@ -189,7 +190,7 @@ model Video {
 /// and digits). The video is the measured reference in the library of the admin who added it.
 model CreatorReference {
   id        String   @id
-  handle    String   // the creator's username, without @ (hormozi)
+  handle    String // the creator's username, without @ (hormozi)
   title     String
   videoId   String   @unique
   video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
@@ -205,25 +206,25 @@ model CreatorReference {
 // A folder in the video library: videos of one kind kept together, sent to an edit all at once. Deleting it leaves its
 // videos loose in the library.
 model LibraryFolder {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name      String
+  id              String          @id @default(cuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
   // The folder it is inside (a subfolder); null: at the top of the library. Deleting a folder moves what is in it up
   // a level in code; the database only clears the link.
-  parentId  String?
-  parent    LibraryFolder?  @relation("LibraryFolderTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children  LibraryFolder[] @relation("LibraryFolderTree")
+  parentId        String?
+  parent          LibraryFolder?  @relation("LibraryFolderTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children        LibraryFolder[] @relation("LibraryFolderTree")
   // Imported from a Google Drive folder: new videos put in that folder later come in too (synced on opening, by the
   // AI's tools and every few minutes). The top folder of an import holds the kind and whether subfolders come too.
   driveFolderId   String?
-  driveId         String?   // a shared drive's id (for listing it)
-  driveKind       String?   // footage | reference: what new videos come in as
-  driveSubfolders Boolean   @default(true)
+  driveId         String? // a shared drive's id (for listing it)
+  driveKind       String? // footage | reference: what new videos come in as
+  driveSubfolders Boolean         @default(true)
   driveSyncedAt   DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  videos    Video[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  videos          Video[]
 
   @@index([userId])
   @@index([parentId])
@@ -231,17 +232,17 @@ model LibraryFolder {
 }
 
 model FootageAnalysis {
-  videoId     String   @id
-  video       Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
-  transcriber String   // assemblyai | stub
-  transcript  Json     // lines -> words { id, text, t, end, filler }
-  silences    Json     @default("[]")
-  sceneCuts   Json     @default("[]")
-  keyFrames   Json     @default("[]") // [{ t, key }]
+  videoId     String    @id
+  video       Video     @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  transcriber String // assemblyai | stub
+  transcript  Json // lines -> words { id, text, t, end, filler }
+  silences    Json      @default("[]")
+  sceneCuts   Json      @default("[]")
+  keyFrames   Json      @default("[]") // [{ t, key }]
   musicBeats  Json?
   faces       Json?
   ocrText     Json?
-  breakdown   Json?    // the video as text + contact sheets for the AI (shared/breakdown.ts)
+  breakdown   Json? // the video as text + contact sheets for the AI (shared/breakdown.ts)
   // The deeper measurements (shared/deep.ts): the sound every 10 ms (summary; frames in storage), where each word
   // starts and ends in the sound, and faces / motion / sharpness (summary; details in storage).
   audio       Json?
@@ -250,28 +251,28 @@ model FootageAnalysis {
   deepVersion Int?
   deepError   String?
   deepAt      DateTime?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 }
 
 model Folder {
-  id        String    @id @default(cuid())
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name      String
-  workspace String
-  cover     Int       @default(1)
-  members   Int       @default(1)
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  workspace       String
+  cover           Int       @default(1)
+  members         Int       @default(1)
   // Client preset (audit #24): the style, shape and Google Drive folder its edits last used ({ styleId, aspect, drive:
   // { folderId, path } }); a new edit in it starts with them.
-  preset    Json?
+  preset          Json?
   // The client's footage: the library folder its b-roll lives in, shown first when @ is typed in a comment (null: none
   // set; the picker then suggests one by name or by the edit's own footage). A plain id: a folder deleted later is
   // simply not found.
   libraryFolderId String?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  projects  Project[]
-  reviews   Review[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  projects        Project[]
+  reviews         Review[]
 
   @@index([userId])
 }
@@ -318,8 +319,8 @@ model ProjectVersion {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   v         Int
   note      String
-  timeline  Json     // snapshot: { timeline, name, aspect, styleId }
-  createdBy String   // user | claude | chatgpt | rendrr
+  timeline  Json // snapshot: { timeline, name, aspect, styleId }
+  createdBy String // user | claude | chatgpt | rendrr
   sealed    Boolean  @default(false) // rendered, shared or followed by an AI change: never edited in place again
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -331,8 +332,8 @@ model ProjectVersion {
 model TimelineBackup {
   id        String   @id @default(cuid())
   projectId String
-  version   Int?     // null: the project's working timeline; else that version's snapshot
-  model     String   // the model it was stored in ("A")
+  version   Int? // null: the project's working timeline; else that version's snapshot
+  model     String // the model it was stored in ("A")
   timeline  Json
   createdAt DateTime @default(now())
 
@@ -344,11 +345,11 @@ model AiAction {
   projectId     String
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   userId        String
-  ai            String   // display name: Claude, ChatGPT, Rendrr
+  ai            String // display name: Claude, ChatGPT, Rendrr
   text          String
   toolName      String
   input         Json
-  via           String?  // "chat" = asked in the editor's AI chat (shown there as chat messages, not as connector activity)
+  via           String? // "chat" = asked in the editor's AI chat (shown there as chat messages, not as connector activity)
   beforeVersion Int
   afterVersion  Int
   undone        Boolean  @default(false)
@@ -359,24 +360,24 @@ model AiAction {
 }
 
 model Style {
-  id          String   @id
-  ownerId     String?  // null = built in
-  owner       User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  name        String
-  type        String
-  vibe        String
-  ori         String[]
-  platforms   String[]
-  captionLook String
-  cutPace     String
-  captionRule String
-  zoomRules   String
-  musicVibe   String
-  rules       Json
-  art         String
-  sortOrder   Int      @default(0)
+  id            String   @id
+  ownerId       String? // null = built in
+  owner         User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name          String
+  type          String
+  vibe          String
+  ori           String[]
+  platforms     String[]
+  captionLook   String
+  cutPace       String
+  captionRule   String
+  zoomRules     String
+  musicVibe     String
+  rules         Json
+  art           String
+  sortOrder     Int      @default(0)
   sourceVideoId String? // a style an AI saved from a reference video: that video's id
-  createdAt   DateTime @default(now())
+  createdAt     DateTime @default(now())
 }
 
 model Reference {
@@ -390,35 +391,35 @@ model Reference {
 }
 
 model Graphic {
-  id           String   @id @default(cuid())
-  ownerId      String?  // null = built-in template
-  owner        User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  id           String    @id @default(cuid())
+  ownerId      String? // null = built-in template
+  owner        User?     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   name         String
-  kind         String   // template | custom | element (a logo or overlay picture the user added: renderedKey plays it, transparent)
-  paramsSchema Json     @default("{}")
-  code         String?  // custom only
+  kind         String // template | custom | element (a logo or overlay picture the user added: renderedKey plays it, transparent)
+  paramsSchema Json      @default("{}")
+  code         String? // custom only
   renderedKey  String?
-  checkFrames  Json     @default("[]")
+  checkFrames  Json      @default("[]")
   durationSec  Float
-  width        Int      @default(1080)
-  height       Int      @default(1920)
-  transparent  Boolean  @default(true)
-  status       String   @default("ready") // queued | rendering | ready | failed
+  width        Int       @default(1080)
+  height       Int       @default(1920)
+  transparent  Boolean   @default(true)
+  status       String    @default("ready") // queued | rendering | ready | failed
   error        String?
   /// Things the recording noticed that the AI should know (a font that was not there, drawn with a fallback).
-  warnings     Json     @default("[]")
-  attempts     Int      @default(0)
+  warnings     Json      @default("[]")
+  attempts     Int       @default(0)
   /// When its code or a recording of it was last replaced (create_graphic replace, rerecord, retry_graphic): a
   /// preview made before it is out of date even though the edit did not change.
-  changedAt    DateTime @default(now())
+  changedAt    DateTime  @default(now())
   /// An element: the picture as sent (PNG, WebP, JPEG) and a small thumbnail; its size in storage.
   sourceKey    String?
   thumbKey     String?
-  sizeBytes    BigInt   @default(0)
+  sizeBytes    BigInt    @default(0)
   /// Assets page: a heart, and the Trash (gone for good TRASH_DAYS after deletedAt).
-  favorite     Boolean  @default(false)
+  favorite     Boolean   @default(false)
   deletedAt    DateTime?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
 
   @@index([ownerId, kind])
 }
@@ -429,7 +430,7 @@ model Render {
   project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   userId     String
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  kind       String    // preview | final
+  kind       String // preview | final
   version    Int
   by         String    @default("user") // who asked: user | claude | chatgpt | gallery (a published edit with nothing to play)
   status     String    @default("queued") // queued | running | done | failed
@@ -444,14 +445,14 @@ model Render {
   error      String?
   errorCode  String?
   plan       Json?
-  driveSave  Json?     // a copy into the user's Google Drive: { state, folderId, path, name, fileId, link, error, ... }
-  delivery   Json?     // where an AI's final goes besides Drive: { to: "mac", device, state: waiting | sent, at }
-  made       Json?     // where it was made: { on: "mac" | "cloud", device, why } (the Mac app renders while it is open; null: the cloud, before this was kept)
+  driveSave  Json? // a copy into the user's Google Drive: { state, folderId, path, name, fileId, link, error, ... }
+  delivery   Json? // where an AI's final goes besides Drive: { to: "mac", device, state: waiting | sent, at }
+  made       Json? // where it was made: { on: "mac" | "cloud", device, why } (the Mac app renders while it is open; null: the cloud, before this was kept)
   /// The computer the user picked to render on (its id from the desktop app), "cloud", or null: the best one free.
-  target    String?
+  target     String?
   /// A final's file type (mp4 | audio | wav | gif | overlay): the edit's export setting, or a one-off asked for this
   /// export only (render_final format: sound only without changing the edit). null: older renders (the file says it).
-  format    String?
+  format     String?
   startedAt  DateTime?
   finishedAt DateTime?
   createdAt  DateTime  @default(now())
@@ -461,17 +462,17 @@ model Render {
 }
 
 model TempOriginal {
-  id        String    @id @default(cuid())
+  id        String   @id @default(cuid())
   projectId String
-  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   videoId   String
-  video     Video     @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
   key       String
   uploadId  String?
   sizeBytes BigInt
-  completed Boolean   @default(false)
+  completed Boolean  @default(false)
   expiresAt DateTime
-  createdAt DateTime  @default(now())
+  createdAt DateTime @default(now())
 }
 
 model Review {
@@ -515,29 +516,29 @@ model ReviewComment {
 }
 
 model GalleryItem {
-  id            String        @id @default(cuid())
+  id            String         @id @default(cuid())
   projectId     String?
-  project       Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  project       Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
   userId        String
-  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   author        String
   title         String
   styleId       String
   ori           String
   platforms     String[]
-  likes         Int           @default(0)
-  views         Int           @default(0)
-  recreates     Int           @default(0)
-  allowRecreate Boolean       @default(true)
-  recipe        Json          @default("{}")
+  likes         Int            @default(0)
+  views         Int            @default(0)
+  recreates     Int            @default(0)
+  allowRecreate Boolean        @default(true)
+  recipe        Json           @default("{}")
   videoKey      String? // its own copy of the export it shows (gallery/<id>.mp4), made when published
   posterKey     String? // a still from it
   seconds       Float?
-  createdAt     DateTime      @default(now())
+  createdAt     DateTime       @default(now())
   likedBy       GalleryLike[]
   /// Template marketplace: the creator's price in cents (0 = free) and how many people put it in their library.
-  priceCents    Int           @default(0)
-  gets          Int           @default(0)
+  priceCents    Int            @default(0)
+  gets          Int            @default(0)
   savedBy       TemplateSave[]
   posts         Post[]
 }
@@ -571,7 +572,7 @@ model UsageEvent {
   id        String   @id @default(cuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  kind      String   // render_preview | render_final | video_edited | job
+  kind      String // render_preview | render_final | video_edited | job
   amount    Float    @default(0) // minutes for renders
   meta      Json     @default("{}")
   createdAt DateTime @default(now())
@@ -585,7 +586,7 @@ model JobLog {
   queue      String
   jobId      String
   name       String
-  event      String   // start | finish | fail
+  event      String // start | finish | fail
   durationMs Int?
   error      String?
   meta       Json     @default("{}")
@@ -598,7 +599,7 @@ model AiConnection {
   id         String    @id @default(cuid())
   userId     String
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  client     String    // claude | chatgpt | other
+  client     String // claude | chatgpt | other
   clientName String    @default("")
   lastSeenAt DateTime  @default(now())
   revokedAt  DateTime?
@@ -614,8 +615,8 @@ model AiChatMessage {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role      String   // user | ai
-  ai        String?  // who answered: "Claude", or "Rendrr" for notices
+  role      String // user | ai
+  ai        String? // who answered: "Claude", or "Rendrr" for notices
   text      String
   workflow  Json     @default("[]")
   changed   Boolean  @default(false) // the AI changed the edit while answering
@@ -626,15 +627,15 @@ model AiChatMessage {
 
 // Notes left inside the editor at a moment of the video (client comments live on reviews).
 model ProjectComment {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   projectId String
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  time      Float    @default(0)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  time      Float     @default(0)
   text      String
-  resolved  Boolean  @default(false)
-  createdAt DateTime @default(now())
+  resolved  Boolean   @default(false)
+  createdAt DateTime  @default(now())
   // The Rendrr app in the chat: the preview it was made on, a drawing on the picture ({ w, h, strokes, key }: strokes
   // in 0-1 of the picture, key a PNG of them), pictures added to it ([{ key, w, h, name }]), when its text was edited.
   renderId  String?
@@ -676,8 +677,8 @@ model Font {
   family    String
   weight    Int      @default(400)
   style     String   @default("normal") // normal | italic
-  format    String   // ttf | otf | woff | woff2
-  key       String   // storage key of the file
+  format    String // ttf | otf | woff | woff2
+  key       String // storage key of the file
   size      Int
   createdAt DateTime @default(now())
 
@@ -689,8 +690,8 @@ model Lut {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
-  key       String   // storage key of the .cube file
-  kind      String   // 3d | 1d
+  key       String // storage key of the .cube file
+  kind      String // 3d | 1d
   size      Int
   createdAt DateTime @default(now())
 
@@ -715,21 +716,43 @@ model StyleFile {
   @@index([userId, createdAt])
 }
 
+/// A style file the user's AI saved from one of their own edits (save_style_file): the edit's recipe (format, captions,
+/// sound, grade, pacing, zooms, b-roll, graphics, music, sound effects) and a skill file (code: markdown with the fixed
+/// settings as apply_edits ops and a checklist for the AI), to give the next video the same edit (apply_style_file).
+/// Listed in Assets > Style files.
+model EditStyle {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  summary         String    @default("")
+  sourceProjectId String?
+  sourceVersion   Int?
+  code            String
+  recipe          Json
+  favorite        Boolean   @default(false)
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+}
+
 /// The user's own audio files (add_audio): a voice made better outside Rendrr, their own music. Kept as AAC 48 kHz.
 model Sound {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
-  key       String   @default("") // sounds/<userId>/<id>.m4a once made
-  status    String   @default("processing") // processing | ready | failed
+  key       String    @default("") // sounds/<userId>/<id>.m4a once made
+  status    String    @default("processing") // processing | ready | failed
   error     String?
-  seconds   Float    @default(0)
-  sizeBytes BigInt   @default(0)
+  seconds   Float     @default(0)
+  sizeBytes BigInt    @default(0)
   // Assets page: a heart, and the Trash (gone for good TRASH_DAYS after deletedAt).
-  favorite  Boolean  @default(false)
+  favorite  Boolean   @default(false)
   deletedAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   @@index([userId, createdAt])
 }
@@ -743,10 +766,10 @@ model UsageRecord {
   id        String   @id @default(cuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  metric    String   // export | preview | footage | storage
-  quantity  Float    // minutes (storage: GB that day)
-  billable  Float    // what counts against the plan (minutes x multiplier; storage: GB)
-  refId     String   // render id, video id, or "<userId>:<day>" for storage
+  metric    String // export | preview | footage | storage
+  quantity  Float // minutes (storage: GB that day)
+  billable  Float // what counts against the plan (minutes x multiplier; storage: GB)
+  refId     String // render id, video id, or "<userId>:<day>" for storage
   meta      Json     @default("{}")
   createdAt DateTime @default(now())
 
@@ -759,26 +782,26 @@ model UsageRecord {
 // seconds sent to transcription, bytes sent out of Railway, at the rates in packages/shared/src/billing.ts.
 // queue "idle": the worker's own use while no job ran (one row an hour, no user).
 model JobCost {
-  id               String   @id @default(cuid())
-  userId           String?
-  queue            String
-  jobId            String
-  kind             String   // render_preview | render_final | proxy | analyze | deep | graphic | frames | heard | ... | idle
-  refId            String?  // render id or video id
-  ok               Boolean  @default(true)
-  wallMs           Int      @default(0)
-  cpuSeconds       Float    @default(0)
-  memGbSeconds     Float    @default(0)
-  transcribeSeconds Float   @default(0)
-  egressBytes      BigInt   @default(0)
-  outputBytes      BigInt   @default(0)
-  costCompute      Float    @default(0) // USD
-  costMemory       Float    @default(0)
-  costTranscribe   Float    @default(0)
-  costEgress       Float    @default(0)
-  costTotal        Float    @default(0)
-  measured         String   @default("cgroup") // cgroup | process (the container's counters were not readable)
-  createdAt        DateTime @default(now())
+  id                String   @id @default(cuid())
+  userId            String?
+  queue             String
+  jobId             String
+  kind              String // render_preview | render_final | proxy | analyze | deep | graphic | frames | heard | ... | idle
+  refId             String? // render id or video id
+  ok                Boolean  @default(true)
+  wallMs            Int      @default(0)
+  cpuSeconds        Float    @default(0)
+  memGbSeconds      Float    @default(0)
+  transcribeSeconds Float    @default(0)
+  egressBytes       BigInt   @default(0)
+  outputBytes       BigInt   @default(0)
+  costCompute       Float    @default(0) // USD
+  costMemory        Float    @default(0)
+  costTranscribe    Float    @default(0)
+  costEgress        Float    @default(0)
+  costTotal         Float    @default(0)
+  measured          String   @default("cgroup") // cgroup | process (the container's counters were not readable)
+  createdAt         DateTime @default(now())
 
   @@index([userId, createdAt])
   @@index([createdAt])
@@ -789,7 +812,7 @@ model JobCost {
 model StorageSnapshot {
   id        String   @id @default(cuid())
   userId    String
-  day       String   // YYYY-MM-DD (UTC)
+  day       String // YYYY-MM-DD (UTC)
   bytes     BigInt
   byKind    Json     @default("{}")
   createdAt DateTime @default(now())
@@ -800,24 +823,24 @@ model StorageSnapshot {
 
 // A bill: a Stripe invoice mirrored here (status, totals, link), with the usage lines Rendrr added to it.
 model BillingInvoice {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   userId          String
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  stripeInvoiceId String?  @unique
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stripeInvoiceId String?   @unique
   number          String?
   periodStart     DateTime
   periodEnd       DateTime
-  baseCents       Int      @default(0)
-  usageCents      Int      @default(0)
-  totalCents      Int      @default(0)
-  status          String   @default("draft") // draft | open | paid | void | uncollectible | failed
-  usageAdded      Boolean  @default(false)
-  lines           Json     @default("[]")
+  baseCents       Int       @default(0)
+  usageCents      Int       @default(0)
+  totalCents      Int       @default(0)
+  status          String    @default("draft") // draft | open | paid | void | uncollectible | failed
+  usageAdded      Boolean   @default(false)
+  lines           Json      @default("[]")
   hostedUrl       String?
   pdfUrl          String?
   paidAt          DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@index([userId, createdAt])
 }
@@ -841,12 +864,12 @@ model ClientError {
 
 // What an admin changed (plan, trial, bonus minutes, limit), and on whose account.
 model AdminAction {
-  id         String   @id @default(cuid())
-  adminId    String
-  targetId   String?
-  action     String
-  meta       Json     @default("{}")
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  adminId   String
+  targetId  String?
+  action    String
+  meta      Json     @default("{}")
+  createdAt DateTime @default(now())
 
   @@index([targetId, createdAt])
 }
@@ -894,7 +917,7 @@ model Post {
   text          String       @default("")
   videoKey      String?
   posterKey     String?
-  ori           String?      // vertical | horizontal (an uploaded video)
+  ori           String? // vertical | horizontal (an uploaded video)
   galleryItemId String?
   galleryItem   GalleryItem? @relation(fields: [galleryItemId], references: [id], onDelete: SetNull)
   parentId      String?
@@ -965,7 +988,7 @@ model ChatMessage {
   repliedBy      ChatMessage[]     @relation("chatReplies")
   attachmentKey  String?
   attachmentName String?
-  attachmentKind String?           // image | video | file
+  attachmentKind String? // image | video | file
   attachmentSize Int?
   editedAt       DateTime?
   createdAt      DateTime          @default(now())
@@ -1052,16 +1075,16 @@ model CreatorBatch {
 }
 
 model CreatorVideo {
-  id         String       @id @default(cuid())
-  userId     String
-  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  batchId    String
-  batch      CreatorBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
-  url        String       @unique
-  platform   String       @default("other") // youtube | instagram | tiktok | x | facebook | linkedin | other
-  views      Int?         // counted by Rendrr's team at review
-  promotes   Boolean?     // mentions and promotes Rendrr fully (checked at review)
-  createdAt  DateTime     @default(now())
+  id        String       @id @default(cuid())
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  batchId   String
+  batch     CreatorBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  url       String       @unique
+  platform  String       @default("other") // youtube | instagram | tiktok | x | facebook | linkedin | other
+  views     Int? // counted by Rendrr's team at review
+  promotes  Boolean? // mentions and promotes Rendrr fully (checked at review)
+  createdAt DateTime     @default(now())
 
   @@index([batchId])
 }
@@ -1081,13 +1104,14 @@ model Payout {
 
   @@index([userId, createdAt])
 }
+
 // A stock footage or AI video service the user connected (Settings › Connected apps, or Add footage › Stock & AI):
 // their own key for it, encrypted (AES-256-GCM), never logged or sent back. One per service.
 model StockConnection {
   userId      String
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  provider    String   // coverr | shutterstock | adobe_stock | storyblocks | higgsfield
-  secret      String   // encrypted JSON of the fields the service needs
+  provider    String // coverr | shutterstock | adobe_stock | storyblocks | higgsfield
+  secret      String // encrypted JSON of the fields the service needs
   label       String   @default("") // a hint of the key shown back (its last 4 characters)
   connectedAt DateTime @default(now())
 

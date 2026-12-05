@@ -53,3 +53,4 @@ export * from "./referrals";
 export * from "./elementLayers";
 export * from "./hfBlocks";
 export * from "./hfBlockHtml";
+export * from "./editStyle";
