@@ -32,7 +32,7 @@ const render = require(join(ROOT, "desktop/render.js")) as {
   checkTask: (t: unknown, o?: { allowHttp?: boolean }) => void;
   runTask: (t: unknown, o: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; stopped?: string; outputs?: Record<string, number>; savedPath?: string | null }>;
 };
-const FONTS_DIR = join(ROOT, "apps/web/public/fonts");
+const FONTS_DIR = join(ROOT, "apps/web/public/fonts").split("\\").join("/");
 
 const argv = process.argv.slice(2);
 const opt = (name: string) => { const k = argv.indexOf(name); return k >= 0 ? argv[k + 1] : undefined; };
@@ -110,6 +110,8 @@ async function listFiles(dir: string, out: string[] = []): Promise<string[]> {
 }
 /** Slashes as the worker writes them (it runs on Linux): this script's own paths are made with the same separator. */
 const fwd = (p: string) => p.split(sep).join("/");
+/** Paths as the Linux worker gives them (forward slashes; Windows takes them too). */
+const jn = (...p: string[]) => fwd(join(...p));
 
 async function taskFor(o: { id: string; api: string; root: string; dir: string; runs: Run[]; outputs: Out[]; parallel?: number; inlineMax?: number; local?: Map<string, string> }) {
   const dir = fwd(o.dir).replace(/\/+$/, "");
@@ -214,8 +216,8 @@ const CASES: Case[] = [
 ];
 
 async function makeMedia(dir: string) {
-  const media = { src: join(dir, "job", "source.mp4"), broll: join(dir, "job", "broll.mp4"), music: join(dir, "assets", "Lo Fi Track.m4a") };
-  await mkdir(join(dir, "job"), { recursive: true }); await mkdir(join(dir, "assets"), { recursive: true });
+  const media = { src: jn(dir, "job", "source.mp4"), broll: jn(dir, "job", "broll.mp4"), music: jn(dir, "assets", "Lo Fi Track.m4a") };
+  await mkdir(jn(dir, "job"), { recursive: true }); await mkdir(jn(dir, "assets"), { recursive: true });
   await ff(["-f", "lavfi", "-i", `testsrc2=s=1280x720:r=30:d=${SECONDS}`, "-f", "lavfi", "-i", `sine=f=220:d=${SECONDS}:sample_rate=48000`, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", media.src]);
   await ff(["-f", "lavfi", "-i", "mandelbrot=s=1280x720:r=30", "-t", "6", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", media.broll]);
   await ff(["-f", "lavfi", "-i", `sine=f=500:d=${SECONDS}:sample_rate=48000`, "-c:a", "aac", media.music]);
@@ -223,19 +225,19 @@ async function makeMedia(dir: string) {
 }
 
 async function runCase(c: Case, o: { root: string; api: string; have: string[]; cpus: number; reports: Report[]; uploaded: Map<string, number> }) {
-  const base = join(o.root, c.name);
+  const base = jn(o.root, c.name);
   const media = await makeMedia(base);
-  const job = join(base, "job");
+  const job = jn(base, "job");
   let s: Snapshot = { timeline: buildInitialTimeline(tr, SECONDS, "clean", [], "v"), name: c.name, aspect: c.aspect, styleId: "s2" };
   s = applyOp(s, { op: "batch", ops: c.ops as never }, ctx).snap;
   const plan: RenderPlan = planRender({ kind: c.kind, snapshot: s, transcript: tr, source: SRC, videoId: "v", brollSeconds: { br: 6 } } as Parameters<typeof planRender>[0]);
-  const files: PlanFiles = { source: media.src, output: join(job, "out.mp4"), assPath: join(job, "captions.ass"), fontsDir: FONTS_DIR, broll: Object.fromEntries(plan.broll.map((b) => [b.clipId, media.broll])), audio: Object.fromEntries(plan.audio.map((a) => [a.clipId, media.music])), graphics: {}, graphicSeconds: {}, videos: {}, under: {}, looks: {} };
+  const files: PlanFiles = { source: media.src, output: jn(job, "out.mp4"), assPath: jn(job, "captions.ass"), fontsDir: FONTS_DIR, broll: Object.fromEntries(plan.broll.map((b) => [b.clipId, media.broll])), audio: Object.fromEntries(plan.audio.map((a) => [a.clipId, media.music])), graphics: {}, graphicSeconds: {}, videos: {}, under: {}, looks: {} };
   if (plan.ass) await writeFile(files.assPath!, plan.ass);
-  if (plan.assBehind) { files.assBehindPath = join(job, "behind.ass"); await writeFile(files.assBehindPath, plan.assBehind); }
+  if (plan.assBehind) { files.assBehindPath = jn(job, "behind.ass"); await writeFile(files.assBehindPath, plan.assBehind); }
   const hw = hwOptsFor(o.have);
   const runs: Run[] = [];
   const outputs: Out[] = [];
-  const finalPath = c.kind === "final" ? join(job, "final.mp4") : files.output;
+  const finalPath = c.kind === "final" ? jn(job, "final.mp4") : files.output;
   let pieces = 0;
   if (c.pieces) {
     const p = await macPieceRuns({ plan, files: { ...files, output: finalPath }, source: SRC, dir: job, cpus: o.cpus, gainDb: 0, audioBitrate: "192k", hw, parallel: c.pieces });
@@ -248,11 +250,11 @@ async function runCase(c: Case, o: { root: string; api: string; have: string[]; 
   }
   outputs.push({ path: finalPath, type: "video/mp4", ...(c.kind === "final" ? { save: `${c.name}.mp4` } : {}) });
   if (c.kind === "final") {
-    const log = join(job, "measure.log");
+    const log = jn(job, "measure.log");
     runs.push({ args: measureArgs(finalPath), log, optional: true });
     outputs.push({ path: log, type: "text/plain", optional: true });
     [0.25, 0.75].forEach((f, k) => {
-      const fp = join(job, `mf${k}.jpg`);
+      const fp = jn(job, `mf${k}.jpg`);
       runs.push({ args: frameArgs(finalPath, plan.outputSeconds * f, fp, 960), optional: true });
       outputs.push({ path: fp, type: "image/jpeg", optional: true });
     });
@@ -260,7 +262,7 @@ async function runCase(c: Case, o: { root: string; api: string; have: string[]; 
   // The original kept elsewhere on this computer (its own folder, a name with spaces).
   let original: string | null = null;
   if (c.localSource) {
-    original = join(base, "My Videos", "Original take 1.mp4");
+    original = jn(base, "My Videos", "Original take 1.mp4");
     await mkdir(dirname(original), { recursive: true });
     await writeFile(original, await readFile(media.src));
   }
@@ -269,30 +271,30 @@ async function runCase(c: Case, o: { root: string; api: string; have: string[]; 
   render.checkTask(task, { allowHttp: true });
   const states = new Set<string>();
   const t0 = Date.now();
-  const saveDir = join(base, "Downloads");
-  await mkdir(join(base, "work"), { recursive: true });
+  const saveDir = jn(base, "Downloads");
+  await mkdir(jn(base, "work"), { recursive: true });
   await mkdir(saveDir, { recursive: true });
-  const r = await render.runTask(task, { ffmpeg: FFMPEG, cacheDir: join(o.root, "cache"), workDir: join(base, "work"), saveDir, allowHttp: true, localFile: async (id: string, size: number) => (original && id === "vid_original1" && (await stat(original)).size === size ? original : null), onState: (st: { phase: string }) => states.add(st.phase) });
+  const r = await render.runTask(task, { ffmpeg: FFMPEG, cacheDir: jn(o.root, "cache"), workDir: jn(base, "work"), saveDir, allowHttp: true, localFile: async (id: string, size: number) => (original && id === "vid_original1" && (await stat(original)).size === size ? original : null), onState: (st: { phase: string }) => states.add(st.phase) });
   const secs = (Date.now() - t0) / 1000;
   if (!r.ok) throw new Error(`runTask failed: ${r.error || r.stopped}`);
   // Read back what was uploaded.
-  const up = join(o.root, "uploaded", c.name);
+  const up = jn(o.root, "uploaded", c.name);
   const outName = fwd(relative(job, finalPath));
-  const p = await probeOut(join(up, outName));
+  const p = await probeOut(jn(up, outName));
   const v = p.streams.find((x) => x.codec_type === "video"), au = p.streams.find((x) => x.codec_type === "audio");
   const dur = Number(p.format.duration);
   const problems: string[] = [];
   if (!v || v.width !== plan.width || v.height !== plan.height) problems.push(`picture ${v?.width}x${v?.height}, wanted ${plan.width}x${plan.height}`);
   if (!au) problems.push("no sound");
   if (Math.abs(dur - plan.outputSeconds) > 0.25) problems.push(`length ${dur.toFixed(2)}s, wanted ${plan.outputSeconds.toFixed(2)}s`);
-  if (!["download", "render", "upload"].every((x) => states.has(x))) problems.push(`phases seen: ${[...states].join(",")}`);
+  if (!["download", "render", "upload"].every((x) => states.has(x))) problems.push(`phases seen: ${[...states].jn(",")}`);
   if (c.kind === "final") {
-    for (const n of ["measure.log", "mf0.jpg", "mf1.jpg"]) if (!existsSync(join(up, n))) problems.push(`no ${n} uploaded`);
-    if (existsSync(join(up, "measure.log")) && !/I:\s+-?\d/.test(await readFile(join(up, "measure.log"), "utf8"))) problems.push("measure.log has no loudness");
+    for (const n of ["measure.log", "mf0.jpg", "mf1.jpg"]) if (!existsSync(jn(up, n))) problems.push(`no ${n} uploaded`);
+    if (existsSync(jn(up, "measure.log")) && !/I:\s+-?\d/.test(await readFile(jn(up, "measure.log"), "utf8"))) problems.push("measure.log has no loudness");
     if (!r.savedPath || !existsSync(r.savedPath)) problems.push("the final was not kept in Downloads");
   }
   // A frame from the middle is not one flat colour (the edit drew something).
-  const mid = await execFileP(FFMPEG, ["-hide_banner", "-loglevel", "error", "-ss", String(plan.outputSeconds / 2), "-i", join(up, outName), "-frames:v", "1", "-vf", "scale=64:-2,format=gray", "-f", "rawvideo", "pipe:1"], { encoding: "buffer", maxBuffer: 8 << 20 });
+  const mid = await execFileP(FFMPEG, ["-hide_banner", "-loglevel", "error", "-ss", String(plan.outputSeconds / 2), "-i", jn(up, outName), "-frames:v", "1", "-vf", "scale=64:-2,format=gray", "-f", "rawvideo", "pipe:1"], { encoding: "buffer", maxBuffer: 8 << 20 });
   const px = mid.stdout as Buffer;
   if (!px.length || Math.max(...px) - Math.min(...px) < 20) problems.push("the middle frame is flat");
   const done = o.reports.filter((x) => x.what === "done").length, failed = o.reports.filter((x) => x.what === "failed");
