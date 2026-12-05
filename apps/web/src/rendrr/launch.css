@@ -1407,7 +1407,7 @@ header.top > .grow { flex: 1 1 auto; }
 .lg-auth{--lg-lime:#bde815;--lg-wash:rgba(255,255,255,.07);--lg-wash3:rgba(255,255,255,.1);--lg-ink3:#6d6e72;--lg-line:rgba(255,255,255,.08);
   position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;width:min(980px,100%);margin:auto;padding:10px;border-radius:24px;background:#0e0f11;color:#f7f7f8;overflow:hidden;
   box-shadow:0 0 0 1px rgba(255,255,255,.14),0 18px 48px rgba(0,0,0,.6);font-family:Inter,system-ui,sans-serif;animation:dialogIn .42s cubic-bezier(.16,1,.3,1) both}
-.lg-media{position:relative;aspect-ratio:1/1;width:100%;max-height:calc(var(--vvh,100vh) - 68px);border-radius:20px;overflow:hidden;isolation:isolate;background:#000}
+.lg-media{position:relative;width:100%;height:min(680px,calc(var(--vvh,100vh) - 68px));border-radius:20px;overflow:hidden;isolation:isolate;background:#000}
 .lg-slide{position:absolute;inset:0;opacity:0;transition:opacity .7s cubic-bezier(.2,.8,.2,1)}
 .lg-slide.on{opacity:1}
 .lg-ph{position:absolute;inset:0;isolation:isolate}
@@ -1416,12 +1416,7 @@ header.top > .grow { flex: 1 1 auto; }
 .lg-ph.s3{--scene:linear-gradient(135deg,#0c1a0f 0%,#245a30 35%,#9cbf5a 65%,#142616 100%)}
 .lg-ph.s5{--scene:linear-gradient(135deg,#06132a 0%,#0f3a78 35%,#3aa7c9 65%,#071226 100%)}
 .lg-ph.s6{--scene:linear-gradient(135deg,#1c0a0a 0%,#6b2418 35%,#c8643a 62%,#2a0d10 100%)}
-.lg-shade{position:absolute;inset:0;background:linear-gradient(180deg,transparent 45%,rgba(0,0,0,.8));z-index:1}
-.lg-copy{position:absolute;left:22px;right:22px;bottom:28px;z-index:2}
-.lg-copy>*{animation:fadeUp .5s cubic-bezier(.16,1,.3,1) both}
-.lg-copy h3{margin:0;font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:700;text-transform:uppercase;font-size:clamp(26px,3.2vw,40px);line-height:1;color:#fff}
-.lg-copy p{margin:8px 0 0;color:#c9cbce;font-size:14px;line-height:1.5;animation-delay:.06s}
-.lg-form{position:relative;display:grid;place-items:center;padding:12px 24px;min-width:0}
+.lg-form{position:relative;display:grid;place-items:center;padding:40px 24px;min-width:0}
 .lg-x{position:absolute;top:8px;right:8px;width:36px;height:36px;border-radius:50%;border:0;display:grid;place-items:center;background:var(--lg-wash);color:#f7f7f8;cursor:pointer;transition:background .2s}
 .lg-x:hover{background:var(--lg-wash3)}
 .lg-in{width:min(336px,100%);display:flex;flex-direction:column;gap:10px;text-align:center}
