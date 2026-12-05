@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright-core", { paths: [web, ...(process.env.NODE_PATH || "").split(":").filter(Boolean)] }));
 const html = readFileSync(join(here, "dist", "rendrr-preview.html"));
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html); }).listen(0);
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const errors = [], fails = [];
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fails.push(what); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,7 +34,7 @@ async function openConsent(p, query) {
   if (await btn.count()) {
     check(/Log in to connect/.test(await p.locator("#oauth-consent").innerText()), "logged out: it asks to log in first");
     await btn.click(); await sleep(400);
-    await p.locator('input[type="email"]').first().fill("you@example.com"); await p.locator('input[type="password"]').first().fill("x"); await p.locator('form.hform button[type="submit"]').first().click(); await sleep(800);
+    await p.locator('input[type="email"]').first().fill("you@example.com"); await p.locator("#submit").click(); await p.locator(".lg-otp input").first().waitFor(); await p.locator(".lg-otp input").first().focus(); await p.keyboard.type("123456"); await p.locator(".lg-auth").waitFor({ state: "detached", timeout: 5000 }).catch(() => {}); await sleep(800);
   }
 }
 

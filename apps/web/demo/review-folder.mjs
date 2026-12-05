@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright-core", { paths: [web, ...(process.env.NODE_PATH || "").split(":").filter(Boolean)] }));
 const html = readFileSync(join(here, "dist", "rendrr-preview.html"));
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html); }).listen(0);
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fails.push(what); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,7 +28,7 @@ for (const [tag, w, h, mobile] of [["desktop", 1440, 900, false], ["phone", 390,
   await page.goto(`http://localhost:${server.address().port}/`); await sleep(600);
   await page.evaluate(() => globalThis.__rendrrNav.go("/projects")); await sleep(500);
   const email = page.locator('input[type="email"]').first();
-  if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
+  if (await email.count()) { await email.fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await sleep(800); }
   await page.evaluate(() => globalThis.__rendrrNav.go("/projects")); await page.locator("[data-folder]").first().waitFor({ timeout: 8000 }); await sleep(400);
   // The project folder with the most videos: open it, Share, make the link.
   const fid = await page.evaluate(() => { const fs = [...document.querySelectorAll(".fcard[data-folder]")].map((e) => ({ id: e.dataset.folder, n: Number((/(\d+) edits?/.exec(e.textContent) || [])[1] || 0) })); fs.sort((a, b) => b.n - a.n); return fs[0].id; });

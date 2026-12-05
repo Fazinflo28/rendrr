@@ -15,7 +15,7 @@ const { chromium } = require(require.resolve("playwright-core", { paths: [web, .
 const html = readFileSync(join(here, "dist", "rendrr-preview.html"));
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html); }).listen(0);
 const base = `http://localhost:${server.address().port}`;
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fails.push(what); };
 const errors = [];

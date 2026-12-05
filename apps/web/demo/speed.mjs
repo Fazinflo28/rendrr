@@ -37,14 +37,14 @@ const server = http.createServer((req, res) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await (async () => {
   const args = ['--autoplay-policy=no-user-gesture-required', ...(process.env.XARGS ? process.env.XARGS.split(' ') : [])];
-  const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome", args }).catch(() => chromium.launch({ args }));
+  const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args }).catch(() => chromium.launch({ args }));
   const page = await b.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   const port = server.address().port;
   await page.goto(`http://localhost:${port}/`); await sleep(800);
   await page.evaluate(() => globalThis.__rendrrNav.go('/library')); await sleep(500);
   const email = page.locator('input[type="email"]').first();
-  if (await email.count()) { await email.fill('you@example.com'); await page.locator('input[type="password"]').first().fill('x'); await page.locator('button[type="submit"]').first().click(); await sleep(800); }
+  if (await email.count()) { await email.fill('you@example.com'); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await sleep(800); }
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: (20e6) / 8, uploadThroughput: 5e6 / 8 });

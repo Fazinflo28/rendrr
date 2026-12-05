@@ -31,8 +31,7 @@ for (const vp of [{ width: 1440, height: 900, name: "desktop" }, { width: 390, h
   await page.goto(`http://localhost:${server.address().port}/`); await sleep(800);
   check(await page.locator("#runs-show").count() === 0, `${vp.name}: logged out, nothing shows`);
   await page.evaluate(() => globalThis.__rendrrNav.go("/projects")); await sleep(500);
-  await page.locator('input[type="email"]').first().fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x");
-  await page.locator('button[type="submit"]').first().click();
+  await page.locator('input[type="email"]').first().fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456");
   check(await until(() => page.locator("#runs-show").isVisible()), `${vp.name}: "3 exports running" pill shows`);
   check((await page.locator("#runs-show").textContent()).includes("3 running"), `${vp.name}: says how many`);
   await page.locator("#runs-show").click();

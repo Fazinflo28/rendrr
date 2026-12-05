@@ -14,7 +14,7 @@ const html = readFileSync(join(here, "dist", "rendrr-preview.html"));
 const out = process.argv[2] || "/tmp/shots"; mkdirSync(out, { recursive: true });
 const routes = process.argv.slice(3).length ? process.argv.slice(3) : ["/explore", "/projects", "/projects/f1", "/library", "/library/v1", "/usage", "/billing", "/settings", "/connect", "/editor/p1"];
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html); }).listen(0);
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const report = [];
 for (const [label, viewport, phone] of [["d", { width: 1440, height: 900 }, false], ["m", { width: 390, height: 844 }, true]]) {
   const ctx = await browser.newContext({ viewport, isMobile: phone, hasTouch: phone });
@@ -23,7 +23,7 @@ for (const [label, viewport, phone] of [["d", { width: 1440, height: 900 }, fals
   await page.goto(`http://localhost:${server.address().port}/`); await page.waitForTimeout(800);
   await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await page.waitForTimeout(500);
   const email = page.locator('input[type="email"]').first();
-  if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await page.waitForTimeout(800); }
+  if (await email.count()) { await email.fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await page.waitForTimeout(800); }
   for (const r of routes) {
     await page.evaluate(() => { globalThis.__cls = 0; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) globalThis.__cls += e.value; }).observe({ type: "layout-shift", buffered: false }); } catch {} });
     await page.evaluate((p) => globalThis.__rendrrNav.go(p), r);

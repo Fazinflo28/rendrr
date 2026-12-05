@@ -444,6 +444,21 @@ function LibraryPage({ embedded = false, only = null } = {}) {
     } catch (e) { if (!quiet) toast(e.message); } finally { setSyncing(false); }
   };
   useEffect(() => { if (driveTop && (!driveTop.drive.syncedAt || Date.now() - driveTop.drive.syncedAt > 2 * 60_000)) syncDrive(true); }, [driveTop?.id]);
+  // Resync (the folder's header): checks the folder's Google Drive folder for new videos (linking a folder filled from
+  // Drive to the Drive folder its videos came from, the first time) and makes its expired previews again.
+  const [resyncing, setResyncing] = useState(false);
+  const resync = async () => {
+    if (!cur || resyncing) return;
+    setResyncing(true);
+    try {
+      const r = await api.resyncLibraryFolder(cur.id);
+      const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+      const bits = [r.added && n(r.added, "new video", "new videos"), r.folders && n(r.folders, "new folder", "new folders"), r.rebuilding && n(r.rebuilding, "preview being made again", "previews being made again")].filter(Boolean);
+      toast(r.error || (r.skipped === "busy" ? "This folder is already syncing. Try again in a minute."
+        : (r.linked ? "Linked to its Google Drive folder. " : "") + (bits.length ? bits.join(", ") + "." : "Up to date: nothing new in Google Drive.")), { icon: r.error ? "alert" : "drive", tone: bits.length ? "brand" : undefined });
+      reloadAll();
+    } catch (e) { toast(e.message); } finally { setResyncing(false); }
+  };
   const [nameModal, setNameModal] = useState(null); const [moveOf, setMoveOf] = useState(null); const [delFolder, setDelFolder] = useState(null); const [folderEdit, setFolderEdit] = useState(null); const [moveFolder, setMoveFolder] = useState(null);
   const reloadAll = () => { q.reload(); fq.reload(); };
   // A video card, or another folder's card, dropped on a folder goes in it.
@@ -495,6 +510,11 @@ function LibraryPage({ embedded = false, only = null } = {}) {
     } catch (er) { toast(er.message); reloadAll(); }
   };
   const toggleFav = async (e, v) => { e.stopPropagation(); q.setData((x) => (x || []).map((y) => (y.id === v.id ? { ...y, favorite: !v.favorite } : y))); try { await api.favoriteAsset(v.still ? "image" : "video", v.id, !v.favorite); window.dispatchEvent(new Event("rendrr:assets")); } catch (er) { toast(er.message); q.reload(); } };
+  const folderMore = cur && html`<${MoreMenu} id="folder-more" label="Folder actions" items=${[
+    { id: "folder-rename", label: "Rename", icon: "edit", onClick: () => setNameModal({ folder: cur }) },
+    { id: "folder-move", label: "Move", icon: "folder", onClick: () => setMoveFolder(cur) },
+    { id: "folder-delete", label: "Delete folder", icon: "trash", danger: true, onClick: () => setDelFolder(cur) },
+  ]} />`;
   const filt = (v) => filter === "All" || (filter === "Ready" && v.status === "ready") || (filter === "In progress" && BUSY.includes(v.status)) || (filter === "Needs attention" && ATTN.includes(v.status)) || (filter === "References" && v.kind === "reference");
   return html`<div class=${embedded ? "as-pane lib" : "page wide"} ...${dropProps}>
     ${embedded ? html`${cur && html`<div class="row wrap lib-crumbs" id="folder-crumbs" style="gap:6px"><button class="dlink t-small" id="folder-back" onClick=${() => openFolder(null)}>Videos</button>${crumbs.slice(0, -1).map((f) => html`<span class="t-small muted">/</span><button class="dlink t-small" data-crumb=${f.id} onClick=${() => openFolder(f.id)}>${f.name}</button>`)}<span class="t-small muted">/</span></div>`}
@@ -504,17 +524,19 @@ function LibraryPage({ embedded = false, only = null } = {}) {
         : html`<h2 id="assets-title">Videos <span id="assets-sub">${q.data ? `${(q.data || []).filter((v) => !v.still).length}${childFolders.length ? ` · ${childFolders.length} ${childFolders.length === 1 ? "folder" : "folders"}` : ""}` : ""}</span></h2>`}
       <div class="ax-tools">
         <label class="fsearch2"><${Icon} name="search" size="16" /><input placeholder="Search videos" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Find footage" /></label>
-        <button class="btn sm b-quiet" type="button" id="new-folder" onClick=${() => setNameModal({ parent: cur })}><${Icon} name="folder" size="16" />${cur ? "New folder here" : "New folder"}</button>
-        <button class=${"btn sm " + (picking ? "b-quiet on" : "b-quiet")} type="button" id="select-videos" title="Select videos to make one edit of them, in order" onClick=${() => (picking ? stopPicking() : setPicking(true))}><${Icon} name=${picking ? "x" : "check"} size="16" />${picking ? "Cancel" : "Select"}</button>
-        ${!cur && html`<${Btn} size="sm" icon="plus" id="lib-add" onClick=${() => openAdd()}>Add videos<//>`}
+        ${cur && html`<button class="btn sm b-quiet lt" type="button" id="folder-resync" disabled=${resyncing} title="Check its Google Drive folder for new videos, and make expired previews again" onClick=${resync}><span class=${"lt-ic" + (resyncing ? " lt-spin" : "")}><${Icon} name="refresh" size="15" /></span>${resyncing ? "Resyncing…" : "Resync"}</button>`}
+        <button class="btn sm b-quiet lt" type="button" id="new-folder" onClick=${() => setNameModal({ parent: cur })}><${Icon} name="folder" size="15" />New folder</button>
+        ${cur ? html`<button class="btn sm b-quiet lt" type="button" id="folder-add" onClick=${() => openAdd("footage", cur)}><${Icon} name="plus" size="15" />Add videos</button>${folderMore}`
+          : html`<${Btn} size="sm" icon="plus" id="lib-add" onClick=${() => openAdd()}>Add videos<//>`}
       </div>
     </div>
-    ${cur ? driveTop && html`<p class="ax-sub row wrap" id="folder-drive" style="gap:8px"><${Icon} name="drive" size="14" /><span>Synced with Google Drive</span><button class="dlink t-small" id="folder-sync" disabled=${syncing} onClick=${() => syncDrive(false)}>${syncing ? "Syncing…" : "Sync now"}</button></p>`
+    ${cur ? null
       : html`<p class="ax-sub">Your footage. Open a folder to edit it as one video, or drag videos onto a folder to file them.</p>`}
     ` : html`<div class="page-head"><div>${cur ? html`<div class="row wrap" id="folder-crumbs" style="gap:6px"><button class="dlink t-small" id="folder-back" onClick=${() => openFolder(null)}>${embedded ? "Videos" : "Library"}</button>${crumbs.slice(0, -1).map((f) => html`<span class="t-small muted">/</span><button class="dlink t-small" data-crumb=${f.id} onClick=${() => openFolder(f.id)}>${f.name}</button>`)}<span class="t-small muted">/</span></div><h1 class="t-title row" style="gap:10px" id="folder-title"><span class="lfico" style="width:44px;height:44px"><${Icon} name="folder" size="24" /></span>${cur.name}</h1><p class="muted" id="folder-meta">${fcount(cur)} · ${fmtLen(cur.totalSeconds ?? cur.seconds)}</p>${driveTop && html`<p class="t-small muted row wrap" id="folder-drive" style="gap:8px;margin-top:4px"><${Icon} name="drive" size="14" /><span>Synced with Google Drive</span><button class="dlink t-small" id="folder-sync" disabled=${syncing} onClick=${() => syncDrive(false)}>${syncing ? "Syncing…" : "Sync now"}</button></p>`}` : openF && fq.status === "loading" ? html`<div class="skeleton sk-pill" style="width:220px;height:34px" />` : html`<h1 class="t-title">${embedded ? "Videos" : "Library"}</h1>`}</div>
       <div class="row"><div class="search" style="width:240px"><${Icon} name="search" /><input class="input sm" placeholder="Find footage" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Find footage" /></div>
-      <${Btn} kind="ghost" size="sm" icon="folder" id="new-folder" onClick=${() => setNameModal({ parent: cur })}>${cur ? "New folder here" : "New folder"}<//>
-      <${Btn} kind=${picking ? "secondary" : "ghost"} size="sm" icon=${picking ? "x" : "check"} id="select-videos" title="Select videos to make one edit of them, in order" onClick=${() => (picking ? stopPicking() : setPicking(true))}>${picking ? "Cancel" : "Select"}<//></div></div>`}
+      ${cur && html`<${Btn} kind="ghost" size="sm" icon="refresh" id="folder-resync" disabled=${resyncing} onClick=${resync}>${resyncing ? "Resyncing…" : "Resync"}<//>`}
+      <${Btn} kind="ghost" size="sm" icon="folder" id="new-folder" onClick=${() => setNameModal({ parent: cur })}>New folder<//>
+      ${cur && html`<${Btn} kind="ghost" size="sm" icon="plus" id="folder-add" onClick=${() => openAdd("footage", cur)}>Add videos<//>${folderMore}`}</div></div>`}
     ${picking && html`<div class="bulk pickbar" id="pick-bar" role="region" aria-label="Selected videos"><span class="grow t-small">${pick.length ? html`<b id="pick-count">${pick.length} selected</b> · ${fmtLen(pick.reduce((a, id) => a + ((q.data || []).find((v) => v.id === id)?.seconds || 0), 0))} · they play in the order you picked them` : "Click videos in the order they play. A video filmed in parts becomes one edit."}</span>
       ${pick.length > 0 && html`<${Btn} kind="ghost" size="sm" onClick=${() => setPick([])}>Clear<//><${Btn} kind="ghost" size="sm" icon="folder" id="pick-move" onClick=${() => setMoveOf(pick.map((id) => (q.data || []).find((v) => v.id === id)).filter(Boolean))}>Move to folder<//><${Btn} kind="ghost" size="sm" icon="trash" id="pick-delete" onClick=${() => toTrash(pick.map((id) => (q.data || []).find((v) => v.id === id)).filter(Boolean)).then(stopPicking)}>Delete<//>`}<${Btn} size="sm" icon="scissors" id="pick-make" disabled=${!pick.length} onClick=${() => setNp(true)}>${pick.length > 1 ? "Make one edit" : "Make an edit"}<//></div>`}
     <${Async} q=${fq.status === "loading" && q.status !== "error" ? { ...q, status: "loading" } : q} skeleton=${html`<${LibrarySkeleton} folders=${!!fq.data && childFolders.length > 0} />`} whenEmpty=${html`<div class=${"drop" + (over ? " over" : "")} id="drop" onClick=${openAdd}><div class="ico"><${Icon} name="plus" /></div><h2 class="t-heading">Add your first footage</h2><p class="muted">From Google Drive or your computer.</p><div class="row"><${Btn} onClick=${(e) => { e.stopPropagation(); openAdd(); }}>Add footage<//></div></div>`}>
@@ -524,14 +546,6 @@ function LibraryPage({ embedded = false, only = null } = {}) {
         const list = videos.filter((v) => (only !== "videos" || !v.still) && here(v) && filt(v) && v.name.toLowerCase().includes(search.toLowerCase()));
         if (openF) list.sort(byName);
         return html`<div class="col" style="gap:16px">
-          ${cur && html`<div class="row wrap" id="folder-actions" style="gap:8px">
-              <${Btn} size="sm" icon="scissors" id="folder-edit" onClick=${editFolder}>Edit this folder<//>
-              <${Btn} kind="ghost" size="sm" icon="plus" id="folder-add" onClick=${() => openAdd("footage", cur)}>Add videos<//>
-              <${MoreMenu} id="folder-more" label="Folder actions" items=${[
-                { id: "folder-rename", label: "Rename", icon: "edit", onClick: () => setNameModal({ folder: cur }) },
-                { id: "folder-move", label: "Move", icon: "folder", onClick: () => setMoveFolder(cur) },
-                { id: "folder-delete", label: "Delete folder", icon: "trash", danger: true, onClick: () => setDelFolder(cur) },
-              ]} /></div>`}
           ${!search && childFolders.length > 0 && html`<div class="col" id="lib-folders" style="gap:10px">
               <b class=${embedded ? "ax-lbl" : "t-label"}>Folders</b>
               ${childFolders.length > 0 && html`<div class="lfgrid">${childFolders.map((f) => html`<button key=${f.id} class="lfcard" data-folder=${f.id} draggable="true" onClick=${() => openFolder(f.id)} aria-label=${"Open folder " + f.name}

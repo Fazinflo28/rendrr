@@ -79,6 +79,14 @@ export function ClipMention({ projectId, inputRef, value, onChange }) {
   const [active, setActive] = useState(0);
   const [hot, setHot] = useState(null); // { c, at: { x, y } }: the clip being hovered (or chosen with the keys), and where
   const [pos, setPos] = useState(null);
+  // Expired clips whose preview is being made again from here (Recreate preview): id -> "busy" | "done" | error text.
+  const [remake, setRemake] = useState({});
+  const recreate = async (e, c) => {
+    e.stopPropagation(); e.preventDefault();
+    setRemake((x) => ({ ...x, [c.id]: "busy" }));
+    try { await api.rebuildPreview(c.id); setRemake((x) => ({ ...x, [c.id]: "done" })); clipCache.clear(); }
+    catch (er) { setRemake((x) => ({ ...x, [c.id]: er.message || "Could not start" })); }
+  };
   const popRef = useRef(null);
   const kbd = useRef(false); // the last move was with the keys (the preview then follows the chosen row)
   const dismissed = useRef(-1); // the @ closed with Escape stays closed until another @ is typed
@@ -292,7 +300,10 @@ export function ClipMention({ projectId, inputRef, value, onChange }) {
       return html`<div key=${it.rowKey} class=${"fp-row fp-clip" + (on ? " on" : "") + (c.ready ? "" : " notready")} role="option" aria-selected=${on} style=${{ paddingLeft: 8 + it.depth * 16 + "px" }}
           onMouseEnter=${(e) => { kbd.current = false; setActive(choosable.indexOf(i)); setHot({ c, at: at(e) }); }} onMouseMove=${(e) => { if (!kbd.current) setHot((h) => (h && h.c.id === c.id && Math.abs(h.at.x - e.clientX) + Math.abs(h.at.y - e.clientY) < 6 ? h : { c, at: at(e) })); }}
           onMouseLeave=${() => setHot((h) => (h && h.c.id === c.id ? null : h))} onClick=${() => pick(c)}>
-        <span class="fp-ico fp-film">${FILM}</span><span class="fp-name">${c.name}</span><span class="fp-count">${len(c)}${it.path && c.path ? " · " + c.path : ""}${c.ready ? "" : " · not ready"}</span>
+        <span class="fp-ico fp-film">${FILM}</span><span class="fp-name">${c.name}</span><span class="fp-count">${len(c)}${it.path && c.path ? " · " + c.path : ""}${c.ready || c.status === "expired" ? "" : " · not ready"}</span>
+        ${c.status === "expired" && (remake[c.id] === "done" ? html`<span class="fp-remake done" title="The preview is being made again. It is ready in a minute or two.">Making preview…</span>`
+          : html`<button type="button" class="fp-remake" data-remake=${c.id} disabled=${remake[c.id] === "busy"} title=${remake[c.id] && remake[c.id] !== "busy" ? remake[c.id] : "Its preview expired. Make it again from the original."}
+              onMouseDown=${(e) => e.preventDefault()} onClick=${(e) => recreate(e, c)}>${remake[c.id] === "busy" ? "Starting…" : remake[c.id] ? "Try again" : "Recreate preview"}</button>`)}
       </div>`;
     })}
     </div>

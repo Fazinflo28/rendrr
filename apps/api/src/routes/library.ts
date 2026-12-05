@@ -8,7 +8,7 @@ import { authenticate } from "../auth";
 import { projectOut, videoOut } from "../serialize";
 import { purgeProjectFiles } from "../services/projects";
 import { deviceIdOf } from "../services/macExport";
-import { DRIVE_SYNC_FRESH_MS, driveConn, importDriveFolder, linkDriveFile, newFolder, rememberRemoved, syncDriveFolder, syncStaleDriveFolders } from "../services/driveLibrary";
+import { DRIVE_SYNC_FRESH_MS, driveConn, importDriveFolder, linkDriveFile, newFolder, rememberRemoved, resyncLibraryFolder, syncDriveFolder, syncStaleDriveFolders } from "../services/driveLibrary";
 import { createLibraryFolder, deleteLibraryFolder, folderTree, libraryFolderFull, libraryFolderOut, listLibraryFolders, moveVideos, ownLibraryFolder, projectFromLibraryFolder, updateLibraryFolder } from "../services/libraryFolders";
 import { assertMayAddFootage } from "../services/billing";
 import { deleteVideoForGood } from "../services/deleting";
@@ -138,6 +138,12 @@ export default async function library(app: FastifyInstance) {
     // A folder imported from Google Drive brought up to date now: new videos put there come in.
     a.post("/library/folders/:id/sync", async (req) => {
       const r = await syncDriveFolder(req.user!.id, (req.params as { id: string }).id);
+      return { ...r, folder: await libraryFolderFull(req.user!.id, r.folderId) };
+    });
+    // Resync from the folder's page: links a folder filled from Drive to its Drive folder if it is not yet, syncs it,
+    // and makes its expired previews again.
+    a.post("/library/folders/:id/resync", async (req) => {
+      const r = await resyncLibraryFolder(req.user!.id, (req.params as { id: string }).id);
       return { ...r, folder: await libraryFolderFull(req.user!.id, r.folderId) };
     });
     // parentId: a subfolder inside that folder.

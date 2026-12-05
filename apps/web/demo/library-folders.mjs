@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright-core", { paths: [web, ...(process.env.NODE_PATH || "").split(":").filter(Boolean)] }));
 const html = readFileSync(join(here, "dist", "rendrr-preview.html"));
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html); }).listen(0);
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
@@ -26,7 +26,7 @@ const until = async (fn, ms = 4000) => { const end = Date.now() + ms; for (;;) {
 await page.goto(`http://localhost:${server.address().port}/`); await page.waitForTimeout(800);
 await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await page.waitForTimeout(500);
 const email = page.locator('input[type="email"]').first();
-if (await email.count()) { await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await page.waitForTimeout(800); }
+if (await email.count()) { await email.fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await page.waitForTimeout(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await page.locator(".vcard").first().waitFor(); await page.waitForTimeout(500);
 
 // 1. No folders yet: no empty Folders row, just the New folder button; it makes one.
@@ -40,7 +40,7 @@ check(await page.locator('[role="alert"]', { hasText: "already have a folder" })
 await page.keyboard.press("Escape"); await page.waitForTimeout(200);
 if (await page.locator("#folder-name-input").count()) await page.locator(".modal button", { hasText: "Cancel" }).click();
 
-// 2. Put videos in it: the folder button on a card, then Select + Move to folder, then drag a card onto the folder.
+// 2. Put videos in it: the folder button on two cards, then drag a card onto the folder.
 const readyIds = await page.locator('.vcard[data-status="ready"]').evaluateAll((els) => els.map((e) => e.dataset.id));
 check(readyIds.length >= 3, `at least 3 ready videos in the demo library (${readyIds.length})`);
 const [a, b, c] = readyIds;
@@ -48,10 +48,8 @@ const before = await page.locator(".vcard").count();
 await page.locator(`[data-move="${a}"]`).click(); await page.locator(`[data-move-to="${folderId}"]`).click(); await page.waitForTimeout(400);
 check(await until(async () => !(await page.locator(`.vcard[data-id="${a}"]`).count())), "a video moved into the folder leaves the top of the Library");
 check(await until(async () => (await page.locator(`.lfcard[data-folder="${folderId}"]`).textContent()).includes("1 video")), "the folder card counts 1 video");
-await page.locator("#select-videos").click();
-await page.locator(`.vcard[data-id="${b}"]`).click();
-await page.locator("#pick-move").click(); await page.locator(`[data-move-to="${folderId}"]`).click(); await page.waitForTimeout(400);
-check(await until(async () => !(await page.locator(`.vcard[data-id="${b}"]`).count()) && !(await page.locator("#pick-bar").count())), "Select, then Move to folder, moves the picked video and ends Select");
+await page.locator(`[data-move="${b}"]`).click(); await page.locator(`[data-move-to="${folderId}"]`).click(); await page.waitForTimeout(400);
+check(await until(async () => !(await page.locator(`.vcard[data-id="${b}"]`).count())), "a second video moves in the same way");
 const dt = await page.evaluateHandle(() => new DataTransfer());
 await page.locator(`.vcard[data-id="${c}"]`).dispatchEvent("dragstart", { dataTransfer: dt });
 await page.locator(`.lfcard[data-folder="${folderId}"]`).dispatchEvent("dragover", { dataTransfer: dt });
@@ -66,7 +64,7 @@ check((await page.locator("#folder-title").textContent()).includes("Course parts
 const inside = await page.locator(".vcard .meta b.t-label").allTextContents();
 const sorted = [...inside].sort((x, y) => x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" }));
 check(inside.length === 3 && JSON.stringify(inside) === JSON.stringify(sorted), `the folder lists its 3 videos in name order (${inside.join(" | ")})`);
-check(await page.locator("#folder-edit").isVisible() && await page.locator("#folder-add").isVisible(), "Edit this folder and Add videos are there");
+check(await page.locator("#folder-add").isVisible() && await page.locator("#folder-resync").isVisible() && !(await page.locator("#folder-edit").count()) && !(await page.locator("#select-videos").count()), "Resync and Add videos are there; no Edit this folder, no Select");
 await page.locator("#folder-add").click(); await page.waitForTimeout(300);
 check((await page.locator("#add-into-folder").textContent()).includes("Course parts"), "Add videos says they go in the folder");
 await page.keyboard.press("Escape"); await page.waitForTimeout(200);
@@ -76,16 +74,6 @@ await page.screenshot({ path: join(here, "dist", "library-folders-open.png") });
 // 4. Rename.
 await page.locator("#folder-more").click(); await page.locator("#folder-rename").click(); await page.locator("#folder-name-input").fill("Course: module 1"); await page.locator("#folder-save").click();
 check(await until(async () => (await page.locator("#folder-title").textContent()).includes("Course: module 1")), "Rename changes the folder's name");
-
-// 5. Edit this folder: the new edit lists the folder's ready videos in name order, named after the folder.
-await page.locator("#folder-edit").click(); await page.locator("#np-videos-order").waitFor();
-const order = await page.locator("#np-videos-order .vorow .vname").allTextContents();
-check(JSON.stringify(order) === JSON.stringify(sorted), `the new edit has the folder's videos in name order (${order.join(" | ")})`);
-check((await page.locator("#np-name").inputValue()) === "Course: module 1", "the edit is named after the folder");
-check((await page.locator("#create-project").textContent()).includes("3 videos"), "the button makes one edit from 3 videos");
-await page.locator("#create-project").click();
-await page.locator("#timeline").waitFor({ timeout: 8000 }); await page.waitForTimeout(600);
-check(await page.locator("#timeline").isVisible(), "creating it opens the editor");
 
 // 6. Back in the Library (the folder is still open): delete the folder, the videos stay.
 await page.evaluate(() => globalThis.__rendrrNav.go("/library")); await page.locator("#folder-title").waitFor();
@@ -99,7 +87,7 @@ const make = async (name) => { await page.locator("#new-folder").click(); await 
 await make("Course");
 const courseId = await page.locator(".lfcard", { hasText: "Course" }).getAttribute("data-folder");
 await page.locator(`.lfcard[data-folder="${courseId}"]`).click(); await page.locator("#folder-title").waitFor();
-check((await page.locator("#new-folder").textContent()).includes("New folder here"), "inside a folder the button makes a folder here");
+check((await page.locator("#new-folder").textContent()).includes("New folder"), "inside a folder New folder makes one here");
 await make("Module 1");
 const modId = await page.locator(".lfcard", { hasText: "Module 1" }).getAttribute("data-folder");
 check(await until(async () => (await page.locator(".lfcard").count()) === 1), "the new folder shows inside Course");
@@ -119,12 +107,6 @@ check(crumbText === "Videos / Course /", `the path at the top: Videos / Course /
 check((await page.locator(".vcard").count()) === 1, "the inner folder shows its one video");
 await page.locator(`#folder-crumbs [data-crumb="${courseId}"]`).click(); await until(async () => (await page.locator("#folder-title").textContent()).includes("Course"));
 await page.waitForTimeout(400); await page.screenshot({ path: join(here, "dist", "library-subfolders.png") });
-await page.locator("#folder-edit").click(); await page.locator("#np-videos-order").waitFor();
-const ord = await page.locator("#np-videos-order .vorow").evaluateAll((els) => els.map((e) => e.dataset.order));
-check(JSON.stringify(ord) === JSON.stringify([v2, v1]), "Edit this folder takes Course's own video, then its folder's");
-check(/^Edit /.test(((await page.locator(".modal h2").textContent()) || "").trim()), "the window is titled with the folder (its folders' videos are listed in the order above)");
-await page.keyboard.press("Escape"); await page.waitForTimeout(200);
-if (await page.locator("#np-videos-order").count()) await page.locator(".modal button", { hasText: "Cancel" }).click();
 // Move Module 1 to the top with the Move window, then drag it back onto Course.
 await page.locator(`.lfcard[data-folder="${modId}"]`).click(); await until(async () => (await page.locator("#folder-title").textContent()).includes("Module 1"));
 await page.locator("#folder-more").click(); await page.locator("#folder-move").click();
@@ -159,15 +141,14 @@ check(await page.locator(".dfoot").count() === 1 && await page.locator("#drive-a
 await page.locator("#drive-import-folder").click();
 check(await until(async () => (await page.locator("#folder-title").count()) && (await page.locator("#folder-title").innerText()).toLowerCase().includes("client footage"), 6000), "the Library opens on the imported folder");
 check(await until(async () => (await page.locator(".lfcard", { hasText: "BFS Health" }).count()) === 1), "its Drive folder comes in as a folder inside it");
-// It stays linked to Drive: it says so, and Sync now takes in a video put in the Drive folder since.
-check(/Synced with Google Drive/.test(await page.locator("#folder-drive").innerText()), "the folder says it is synced with Google Drive");
+// It stays linked to Drive: Resync takes in a video put in the Drive folder since.
 const vBefore = await page.locator(".vcard").count();
 await page.evaluate(() => { globalThis.__rendrrDriveNew = "df7"; }); // a video put in the Drive folder after the import
-await page.locator("#folder-sync").click();
-check(await until(async () => (await page.locator(".toast", { hasText: "1 new video from Google Drive" }).count()) > 0, 4000), "Sync now: a video put in the Drive folder later comes in");
+await page.locator("#folder-resync").click();
+check(await until(async () => (await page.locator(".toast", { hasText: "1 new video" }).count()) > 0, 4000), "Resync: a video put in the Drive folder later comes in");
 check(await until(async () => (await page.locator(".vcard").count()) === vBefore + 1, 4000), "and shows in the folder");
-await page.locator("#folder-sync").click();
-check(await until(async () => (await page.locator(".toast", { hasText: "Nothing new in the Google Drive folder" }).count()) > 0, 4000), "nothing new: it says so");
+await page.waitForTimeout(4500); await page.locator("#folder-resync").click();
+check(await until(async () => (await page.locator(".toast", { hasText: "nothing new in Google Drive" }).count()) > 0, 4000), "nothing new: it says so");
 await page.locator(".lfcard", { hasText: "BFS Health" }).click();
 check(await until(async () => (await page.locator(".vcard").count()) > 0), "the videos from the Drive folder are in it, without picking them");
 await page.screenshot({ path: join(here, "dist", "library-drive-import.png") });

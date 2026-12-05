@@ -38,7 +38,7 @@ check(/themeColor: "#0b0c0e"/.test(readFileSync(join(app, "layout.tsx"), "utf8")
 // ---- Inside the Mac app ----
 const html = readFileSync(join(here, "dist", "rendrr-preview.html"));
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html); }).listen(0);
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" }).catch(() => chromium.launch());
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" }).catch(() => chromium.launch());
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = []; page.on("pageerror", (e) => errors.push(e.message));
 await page.goto(`http://localhost:${server.address().port}/`); await page.waitForTimeout(800);
@@ -50,7 +50,7 @@ if (await email.count()) {
   // The login window shows the app icon, not the word.
   const li = await page.locator(".hform .logo svg.appicon").first().evaluate((e) => ({ w: e.getAttribute("width") + "px", label: e.getAttribute("aria-label") })).catch(() => null);
   check(li && li.w === "56px" && li.label === "Rendrr", `the login window shows the Rendrr app icon (${li ? li.w : "none"})`);
-  await page.screenshot({ path: join(here, "dist", "brand-login.png"), clip: { x: 0, y: 0, width: 1280, height: 400 } }); await email.fill("you@example.com"); await page.locator('input[type="password"]').first().fill("x"); await page.locator('button[type="submit"]').first().click(); await page.waitForTimeout(800); }
+  await page.screenshot({ path: join(here, "dist", "brand-login.png"), clip: { x: 0, y: 0, width: 1280, height: 400 } }); await email.fill("you@example.com"); await page.locator("#submit").click(); await page.locator(".lg-otp input").first().waitFor(); await page.locator(".lg-otp input").first().focus(); await page.keyboard.type("123456"); await page.waitForTimeout(800); }
 await page.evaluate(() => globalThis.__rendrrNav.go("/projects")); await page.locator("header.top").waitFor(); await page.waitForTimeout(300);
 // The top bar: the app icon alone (the lime mark on the dark square), like Higgsfield's; no wordmark.
 const icon = await page.locator("header.top .logo svg.appicon").evaluate((e) => ({ w: e.getAttribute("width") + "px", h: e.getAttribute("height") + "px", rect: e.querySelector("rect")?.getAttribute("fill"), mark: e.querySelector("path")?.getAttribute("fill") })).catch(() => null);

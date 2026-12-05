@@ -579,6 +579,17 @@ Object.assign(api, {
     const out = await addFromDrive([fresh]); out.forEach((v) => { inFolder[v.id] = top.id; });
     return { folderId: top.id, added: out.length, folders: 0, truncated: false };
   },
+  // Resync from a folder's header: a linked folder syncs; any other folder is linked to "its Drive folder" here.
+  resyncLibraryFolder: async (id) => {
+    await wait(400);
+    const f = libFolders.find((x) => x.id === id);
+    if (!f) throw folderErr("That folder is gone.");
+    let top = f; while (top && !top.drive?.top) top = libFolders.find((x) => x.id === top.parentId);
+    const linked = !top; if (!top) { f.drive = { top: true, syncedAt: Date.now() }; top = f; }
+    const r = await api.syncLibraryFolder(top.id);
+    globalThis.__demoResyncs = (globalThis.__demoResyncs || 0) + 1;
+    return { ...r, linked, rebuilding: 0, folder: f };
+  },
 });
 
 // Usage & billing and the admin panel (billingDemo.js); a test makes the demo user an admin with __demoAdmin.
