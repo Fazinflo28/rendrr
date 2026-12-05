@@ -1,0 +1,64 @@
+# Tests rendering on a Windows PC as the Windows app does it, with real Rendrr renders: edits planned and made into
+# FFmpeg runs as the render job makes them for a PC, packaged as the task the app receives, and run by the app's own
+# renderer (desktop/render.js) with the FFmpeg the app ships (BtbN's Windows build). Builds and publishes nothing.
+name: Windows app renders (test)
+
+on:
+  push:
+    branches: [claude/great-volta-mbrsxn]
+    paths: ["desktop/**", "apps/worker/src/lib/**", "apps/worker/scripts/desktop-real-renders.ts", "packages/shared/src/**", ".github/workflows/desktop-windows-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-renders-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  renders:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install the worker's packages
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter "@rendrr/worker..."
+
+      - name: Install the app's packages
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund --ignore-scripts
+
+      - name: Get FFmpeg (the build the app ships)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          names=$(gh release view latest -R BtbN/FFmpeg-Builds --json assets -q '.assets[].name')
+          name=$(echo "$names" | grep -E "^ffmpeg-n[0-9]+\.[0-9]+-latest-win64-gpl-[0-9]+\.[0-9]+\.zip$" | sort -V | tail -1 || true)
+          [ -n "$name" ] || name="ffmpeg-master-latest-win64-gpl.zip"
+          echo "FFmpeg: $name"
+          gh release download latest -R BtbN/FFmpeg-Builds -p "$name" -D "$RUNNER_TEMP" --clobber
+          mkdir -p "$RUNNER_TEMP/ff" && 7z x -y -o"$RUNNER_TEMP/ff" "$RUNNER_TEMP/$name" > /dev/null
+          bin=$(dirname "$(find "$RUNNER_TEMP/ff" -type f -name ffmpeg.exe | head -1)")
+          echo "FFMPEG=$(cygpath -w "$bin/ffmpeg.exe")" >> "$GITHUB_ENV"
+          echo "FFPROBE=$(cygpath -w "$bin/ffprobe.exe")" >> "$GITHUB_ENV"
+
+      - name: The app's own render tests
+        working-directory: desktop
+        run: RENDRR_FFMPEG="$FFMPEG" npm test
+
+      - name: Real Rendrr renders through the app's renderer
+        working-directory: apps/worker
+        run: pnpm exec tsx scripts/desktop-real-renders.ts
