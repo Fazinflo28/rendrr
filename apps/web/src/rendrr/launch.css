@@ -1427,7 +1427,7 @@ header.top > .grow { flex: 1 1 auto; }
 .lg-in{width:min(336px,100%);display:flex;flex-direction:column;gap:10px;text-align:center}
 .lg-in h3{margin:0 0 18px;font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1.1;color:#f7f7f8}
 .lg-brand{display:inline-flex;align-items:center;gap:6px;color:var(--lg-lime);vertical-align:bottom}
-.lg-logo{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--lg-lime)}
+.lg-logo{display:block;width:30px;height:30px}
 .lg-step{display:flex;flex-direction:column;gap:10px;animation:fadeUp .4s cubic-bezier(.16,1,.3,1) both}
 .lg-prov{position:relative;display:flex;align-items:center;justify-content:center;height:48px;border:0;border-radius:10px;background:#fff;color:#141414;font:600 15px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:background .2s}
 .lg-prov:hover:not(:disabled){background:#ececec}
